@@ -630,3 +630,20 @@ this file. `desktop_trading.py`'s cancel endpoint now forwards `force` the
 same way the website's own endpoint already did. The ambiguous-cancel 409
 is now a structured `{code, message}` rather than a plain string so both
 frontends can detect it reliably.
+
+## A refused conversion locked the order for minutes — 2026-12-01
+
+**What the owner saw (real trading, 2026-12-01 and the same on 2026-11-30 and 2026-11-26).** After several stoploss shifts and exits, converting or editing an exit stopped working for 1 to 4 minutes: "Conversion is unconfirmed; refresh broker state before changing this order", "A Real broker operation is unconfirmed; reconcile before submitting new entries" (an AutoStop order failed with it), "Existing exit conversion is unconfirmed; no duplicate exit was submitted" on Exit all, and a blank "Kotak conversion:" error. Pressing Refresh in the first seconds changed nothing.
+
+**Cause (from `backend.log`, `kotak-events.ndjson` and the website messages of that day).**
+1. Kotak refuses a modify by answering `not modified` with a reason: `EXCHANGE: ORDER TYPE CANNOT BE MODIFIED` (a limit exit converted to a stoploss), `EXCHANGE: STOP PRICE IS NOT REASONABLE` (the price had already crossed the trigger), a circuit-limit RMS rule (a price typed ten times too large), `Order parameters are not changed`. `broker_conversion.run()` only recognised a status containing both "modify" and "reject", so it never saw the refusal, and the designed cancel-and-replace fallback never ran.
+2. It waited out `CONFIRM_WAIT` (30 s), raised an empty `TimeoutError` and left the order in state `unknown`. `busy(order)` covers `unknown`, so that order's edit, convert, cancel and Exit all got 409 and new entries on the same contract were refused.
+3. Only `reconcile_refresh`, run by a manual Refresh, cleared `unknown`; it skipped operations whose worker was still running (the first 30 s) and required 30 s since the request. So the lock ended whenever the owner next pressed Refresh after that (68 to 152 s in the logs).
+
+**Fix.** Kotak confirms or refuses a modify within seconds, so no timer may outlive an order fetch:
+- `broker_conversion.refusal(raw)` reads Kotak's `not modified` (or modify-and-reject) status and its reason. `ORDER TYPE CANNOT BE MODIFIED` goes to the existing cancel-and-replace `_fallback`; any other reason ends the conversion `failed` at once with `Kotak refused the change: <reason>`, the original order untouched and the order free again.
+- `CONFIRM_WAIT` is 8 s (was 30) and a timeout has a message ("Kotak did not confirm the change within 8 seconds; the order book decides").
+- `settle_from_rows(session, rows, started=)` settles every waiting or `unknown` conversion from order-book rows: the row shows the new values: `confirmed`; the row shows the old values (or is terminal) at least `MIN_SETTLE` (3 s) after the modify was sent, from a report that began after the modify was acknowledged (`kotak_reports.touched_at`): `failed`. A worker that is still waiting for an event is cancelled (it only holds a timer); a worker that is committing or replacing owns the order and is left alone (`job['waiting']`).
+- It runs from `reconcile_refresh` (the Refresh button, now with the report's start time) and from `kotak_protection.snapshot()` right after its own order-book fetch, which already repeats every 2 to 3 seconds while an operation is pending, so no button press is needed.
+
+Tests: `backend/tests/test_conversion_refusal.py` (the logged event sequences, the wait killed by a fetch, a stale report ignored, the protection-loop hook). Not changed: the 409 rules (an order really waiting for Kotak still blocks a duplicate edit) and `CANCEL_CONFIRM_TIMEOUT = 30` in `broker_order_service.py` (same idea, follow-up).

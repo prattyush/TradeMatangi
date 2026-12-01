@@ -764,7 +764,7 @@ async def refresh(session, broker, *, protection=False, bundle=None):
                 from app.services.protection_recovery import resume
                 await resume(session)
             from app.services.broker_conversion import reconcile_refresh
-            await reconcile_refresh(session, scoped_orders)
+            await reconcile_refresh(session, scoped_orders, started=getattr(bundle, 'started', None))
             wallet_balance, wallet_error, wallet_display_balance = None, None, None
             try:
                 from app.services import real_accounting
