@@ -26,6 +26,20 @@ export interface Comparison extends Metrics {
   associated?: Metrics;
   mean_interval?: number[] | null;
 }
+/** One setup's row of the guess accuracy table (trades labelled on both sides only). */
+export interface GuessRow {
+  key: string;
+  compared: number;
+  right: number;
+  wrong: number;
+  right_pct: number;
+  right_net: number;
+  wrong_net: number;
+  right_mean: number | null;
+  wrong_mean: number | null;
+  net_pnl: number;
+  exploratory?: boolean;
+}
 export interface Excursion {
   interval_seconds?: number;
   status: string;
@@ -190,6 +204,8 @@ export interface PerformanceReport {
     mean_interval: number[] | null;
   };
   comparisons: Record<string, Comparison[]>;
+  /** Right guess = expected and actual setup agree. Absent on an older backend. */
+  guessing?: { by_expected: GuessRow[]; by_actual: GuessRow[] };
   behavior: Comparison[];
   curve: { time: number; pnl: number; drawdown: number; cycle_id: string }[];
   daily: { date: string; net_pnl: number; fees: number; cycles: number }[];

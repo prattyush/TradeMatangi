@@ -168,3 +168,11 @@ Status: built on `feat/rename-pattern-names-script`; usage in `docs/ddb-maintena
 4. Run the same command again: it reports nothing to change.
 5. Merge: rename one strategy to the name of another; the Deep Dive for the target has the days of both (a day marked in both keeps the target's), the risk/reward of the target stays.
 6. Undo: `python scripts/backup-ddb.py restore data/backups/<file>.json --backend-stopped`.
+
+## Q. Actual setup and guess accuracy (Stats > Entries)
+Status: built on `feat/stats-guess-accuracy` (the backend needs a deploy; the website a redeploy; the desktop a rebuild; the phone a new APK; an older backend simply hides the new cards). A **right guess** is a trade whose expected and actual setup, category and strategy together, are the same ("Opening Breakout" expected and "Trading Range Breakout" actual is a wrong guess). A trade with no expected or no actual strategy is **not compared**.
+1. **Stats > Entries** (website and desktop): below "Expected setup" there is now an **Actual setup** table, one row per actual category + strategy pair.
+2. **Guess accuracy**: one row per setup with Compared, Right and Wrong buttons, Right %, Net when right, Net when wrong and Net total, the worst Right % first. A "Small sample" badge marks fewer than 30 compared trades. Open "N right" or "N wrong": the trades listed are only that setup's right (or wrong) guesses, and their count matches the button.
+3. The switch **By expected setup / By actual setup** regroups the same trades: by expected tells you which setup you call wrongly, by actual which real setup you miss.
+4. **Right guess versus wrong guess**: the totals with win %, mean, median, R and fees for Right guess, Wrong guess and Not compared; the three counts add up to the closed trades in the selection.
+5. Change the date range or the session type: the cards follow the filters.

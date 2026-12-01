@@ -14,6 +14,7 @@ import {
   cyclesCsv,
   type CycleIdentity,
   type Comparison,
+  type GuessRow,
   type PerformanceCycle,
   type PerformanceFilters,
   type PerformanceReport,
@@ -162,6 +163,100 @@ function ComparisonTable({
         *Unique completed cycles containing this method. Cycles can appear in
         several groups; these contextual results are not additive.
       </p>
+    </section>
+  );
+}
+
+/** Per setup: how often the other label agreed (a right guess) and what the trades were worth either way. */
+function GuessAccuracy({
+  guessing,
+  onSelect,
+}: {
+  guessing: { by_expected: GuessRow[]; by_actual: GuessRow[] };
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  const [side, setSide] = useState<"expected" | "actual">("expected");
+  const rows = side === "expected" ? guessing.by_expected : guessing.by_actual;
+  const dimension = `label:${side}_guess`;
+  return (
+    <section className="pa-card">
+      <div className="pa-card-title">
+        <div>
+          <h3>Guess accuracy</h3>
+          <p>
+            A right guess is a trade whose expected and actual setup (category
+            and strategy) are the same. Worst first · click Right or Wrong to
+            inspect those trades
+          </p>
+        </div>
+        <select
+          aria-label="Group guess accuracy by"
+          value={side}
+          onChange={(e) => setSide(e.target.value as typeof side)}
+        >
+          <option value="expected">By expected setup</option>
+          <option value="actual">By actual setup</option>
+        </select>
+      </div>
+      <div className="pa-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{side === "expected" ? "Expected setup" : "Actual setup"}</th>
+              <th>Compared</th>
+              <th>Right</th>
+              <th>Right %</th>
+              <th>Net when right</th>
+              <th>Net when wrong</th>
+              <th>Net total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <td>
+                  {label(r.key)}
+                  {r.exploratory && (
+                    <small className="pa-badge">Small sample</small>
+                  )}
+                </td>
+                <td>{r.compared}</td>
+                <td>
+                  {r.right > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · right`, dimension)}>
+                      {r.right} right
+                    </button>
+                  ) : (
+                    "0 right"
+                  )}
+                  {r.wrong > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · wrong`, dimension)}>
+                      {r.wrong} wrong
+                    </button>
+                  ) : (
+                    <small>0 wrong</small>
+                  )}
+                </td>
+                <td>{pct(r.right_pct)}</td>
+                <td className={tint(r.right > 0 ? r.right_net : null)}>
+                  {r.right > 0 ? money(r.right_net) : "—"}
+                  {r.right > 0 && <small>{money(r.right_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.wrong > 0 ? r.wrong_net : null)}>
+                  {r.wrong > 0 ? money(r.wrong_net) : "—"}
+                  {r.wrong > 0 && <small>{money(r.wrong_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.net_pnl)}>{money(r.net_pnl)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && (
+        <p className="pa-muted">
+          No trades with both an expected and an actual setup in this selection.
+        </p>
+      )}
     </section>
   );
 }
@@ -1064,6 +1159,23 @@ export default function PerformanceDashboard(props: Props) {
                   dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
+                <ComparisonTable
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
+                  title="Actual setup"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
+                  onSelect={select}
+                />
+                {report.guessing && (
+                  <>
+                    <GuessAccuracy guessing={report.guessing} onSelect={select} />
+                    <ComparisonTable
+                      rows={report.comparisons.pattern_match ?? []}
+                      title="Right guess versus wrong guess"
+                      dimension="label:pattern_match"
+                      onSelect={select}
+                    />
+                  </>
+                )}
               </>
             )}
             {view === "Exits" && (
