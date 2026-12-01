@@ -1,8 +1,16 @@
 import type { AnalysisTrade, SessionSummary } from '../api'
 
-/** The sessions of a date a chart is drawn for: the user's own intraday ones with trades (no shared, swing or practice run). */
-export function daySessions(sessions: readonly SessionSummary[]): SessionSummary[] {
-  return sessions.filter(session => !session.shared && !session.practice && session.trading_style !== 'swing' && session.trade_count > 0)
+/** One Analysis card: a date's sessions of this symbol, session type and instrument type (what `groupSessions` groups by). */
+export interface CardScope { symbol: string; sessionType: string; instrumentType: string }
+
+/**
+ * The sessions of a date a chart is drawn for: the user's own intraday ones with trades (no shared, swing or practice run). With `only`
+ * (a card's Notes chart) just that symbol, session type and instrument type: a Real NIFTY card must not draw the Real SENSEX or the Paper
+ * NIFTY trades of the same date. A missing session type counts as Replay (`sim`) and a missing instrument type as equity, as everywhere else.
+ */
+export function daySessions(sessions: readonly SessionSummary[], only?: CardScope): SessionSummary[] {
+  return sessions.filter(session => !session.shared && !session.practice && session.trading_style !== 'swing' && session.trade_count > 0
+    && (!only || (session.symbol === only.symbol && (session.session_type ?? 'sim') === (only.sessionType || 'sim') && (session.instrument_type ?? 'equity') === (only.instrumentType || 'equity'))))
 }
 
 /** The distinct symbols of those sessions, in alphabetical order (the tabs of the day chart). */

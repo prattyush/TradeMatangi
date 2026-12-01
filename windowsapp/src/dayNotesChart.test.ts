@@ -45,3 +45,28 @@ describe('the score rules explained in the Notes tab', () => {
     expect(eventTimes({}, 'drawdown')).toEqual([])
   })
 })
+
+describe('a card\'s Notes chart (its own symbol and session type)', () => {
+  const card = { symbol: 'NIFTY', sessionType: 'real', instrumentType: 'options' }
+  const day = [
+    session('real-nifty', 'NIFTY', { session_type: 'real', instrument_type: 'options' }),
+    session('real-sensex', 'BSESEN', { session_type: 'real', instrument_type: 'options' }),
+    session('paper-nifty', 'NIFTY', { session_type: 'paper', instrument_type: 'options' }),
+    session('real-nifty-equity', 'NIFTY', { session_type: 'real', instrument_type: 'equity' }),
+    session('replay-nifty', 'NIFTY', { instrument_type: 'options' }),
+  ]
+  it('keeps only the sessions of the card', () => {
+    expect(daySessions(day, card).map(s => s.session_id)).toEqual(['real-nifty'])
+    expect(daySessions(day, { symbol: 'BSESEN', sessionType: 'real', instrumentType: 'options' }).map(s => s.session_id)).toEqual(['real-sensex'])
+  })
+  it('reads a missing session type as Replay and a missing instrument type as equity', () => {
+    expect(daySessions([session('r', 'NIFTY')], { symbol: 'NIFTY', sessionType: 'sim', instrumentType: 'equity' }).map(s => s.session_id)).toEqual(['r'])
+    expect(daySessions(day, { symbol: 'NIFTY', sessionType: 'sim', instrumentType: 'options' }).map(s => s.session_id)).toEqual(['replay-nifty'])
+  })
+  it('still leaves out shared, swing and practice sessions', () => {
+    expect(daySessions([session('s', 'NIFTY', { shared: true, session_type: 'real', instrument_type: 'options' })], card)).toEqual([])
+  })
+  it('without a card the whole date is drawn, as the Summary does', () => {
+    expect(daySessions(day).length).toBe(5)
+  })
+})

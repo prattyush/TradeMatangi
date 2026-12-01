@@ -513,7 +513,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
               />
             </>
           ) : activeTab === 'notes' ? (
-            <DayNotes date={group.date} score={dayScore.score} scoreLoading={dayScore.loading} scoreError={dayScore.error} />
+            <DayNotes date={group.date} score={dayScore.score} scoreLoading={dayScore.loading} scoreError={dayScore.error} card={{ symbol: group.symbol, sessionType: group.session_type, instrumentType: group.instrument_type }} />
           ) : activeTab === 'whatif' ? (
             <TradeWhatIf
               readOnly={group.sessions.some(s => s.shared)}

@@ -4,6 +4,7 @@ import { historyLine, isClosed, PART_LABEL, partsOf, sameParts, shortDate, STATU
 import { NOTE_PARTS, type DayNotesSource, type DayNotesView, type DayTodo, type NoteParts, type TodoStatus } from './types'
 import DayScoreBreakdown from '../dayScore/DayScoreBreakdown'
 import DayChart from './DayChart'
+import type { CardScope } from './dayChartModel'
 import type { DayScore } from '../dayScore/types'
 import { scoreBand, scoreModeName } from '../dayScore/model'
 import './notes.css'
@@ -15,13 +16,13 @@ const AUTOSAVE_MS = 800
  * TODOs, which are carried from the day they were written until they are Done or Improved. Typing saves by itself a moment after
  * you stop, and once more when you leave the tab. Reviewing an older day shows each TODO as it stood that day.
  */
-export default function DayNotes({ date, readOnly = false, score = null, scoreLoading = false, scoreError = null }: { date: string; readOnly?: boolean; score?: DayScore | null; scoreLoading?: boolean; scoreError?: string | null }) {
+export default function DayNotes({ date, readOnly = false, score = null, scoreLoading = false, scoreError = null, card }: { date: string; readOnly?: boolean; score?: DayScore | null; scoreLoading?: boolean; scoreError?: string | null; /** The Analysis card this tab is on: its chart shows that symbol, session type and instrument type only. */ card?: CardScope }) {
   const source = useAnalysisEnvironment().dayNotes
   if (!source) return <p className="pl-muted" role="status">Notes are not available here.</p>
-  return <Notes source={source} date={date} readOnly={readOnly} score={score} scoreLoading={scoreLoading} scoreError={scoreError} />
+  return <Notes source={source} date={date} readOnly={readOnly} score={score} scoreLoading={scoreLoading} scoreError={scoreError} card={card} />
 }
 
-function Notes({ source, date, readOnly, score, scoreLoading, scoreError }: { source: DayNotesSource; date: string; readOnly: boolean; score: DayScore | null; scoreLoading: boolean; scoreError: string | null }) {
+function Notes({ source, date, readOnly, score, scoreLoading, scoreError, card }: { source: DayNotesSource; date: string; readOnly: boolean; score: DayScore | null; scoreLoading: boolean; scoreError: string | null; card?: CardScope }) {
   const [view, setView] = useState<DayNotesView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [parts, setParts] = useState<NoteParts>(() => partsOf(null))
@@ -93,8 +94,8 @@ function Notes({ source, date, readOnly, score, scoreLoading, scoreError }: { so
       <span className="pl-muted dn-state" role="status">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : ''}</span>
     </header>
     <section className="dn-chartbox" aria-label="Day chart">
-      <h4>The day's charts <small className="pl-muted">All symbols. Lines and texts you add here stay with this day's notes; the lines from your other charts are shown and can be changed here without changing them there.</small></h4>
-      <DayChart date={date} readOnly={readOnly} />
+      <h4>{card ? `The day's chart: ${card.symbol}, ${scoreModeName(card.sessionType) || card.sessionType}` : "The day's charts"} <small className="pl-muted">{card ? 'This card\'s trades only. ' : 'All symbols. '}Lines and texts you add here stay with this day's notes; the lines from your other charts are shown and can be changed here without changing them there.</small></h4>
+      <DayChart date={date} readOnly={readOnly} only={card} />
     </section>
     <div className="dn-grid">
     <div className="dn-col">
