@@ -7,6 +7,8 @@ import { contractFor, directionText, filterStrategies, instrumentName, matchedTe
 import type { SaveTradedResult, TradedList, TradedStrategy, TradedTrade } from '../types'
 import { TradedHostProvider, useTradedHost, type TradedHost } from './host'
 import '../../deepdive/ui/deepdive.css'
+import { ChartLayoutSwitch } from '../../deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../deepdive/ui/useChartLayout'
 import './traded.css'
 
 const tradeKey = (trade: Pick<TradedTrade, 'session_id' | 'round_trip_index'>) => `${trade.session_id}#${trade.round_trip_index}`
@@ -111,6 +113,7 @@ function TradeViewer({ trade, category, strategy }: { trade: TradedTrade; catego
   const contract = contractFor(trade)
   const instrument = tradeInstrument(trade)
   const { maximized, toggle } = useMaximizedChart<'underlying' | 'contract'>('traded', contract ? ['underlying', 'contract'] : ['underlying'])
+  const [layout, setLayout] = usePatternChartLayout('side')
 
   const save = async (edit: boolean) => {
     setBusy(true); setMessage(null)
@@ -129,6 +132,7 @@ function TradeViewer({ trade, category, strategy }: { trade: TradedTrade; catego
       <span>{directionText(trade)} · {timeRange(trade)} · <span className={trade.pnl >= 0 ? 'dd-ok' : 'dd-bad'}>{pnlText(trade.pnl)}</span></span>
       <span className="td-legend" title="Gold ⚑ marks are the orders you placed, on the 3-minute bar they happened in. They are your actual trade, not an ideal pattern.">⚑ gold = your actual orders</span>
       <span className="td-actions">
+        {contract && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
         <button disabled={busy} onClick={() => void save(false)} title="Copy this trade's entry and exit into the day's pattern chart as ordinary marks">Save as pattern chart</button>
         <button className="pl-primary" disabled={busy} onClick={() => void save(true)} title="Save the marks and open the chart in Annotate to edit them">Save and edit</button>
       </span>
@@ -137,7 +141,7 @@ function TradeViewer({ trade, category, strategy }: { trade: TradedTrade; catego
       {message.text}
       {message.kind === 'ok' && message.chartId && <> <button onClick={() => void onEdit(message.chartId!)}>Open in Annotate</button></>}
     </p>}
-    <div className="td-charts">
+    <div className="td-charts" data-layout={layout}>
       <ChartFrame className="td-chartbox" label={trade.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'contract'} onToggle={() => toggle('underlying')}>
         <Chart key={`ul-${tradeKey(trade)}`} {...chartProps} title={`${trade.symbol} · ${formatDay(trade.date)}`} annotations={instrument === 'underlying' ? marks : []} />
       </ChartFrame>

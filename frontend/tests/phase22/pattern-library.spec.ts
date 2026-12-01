@@ -126,3 +126,29 @@ test("A chart saved before strike_pe still opens, with its one strike on both si
   const options = await requests(page, "/api/pattern/ohlc/options");
   expect(options.map((r: any) => [r.query.right, r.query.strike]).sort()).toEqual([["CE", "24500"], ["PE", "24500"]]);
 });
+
+test("Options charts: the Charts switch puts the underlying above the option panes or beside them, and remembers it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page);
+  await loadOptionsChart(page);
+  await expect(page.getByText("ATM: 24500")).toBeVisible();
+  const group = page.getByRole("group", { name: "Chart layout" });
+  await expect(group.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true"); // the page's look until it is chosen
+  const geometry = () => page.evaluate(() => {
+    const labels = [...document.querySelectorAll("span, div")].filter((el) => el.children.length === 0 && /Underlying|CE 24500|PE 24500/.test(el.textContent ?? ""));
+    const rect = (re: RegExp) => labels.find((el) => re.test(el.textContent ?? ""))!.getBoundingClientRect();
+    return { u: rect(/Underlying/), ce: rect(/CE 24500/) };
+  });
+  const stacked = await geometry();
+  expect(stacked.ce.top).toBeGreaterThan(stacked.u.top + 50); // below the underlying
+  await group.getByRole("button", { name: "Side by side" }).click();
+  const side = await geometry();
+  expect(Math.abs(side.ce.top - side.u.top)).toBeLessThan(40); // same row
+  expect(side.ce.left).toBeGreaterThan(side.u.left + 50);
+  expect(await page.evaluate(() => localStorage.getItem("tm.patterns.chartLayout"))).toBe("side");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await loadOptionsChart(page);
+  await expect(page.getByRole("group", { name: "Chart layout" }).getByRole("button", { name: "Side by side" })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});

@@ -24,6 +24,8 @@ import {
 } from '../patternStrikes'
 import { premiumPresetsFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { applyDefaultView } from '../components/chartViewport'
+import { ChartLayoutSwitch } from '../../../shared/deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../../shared/deepdive/ui/useChartLayout'
 
 // ── EMA helpers ───────────────────────────────────────────────────────────────
 
@@ -1163,6 +1165,9 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
   const resolvedActiveStrategy = activeStrategy || null
   const resolvedActiveCategory = activeCategory || null
   const hasOptions = optionPanes.length > 0
+  // Stacked: the underlying above the option panes (the old look). Side by side: all panes in one row.
+  const [chartLayout, setChartLayout] = usePatternChartLayout('stacked')
+  const sideBySide = chartLayout === 'side'
   // ── Chart area renderer ───────────────────────────────────────────────────
 
   const renderCharts = (isReadonly: boolean) => {
@@ -1180,10 +1185,12 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
 
     return (
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 4, padding: 8, overflow: 'hidden' }}>
+        {hasOptions && maximizedPaneId === null && <div style={{ display: 'flex', justifyContent: 'flex-end' }}><ChartLayoutSwitch layout={chartLayout} onChange={setChartLayout} /></div>}
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: sideBySide ? 'row' : 'column', gap: 4 }}>
         {/* Underlying pane */}
         <div style={{
           display: showUnderlying ? 'flex' : 'none',
-          flex: hasOptions ? 2 : 1, minHeight: 0,
+          flex: hasOptions && !sideBySide ? 2 : 1, minHeight: 0, minWidth: 0,
         }}>
           <ChartPane
             candles={equityCandles}
@@ -1206,7 +1213,7 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
         {hasOptions && (
           <div style={{
             display: showOptionsRow ? 'flex' : 'none',
-            flex: 3, minHeight: 0, gap: 4,
+            flex: sideBySide ? optionPanes.length : 3, minHeight: 0, minWidth: 0, gap: 4,
           }}>
             {optionPanes.map(pane => (
               <div key={pane.id} style={{
@@ -1233,6 +1240,7 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
             ))}
           </div>
         )}
+        </div>
       </div>
     )
   }

@@ -115,3 +115,11 @@ Status: built on `feat/tools-list-hide`, waiting for your try on Windows (a rebu
 2. Open the Pattern Library and Chart Structures with the list hidden: the charts fill the window and resize to the new width (no strip left on the right, no cut-off chart).
 3. Click **☰** again: the list comes back and the charts shrink to fit.
 4. Close and reopen the app (or switch to another view and back): the list is hidden or shown as you left it. The choice is local to the machine; the drawing-tools rail on a chart (✎) is separate and unchanged.
+
+## K. Stacked or side by side in Pattern view (issue #928)
+Status: built on `feat/pattern-chart-layout`, waiting for your try. Website, webapp and Windows app (a rebuild picks up the shared code). Each screen keeps the look it had until you choose; your choice is remembered in this browser (or this machine), one choice for all the screens below. The Deep Dive's in-depth step keeps its own, separate choice. Under about 1000 px wide the charts stack whatever you chose.
+1. **From your trades**: pick a strategy and an option trade (an underlying-only trade has one chart and no switch). Beside "Save as pattern chart" there is **Charts: Stacked | Side by side**; it opens side by side. Stacked puts the underlying above the contract chart, each tall enough to read; the window scrolls if it is short. Pick another trade: the choice stays.
+2. **Practice review** (an options day): the same switch above the two charts, side by side at first.
+3. **Annotate** (website and Windows app), with CE / PE strike panes: the switch is in the chart area (website) or in the Mark bar (Windows). Website: Stacked is the old look (the underlying above the option panes), Side by side puts every pane in one row. Windows: Side by side is the old look (every pane in a row), Stacked puts them in one column.
+4. **Saved charts** opened from the website's View tab: the same switch.
+5. Maximize on a chart still works in both layouts; Restore brings both back. Marks, drawings and picking a candle work as before.
