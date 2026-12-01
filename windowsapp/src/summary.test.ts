@@ -74,7 +74,15 @@ describe('the deck', () => {
     expect(stripTone(day('d', 5))).toBe('pos')
   })
   it('adds the days up for the headline', () => {
-    expect(totalsOf([day('a', 100, { totals: totals(100, 2) }), day('b', -40, { totals: totals(-40, 3) }), day('c', 0)])).toEqual({ days: 3, trades: 6, net_pnl: 60, winning_days: 1, losing_days: 1 })
+    expect(totalsOf([day('a', 100, { totals: totals(100, 2) }), day('b', -40, { totals: totals(-40, 3) }), day('c', 0)])).toEqual({ days: 3, cards: 3, trades: 6, net_pnl: 60, winning_days: 1, losing_days: 1 })
+  })
+  it('counts a date once when it has several cards (a session type and symbol each), by what they made together', () => {
+    const cards = [day('a', 100, { key: 'a|real|NIFTY|options', totals: totals(100, 2) }), day('a', -30, { key: 'a|real|BSESEN|options', totals: totals(-30, 1) }), day('b', -5, { key: 'b|paper|NIFTY|options', totals: totals(-5, 1) })]
+    expect(totalsOf(cards)).toEqual({ days: 2, cards: 3, trades: 4, net_pnl: 65, winning_days: 1, losing_days: 1 })
+  })
+  it('keeps the server order of the cards of a date when going through them oldest date first', () => {
+    const cards = [day('b', 1, { key: 'b1' }), day('a', 1, { key: 'a-real' }), day('a', 1, { key: 'a-paper' })]
+    expect(chronological(cards).map(card => card.key)).toEqual(['a-real', 'a-paper', 'b1'])
   })
 })
 

@@ -190,4 +190,12 @@ Status: built on `fix/notes-chart-own-symbol` (website redeploy, desktop rebuild
 1. The date with a Real NIFTY and a Real SENSEX session: open the **NIFTY** card > Notes. The chart box says "The day's chart: NIFTY, Real", has no symbol tabs and shows only the NIFTY Real markers. The **SENSEX** card shows only its own.
 2. A Replay or Paper card of the same symbol and date shows only its own type's markers, not the Real ones.
 3. Drawings and texts made there are still kept in the day's Notes namespace, per contract.
-4. **Summary** > a day's Deck view still draws the whole date with a tab per symbol.
+4. **Summary** cards and the Deck follow the same rule (section T).
+
+## T. Summary: a card per date, session type and symbol
+Status: built on `fix/notes-chart-own-symbol` (backend deploy; website redeploy; desktop rebuild). Asked 2026-12-01: a date with two Real sessions (NIFTY and SENSEX) must show both, and Real and Paper stay apart.
+1. **Summary > List** on the date with Real NIFTY and Real SENSEX: two cards one after the other, each with its own Net P&L, Strategies, "Labelled n of m", best and worst, Day P&L journey and score chip ("no score yet" until that symbol's Notes tab was opened). The chip in the header reads "Real · NIFTY".
+2. A Paper session of the same symbol on that date is a third card, listed after the Real ones; nothing is added across them. The date's note is shown on the first card only.
+3. "Show charts" on a card draws that symbol's daily chart and its own Underlying / CE / PE chart with its own markers, no symbol tabs.
+4. **Deck**: it steps card by card (oldest date first; "Real · NIFTY · 4 of 9"), the strip dot's tooltip names the type and symbol, and the arrow keys and Home / End work as before.
+5. The headline still counts a date once ("3 days · 9 closed trades · …").
