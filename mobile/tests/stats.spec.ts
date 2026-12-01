@@ -34,6 +34,9 @@ test('each section has its own content', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Size versus outcome/ })).toBeVisible()
   await tab(page, 'Behavior').click()
   await expect(page.getByRole('heading', { name: /Patterns worth reviewing/ })).toBeVisible()
+  // the strategy labels show the category with the strategy
+  await expect(page.getByText('Breakout Opening Range')).toBeVisible()
+  await expect(page.getByText('Reversal Trend Pullback')).toBeVisible()
   await expect(tab(page, 'Behavior')).toHaveAttribute('aria-pressed', 'true')
 })
 

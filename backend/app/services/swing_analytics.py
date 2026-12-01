@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from app.services import performance_service as performance
 from app.services import swing_market
+from app.services.pattern_names import label_pattern
 from app.services import swing_portfolio_store as portfolios
 from app.utils import is_trading_day
 
@@ -189,8 +190,8 @@ def trade_stats(all_cycles, start=None, end=None):
         "instrument_type",
         "entry_tag",
         "exit_tag",
-        "expected_strategy",
-        "actual_strategy",
+        "expected_pattern",
+        "actual_pattern",
         "expected_category",
         "actual_category",
         "holding_period",
@@ -215,7 +216,8 @@ def trade_stats(all_cycles, start=None, end=None):
                     else "31+ days"
                 )
                 if name == "holding_period"
-                else (c.get("label") or {}).get(name) or "Unlabelled"
+                else (label_pattern(c.get("label"), name.split("_")[0]) if name in ("expected_pattern", "actual_pattern") else (c.get("label") or {}).get(name))
+                or "Unlabelled"
             )
             rows[key].append(c["net_pnl"])
         groups[name] = [

@@ -1,5 +1,6 @@
 """Execution-based performance analysis, independent of labels and order display rows."""
 
+from app.services.pattern_names import label_pattern
 from app.services.instrument_identity import strike_number
 from app.services.broker_reports import order_id as broker_report_id
 from collections import defaultdict, deque
@@ -369,6 +370,14 @@ def build_cycles(session, executions):
     return cycles
 
 
+def _label_value(label, dimension: str):
+    """A label's value for a comparison or filter dimension. `expected_pattern` / `actual_pattern`
+    are the category and strategy together ("Opening Breakout"), so the same strategy under two categories stays apart."""
+    if dimension in ("expected_pattern", "actual_pattern"):
+        return label_pattern(label, dimension.split("_")[0])
+    return (label or {}).get(dimension)
+
+
 def outcome_stats(items):
     pnls = [number(i["net_pnl"]) for i in items]
     pcts = [i["pnl_pct"] for i in items if i.get("pnl_pct") is not None]
@@ -651,10 +660,10 @@ def report(cycles):
         clients=groups(cycles, "client"),
         exit_sizes=groups(cycles, "requested_size", "match"),
     )
-    for dimension in ("entry_tag", "exit_tag", "expected_strategy", "actual_strategy"):
+    for dimension in ("entry_tag", "exit_tag", "expected_strategy", "actual_strategy", "expected_pattern", "actual_pattern"):
         labeled = defaultdict(list)
         for c in closed:
-            labeled[(c.get("label") or {}).get(dimension) or "Unlabeled"].append(c)
+            labeled[_label_value(c.get("label"), dimension) or "Unlabeled"].append(c)
         comparisons[dimension] = [
             dict(key=k, **outcome_stats(v)) for k, v in sorted(labeled.items())
         ]
@@ -1075,12 +1084,14 @@ def load_cycles(user_id, **filters):
             ):
                 continue
             if any(
-                filters.get(k) and (c.get("label") or {}).get(k) != filters[k]
+                filters.get(k) and _label_value(c.get("label"), k) != filters[k]
                 for k in (
                     "entry_tag",
                     "exit_tag",
                     "expected_strategy",
                     "actual_strategy",
+                    "expected_pattern",
+                    "actual_pattern",
                 )
             ):
                 continue

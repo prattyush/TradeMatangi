@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { swingToday } from "./SwingWorkspace";
+import { patternName } from "./analysis/patternName";
 import "./swingAnalytics.css";
 export const swingMoney = (value?: number | null) =>
   value == null
@@ -635,7 +636,7 @@ export default function SwingStats({
                         <td>{c.exit_date ?? "Open"}</td>
                         <td>{c.state}</td>
                         <td>{swingMoney(c.net_pnl)}</td>
-                        <td>{c.label?.actual_strategy ?? "Unlabelled"}</td>
+                        <td>{patternName(c.label?.actual_category, c.label?.actual_strategy) || "Unlabelled"}</td>
                       </tr>
                     ))}
                 </tbody>
