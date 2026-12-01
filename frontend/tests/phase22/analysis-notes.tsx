@@ -96,13 +96,13 @@ window.fetch = async (input: any, options: any = {}) => {
   if (path === "/api/analysis/labels") return json([]);
   if (path === "/api/whatif" || path === "/api/whatif/range") return json({ scenarios: [] });
   if (path.startsWith("/api/day-notes")) return notes(path, options, url);
-  if (path === "/api/analysis/day-scores") { w.scoreRanges.push(url.search); return json({ scores: scoreMode === "none" ? [] : [{ date: "2026-10-16", mode: "sim", score: 68, limit_source: "saved", partial: false, computed_at: "t" }], pending: 0 }); }
+  if (path === "/api/analysis/day-scores") { w.scoreRanges.push(url.search); if (url.searchParams.get("by_symbol")) return json({ scores: [], pending: 0 }); return json({ scores: scoreMode === "none" ? [] : [{ date: "2026-10-16", mode: "sim", score: 68, limit_source: "saved", partial: false, computed_at: "t" }], pending: 0 }); }
   // The symbols catalogue and the drawings service (the charts look the instrument up, then read and write their drawings).
   if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", chart_type: "index" }, { symbol: "BANKNIFTY", chart_type: "index" }] });
   if (path === "/api/desktop/v1/chart-settings") return json({ settings: {} });
   if (path === "/api/desktop/v1/drawings") return json({ drawing_id: "d1", revision: 1, drawing: JSON.parse(options.body ?? "{}").drawing });
   if (path.startsWith("/api/desktop/v1/drawings")) return json({ version: 1, drawings: [] });
-  if (path === "/api/analysis/day-score") { w.scoreReads.push(url.searchParams.get("date")); w.scoreModes.push(url.searchParams.get("mode")); return json({ ...dayScore(), mode: url.searchParams.get("mode") }); }
+  if (path === "/api/analysis/day-score") { w.scoreReads.push(url.searchParams.get("date")); w.scoreModes.push(url.searchParams.get("mode")); (w.scoreSymbols ??= []).push(url.searchParams.get("symbol")); return json({ ...dayScore(), mode: url.searchParams.get("mode") }); }
   return json({});
 };
 createRoot(document.getElementById("test-root")!).render(

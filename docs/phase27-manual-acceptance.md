@@ -176,3 +176,11 @@ Status: built on `feat/stats-guess-accuracy` (the backend needs a deploy; the we
 3. The switch **By expected setup / By actual setup** regroups the same trades: by expected tells you which setup you call wrongly, by actual which real setup you miss.
 4. **Right guess versus wrong guess**: the totals with win %, mean, median, R and fees for Right guess, Wrong guess and Not compared; the three counts add up to the closed trades in the selection.
 5. Change the date range or the session type: the cards follow the filters.
+
+## R. Day score of a card follows its symbol and type (bug fix)
+Status: built on `feat/stats-guess-accuracy` (backend deploy; the website a redeploy; the desktop a rebuild; the phone is not affected). Found 2026-12-01: two Real sessions of one date, NIFTY labelled and SENSEX not, and the NIFTY card's Notes tab said the day score waits for labels (listing SENSEX).
+1. Analysis, the date with the two Real sessions: open the **NIFTY** card > Notes: the Day score is worked out and its chip shows, although SENSEX has unlabelled trades.
+2. Open the **SENSEX** card > Notes: it says to label the SENSEX trades ("The score covers the Real SENSEX sessions of the day. Still without a label: Real SENSEX N") and lists only SENSEX trades. Label them in Label Trades, return to Notes: the score appears.
+3. A Replay or Paper card of the same date is scored on its own type (as before) and its own symbol.
+4. Stats trend and the Summary chips still use the whole type of a date (every symbol); on this date they stay "waiting" until SENSEX is labelled too.
+5. Collapsed cards show a chip only after their score was read once (a date with a single symbol keeps its chip at once).

@@ -21,6 +21,11 @@ describe('day score model', () => {
     expect(pendingText({ status: 'pending_labels', closed: 5, labelled: 2, unlabelled: [{ session_id: 'a', session_type: 'sim', symbol: 'BSESEN', count: 2 }, { session_id: 'b', session_type: 'paper', symbol: 'NIFTY', count: 1 }] }))
       .toBe("Label the 3 closed trades that have no label (2 of 5 labelled) to get the day's score. The score covers every session of the day. Still without a label: Replay BSESEN 2, Paper NIFTY 1.")
     expect(pendingText({ status: 'scored', closed: 3, labelled: 3 })).toBe('')
+    // a card of one symbol says whose sessions the score covers
+    expect(pendingText({ status: 'pending_labels', closed: 3, labelled: 0, mode: 'real', symbol: 'SENSEX', unlabelled: [{ session_id: 'x', session_type: 'real', symbol: 'SENSEX', count: 3 }] }))
+      .toBe("Label the 3 closed trades that have no label (0 of 3 labelled) to get the day's score. The score covers the Real SENSEX sessions of the day. Still without a label: Real SENSEX 3.")
+    expect(scoreKey('2026-11-16', 'real', 'NIFTY')).toBe('2026-11-16|real|NIFTY')
+    expect(scoreKey('2026-11-16', 'real')).toBe('2026-11-16|real')
   })
 
   it('notes an estimated limit and partial candles, and nothing otherwise', () => {

@@ -30,6 +30,8 @@ export interface DayScoreDrawdown {
 export interface DayScore {
   date: string
   mode?: ScoreMode | null
+  /** Set when the score is for one symbol's sessions (an Analysis card); absent when it covers every symbol of the type. */
+  symbol?: string
   status: DayScoreStatus
   score: number | null
   closed: number
@@ -49,12 +51,13 @@ export interface DayScore {
 }
 
 /** One stored score in a range list. */
-export interface ScoreRow { date: string; mode: ScoreMode; score: number; limit_source: 'saved' | 'estimated' | null; partial: boolean; computed_at: string | null }
+export interface ScoreRow { date: string; mode: ScoreMode; /** Only on the one-symbol rows (`range` with `bySymbol`). */ symbol?: string; score: number; limit_source: 'saved' | 'estimated' | null; partial: boolean; computed_at: string | null }
 
 export interface ScoreRange { scores: ScoreRow[]; pending: number }
 
 export interface DayScoreSource {
-  day(date: string, mode: ScoreMode): Promise<DayScore>
+  /** The score of a date and session type; with `symbol` only that symbol's sessions (an Analysis card) are scored. */
+  day(date: string, mode: ScoreMode, symbol?: string): Promise<DayScore>
   /** Stored scores in a range, one row per date and session type (`mode` keeps one); `compute` also scores days that have none yet (a bounded number per call: `pending` says how many are left). */
-  range(start?: string, end?: string, compute?: boolean, mode?: ScoreMode): Promise<ScoreRange>
+  range(start?: string, end?: string, compute?: boolean, mode?: ScoreMode, bySymbol?: boolean): Promise<ScoreRange>
 }

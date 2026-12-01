@@ -213,7 +213,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
 
   const allTrades = group.sessions.flatMap(s => details.get(s.session_id)?.trades ?? [])
   // The day's score: read when the card is open and again when the tab changes (a label saved in Label Trades is in it by then). Intraday days only.
-  const dayScore = useDayScore(group.date, scoreModeOf(group.session_type), expanded && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared), `${activeTab}:${environment.dataRevision ?? 0}`)
+  const dayScore = useDayScore(group.date, scoreModeOf(group.session_type), expanded && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared), `${activeTab}:${environment.dataRevision ?? 0}`, group.symbol)
   // Stable inputs for Trade Walkthrough (it recomputes its story when these change).
   const dayCycles = useMemo(() => [...details.values()].flatMap(d => d.cycles ?? []), [details])
   const sessionTypes = useMemo(() => new Map(group.sessions.map(s => [s.session_id, s.session_type])), [group.sessions])
@@ -628,11 +628,22 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   useEffect(() => {
     if (!scoreSource || sessions.length === 0) { setStoredScores(new Map()); return }
     let live = true
-    scoreSource.range(startDate || undefined, endDate || undefined, false)
-      .then(result => { if (live) setStoredScores(new Map(result.scores.map(row => [scoreKey(row.date, row.mode), row]))) })
+    // The whole-type scores (used for a day with one symbol) and the one-symbol scores of the cards that were opened.
+    Promise.all([
+      scoreSource.range(startDate || undefined, endDate || undefined, false),
+      scoreSource.range(startDate || undefined, endDate || undefined, false, undefined, true).catch(() => ({ scores: [] as ScoreRow[], pending: 0 })),
+    ]).then(([whole, bySymbol]) => { if (live) setStoredScores(new Map([...whole.scores, ...bySymbol.scores].map(row => [scoreKey(row.date, row.mode, row.symbol), row]))) })
       .catch(() => { if (live) setStoredScores(new Map()) })
     return () => { live = false }
   }, [scoreSource, sessions, startDate, endDate])
+  // A card's stored score: its own symbol's, else the whole type's when the date has only that one symbol (then they are the same score).
+  const storedScoreOf = (g: SessionGroup) => {
+    const mode = scoreModeOf(g.session_type)
+    const own = storedScores.get(scoreKey(g.date, mode, g.symbol))
+    if (own || !mode) return own
+    const symbols = new Set(sessions.filter(s => s.date === g.date && scoreModeOf(s.session_type) === mode && !s.shared && !s.practice && s.trading_style !== 'swing').map(s => s.symbol))
+    return symbols.size <= 1 ? storedScores.get(scoreKey(g.date, mode)) : undefined
+  }
   const groups = groupSessions(sessions.filter(s => practiceFilter === 'include' || (practiceFilter === 'only' ? Boolean(s.practice) : !s.practice)))
   // The totals leave practice runs out (as the Performance dashboard does), unless only practice runs are shown.
   const counted = practiceFilter === 'only' ? groups : groups.filter(g => !g.practice)
@@ -812,7 +823,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           )}
 
           {groups.map(g => (
-            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScores.get(scoreKey(g.date, scoreModeOf(g.session_type)))} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
+            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScoreOf(g)} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
           ))}
         </div>
       </div>
