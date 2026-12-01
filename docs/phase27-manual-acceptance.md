@@ -108,3 +108,10 @@ Status: built on `feat/default-chart-viewport`, waiting for your try. Website, w
 5. Still as before: the event **snapshot** charts (the last 90 minutes), daily (1D) charts, and a chart whose data has no earlier day (history set to 0 days: the selected day only).
 6. The **Fit** button still fits all the loaded candles.
 7. Live Browse on the phone and a live paper tile on the desktop follow the newest candle after the first view.
+
+## J. Hide the tools list (Windows app, issue #926)
+Status: built on `feat/tools-list-hide`, waiting for your try on Windows (a rebuild is needed).
+1. Open **Tools**. Next to the view selector there is a **☰** button. Click it: the list of tools on the left (Trading Video Maker, Pattern Library, Chart Structures) goes away, the open tool uses the whole width, and the bar reads "Tools · <the open tool>".
+2. Open the Pattern Library and Chart Structures with the list hidden: the charts fill the window and resize to the new width (no strip left on the right, no cut-off chart).
+3. Click **☰** again: the list comes back and the charts shrink to fit.
+4. Close and reopen the app (or switch to another view and back): the list is hidden or shown as you left it. The choice is local to the machine; the drawing-tools rail on a chart (✎) is separate and unchanged.
