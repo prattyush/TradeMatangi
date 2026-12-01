@@ -143,3 +143,8 @@ Status: built on `feat/auto-start-recording`, waiting for your try (the Windows 
 6. With a recording already running, press Start for another session, and add a session to a group: no second recording starts.
 7. A companion screen of the Windows app does not start one; with the setting off nothing changes.
 8. Not covered: Strategy Practice starts and re-attaching to a running session.
+
+## N. Desktop live ticks slow down (issue #925)
+Status: built on `fix/desktop-live-tick-stall` (needs a Windows rebuild). From the attached backend log the server was healthy (the paper start took 0.65 s, wallet polls steady every 2 s); the delay was on the desktop. Changes: the 15 s health snapshot no longer runs inside the one-second tick loop (a slow snapshot froze ticks), a snapshot GET times out after 10 s and the live requests share one HTTP client, the per-tick SQLite write, the stream read and the renderer diagnostics run off the main thread, and the cache schema is set up once (WAL) instead of on every tick.
+1. Start a Browse live session on screen 1, then Paper on a second screen with the same symbol. Watch both for 10 minutes: the paper ticks should move about every second like Browse. Change a strike on the paper screen while it runs: ticks on the other tiles keep moving.
+2. If it still lags, send `%LOCALAPPDATA%\Trade Matangi Charts\logs\desktop-live.ndjson` (and `.previous`): look for `renderer:live_health_snapshot_slow` (a snapshot over 2 s) and `renderer:live_tick_drain_gap` (a gap over 3 s between tick reads).
