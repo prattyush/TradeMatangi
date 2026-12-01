@@ -33,3 +33,24 @@ export function scrollToTime(chart: Pick<PixelChart, "getDataList" | "scrollToTi
     return false;
   }
 }
+
+/**
+ * Scroll to a time as soon as the chart has the candles. The first view of a tile is set in the same effect that hands the candles to the
+ * chart, so at that moment a chart that has just been created (or cleared) still holds none, and `scrollToTimestamp` throws on an empty
+ * list. That made the Windows app show "Unable to display this window" on start-up whenever a tile's candles arrived after the tile was
+ * drawn empty (2026-12-01). This retries on the next frames (at most `frames`) until the data is there, and stops when `stillCurrent` says
+ * the chart was replaced.
+ */
+export function scrollToTimeWhenLoaded(
+  chart: Pick<PixelChart, "getDataList" | "scrollToTimestamp">,
+  timestamp: number,
+  stillCurrent: () => boolean = () => true,
+  animationDuration = 0,
+  frames = 30,
+): void {
+  if (scrollToTime(chart, timestamp, animationDuration) || frames <= 0) return;
+  const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (callback: () => void) => setTimeout(callback, 16);
+  later(() => {
+    if (stillCurrent()) scrollToTimeWhenLoaded(chart, timestamp, stillCurrent, animationDuration, frames - 1);
+  });
+}
