@@ -80,3 +80,24 @@ recover deleted data, restore before restarting trading or changing account data
 If deletion or restore fails, the command exits unsuccessfully. Keep the backend
 stopped and restore/retry using the printed backup. A partial restore is safe to
 retry. Backup files are never deleted automatically.
+
+## Rename or merge a category or strategy name
+
+Category and strategy names are plain text copied onto each label, pattern chart, Deep Dive row and practice marker (there are no ids yet), so a rename has to rewrite all of them. `scripts/rename-pattern-names.py` does that for one account:
+
+```bash
+# 1. a dry run: prints what would change per table, changes nothing
+python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy --from "Opening Breakout Strategy" --to "Breakout"
+python scripts/rename-pattern-names.py --email "you@example.com" --kind category --from "Opening Category" --to "Opening"
+
+# 2. stop every backend that uses the database, then apply (a verified backup is written first)
+python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy --from "Opening Breakout Strategy" --to "Breakout" --apply --backend-stopped
+```
+
+- The "username" is the account email (`--email`, resolved through `Users.EmailIndex`; `--user-id` also works).
+- A `--to` that already exists **merges** the two names. `--category "Opening"` limits a strategy rename to the strategy under that category (the name list is shared, so the old name is only removed from it when nothing else uses it).
+- Rewritten for the account: `TradeLabels` (expected and actual), the real-session copy of each label in `Orders` (`label:N` rows, found with one scan of `Orders`), the name list `PatternNames`, `PatternAnnotations` (annotations and their "category — strategy" text, top patterns, risk/reward keys), `DeepDiveSetups` and `DeepDiveTags` (their sort keys hold the pair, so they are re-keyed) and the practice marker on `Sessions`.
+- Merge rules: a Deep Dive day whose new key already exists is dropped (the existing one is kept), and so is a risk/reward ratio already stored under the target; both are listed in the output. Two Deep Dive tags with the same name after a merge are reported, not changed.
+- Other accounts' rows are not touched, so a name another account shares with you stays as it is for them.
+- Safe to repeat (the second run finds nothing). If a run stops half way the script prints the restore command: `python scripts/backup-ddb.py restore <backup> --backend-stopped` (rows the rename created are removed again).
+- Deep Dive statistics are cached in the backend for a few minutes: restart it or wait.

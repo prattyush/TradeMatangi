@@ -158,4 +158,13 @@ Status: built on `feat/pattern-name-in-stats` (the backend is live after a deplo
 5. The practice badge (toolbar and Analysis card) shows "Practice: <category> <strategy>".
 6. Day score: a repeat entry after a loss counts only when the category and the strategy are both the same (scores are recomputed once).
 7. Stats of a user with many labels now read every page (the totals used to stop at the first 1 MB).
-To shorten long names ("Opening Category") use the rename script (next PR).
+To shorten long names ("Opening Category") use the rename script (section P).
+
+## P. Rename or merge a category / strategy (script)
+Status: built on `feat/rename-pattern-names-script`; usage in `docs/ddb-maintenance.md`. Try it on a copy of your data first (the local DynamoDB copy), then on the real one with a full backup (`scripts/backup-ddb.py`).
+1. Dry run: `python scripts/rename-pattern-names.py --email you@x.com --kind category --from "Opening Category" --to "Opening"`. It lists the rows per table and changes nothing.
+2. Stop the backend, run it again with `--apply --backend-stopped`, start the backend. Stats, Label Trades, Pattern Library, Deep Dive and a Strategy Practice review show the new name; the name lists have the new name and not the old one.
+3. Do the same for the strategy ("Opening Breakout Strategy" to "Breakout"); Stats then show "Opening Breakout" (section O).
+4. Run the same command again: it reports nothing to change.
+5. Merge: rename one strategy to the name of another; the Deep Dive for the target has the days of both (a day marked in both keeps the target's), the risk/reward of the target stays.
+6. Undo: `python scripts/backup-ddb.py restore data/backups/<file>.json --backend-stopped`.

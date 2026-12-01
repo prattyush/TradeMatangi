@@ -151,6 +151,8 @@ def restore(client, backup):
     existing = set(tables(client))
     for change in backup["changes"]:
         name = change["table"]
+        if change["before"] is None:
+            continue  # a row the change created: restoring deletes it, whatever it holds now
         current = get(client, name, backup["schemas"][name], change["before"]) if name in existing else None
         if current is not None and current != change["before"] and current != change.get("after"):
             raise ValueError(f"Restore conflict in {name}: {key_for(backup['schemas'][name], change['before'])}")
@@ -160,9 +162,16 @@ def restore(client, backup):
             client.get_waiter("table_exists").wait(TableName=name)
     # References first, Sessions last; the backend must remain stopped.
     for change in sorted(backup["changes"], key=lambda c: c["table"] == "Sessions"):
-        client.put_item(TableName=change["table"], Item=change["before"])
+        if change["before"] is None:
+            client.delete_item(TableName=change["table"], Key=key_for(backup["schemas"][change["table"]], change["after"]))
+        else:
+            client.put_item(TableName=change["table"], Item=change["before"])
     for change in backup["changes"]:
-        if get(client, change["table"], backup["schemas"][change["table"]], change["before"]) != change["before"]:
+        schema = backup["schemas"][change["table"]]
+        if change["before"] is None:
+            if get(client, change["table"], schema, change["after"]) is not None:
+                raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
+        elif get(client, change["table"], schema, change["before"]) != change["before"]:
             raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
 
 
