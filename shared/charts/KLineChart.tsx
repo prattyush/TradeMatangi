@@ -52,6 +52,7 @@ import { registerRiskRewardOverlay } from "./klineRiskReward";
 import { registerMarkerOverlays } from "./klineMarker";
 import ChartTextPrompt, { textPromptAnchor, type TextPromptState } from "./ChartTextPrompt";
 import { defaultViewRange } from "./defaultViewport";
+import { pixelsOf, scrollToTime } from "./safePixel";
 
 interface ChartSettings {
   background: string;
@@ -641,10 +642,8 @@ export function KLineChart({
     const width = element.current?.clientWidth ?? 0;
     const next: FloatingLabel[] = [];
     for (const source of labelSourcesRef.current) {
-      const converted = (chart as any).convertToPixel?.(
-        [{ timestamp: source.timestamp, value: source.value }],
-        { paneId: "candle_pane" },
-      );
+      // pixelsOf: a chart with no candles cannot place a label (it would throw).
+      const converted = pixelsOf(chart, [{ timestamp: source.timestamp, value: source.value }]);
       const pixel = Array.isArray(converted) ? converted[0] : undefined;
       if (!pixel || !Number.isFinite(pixel.x) || !Number.isFinite(pixel.y))
         continue;
@@ -672,10 +671,7 @@ export function KLineChart({
       setPnlLabel(null);
       return;
     }
-    const converted = (chart as any).convertToPixel?.(
-      [{ timestamp: source.timestamp, value: source.value }],
-      { paneId: "candle_pane" },
-    );
+    const converted = pixelsOf(chart, [{ timestamp: source.timestamp, value: source.value }]);
     const pixel = Array.isArray(converted) ? converted[0] : undefined;
     if (pixel && Number.isFinite(pixel.x) && Number.isFinite(pixel.y)) {
       setPnlLabel({
@@ -1170,10 +1166,7 @@ export function KLineChart({
     let active = true;
     const update = () => {
       if (!active) return;
-      const anchor = chart.convertToPixel(
-        [{ timestamp, value: levelsPosition!.avg_entry_price }],
-        { paneId: "candle_pane" },
-      );
+      const anchor = pixelsOf(chart, [{ timestamp, value: levelsPosition!.avg_entry_price }]);
       const center = Array.isArray(anchor) ? anchor[0]?.x : undefined;
       const viewportWidth = container.clientWidth;
       if (typeof center !== "number" || !Number.isFinite(center)) {
@@ -1190,10 +1183,7 @@ export function KLineChart({
       );
       setPositionLevelGeometry(
         levels.flatMap((level) => {
-          const converted = chart.convertToPixel(
-            [{ timestamp, value: level.price }],
-            { paneId: "candle_pane" },
-          );
+          const converted = pixelsOf(chart, [{ timestamp, value: level.price }]);
           const y = Array.isArray(converted) ? converted[0]?.y : undefined;
           return typeof y === "number" &&
             Number.isFinite(y) &&
@@ -1352,7 +1342,8 @@ export function KLineChart({
           ]?.timestamp;
         chart.resetData();
         chart.setBarSpace(barSpace);
-        if (anchor && !resetViewport) chart.scrollToTimestamp(anchor * 1000, 0);
+        // Nothing to scroll to when the new data is empty (the chart would throw).
+        if (anchor && !resetViewport) scrollToTime(chart, anchor * 1000, 0);
         renderedCandlesRef.current = candles;
         reportChartDiagnostic("chart_reset_success", {
           symbol,
