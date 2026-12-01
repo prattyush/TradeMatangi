@@ -32,16 +32,18 @@ export function buildPlanTrades(sessions: SessionTrips[]): PlanTrade[] {
   const out: PlanTrade[] = []
   for (const s of sessions) {
     for (const rt of s.roundTrips) {
-      if (!rt.entry_trades.length) continue
-      const entryTime = Math.min(...rt.entry_trades.map(t => t.timestamp))
-      const open = rt.state === 'open' || rt.exit_trades.length === 0
+      const entries = (rt.entry_trades ?? []).filter(Boolean)
+      const exits = (rt.exit_trades ?? []).filter(Boolean)
+      if (!entries.length) continue
+      const entryTime = Math.min(...entries.map(t => t.timestamp))
+      const open = rt.state === 'open' || exits.length === 0
       out.push({
         key: `${s.sessionId}#${rt.index}`,
         sessionId: s.sessionId,
         number: rt.index + 1,
         label: contractLabel(rt),
         entryTime,
-        exitTime: open ? null : Math.max(...rt.exit_trades.map(t => t.timestamp)),
+        exitTime: open ? null : Math.max(...exits.map(t => t.timestamp)),
         pnlPct: typeof rt.pnl_pct === 'number' && Number.isFinite(rt.pnl_pct) ? rt.pnl_pct : null,
       })
     }

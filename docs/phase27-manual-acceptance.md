@@ -199,3 +199,9 @@ Status: built on `fix/notes-chart-own-symbol` (backend deploy; website redeploy;
 3. "Show charts" on a card draws that symbol's daily chart and its own Underlying / CE / PE chart with its own markers, no symbol tabs.
 4. **Deck**: it steps card by card (oldest date first; "Real · NIFTY · 4 of 9"), the strip dot's tooltip names the type and symbol, and the arrow keys and Home / End work as before.
 5. The headline still counts a date once ("3 days · 9 closed trades · …").
+
+## U. Desktop: "Unable to display this window (reading 'timestamp')" (bug fix)
+Status: built on `fix/desktop-window-crash` (desktop rebuild; no backend change). Cause: the first view of a chart tile called `chart.scrollToTimestamp` before the chart held any candles (a tile restored with an expired contract or an ended session, whose candles arrive after it is drawn), which KLineCharts cannot do; found by reproducing it in `frontend/tests/phase22/desktop-empty-tile.spec.ts`.
+1. Start the Windows app with the workspace that has the 26-Nov ended session and the 3-Dec contracts open: the window stays up (no "Unable to display this window"), tiles with data open on the previous day from 14:00 to the selected date, tiles without data are empty with their message.
+2. Reload the window and start a Replay: same result.
+3. If a tile still cannot be drawn, only that tile shows "This chart could not be drawn" with the message and a Retry; the toolbar and the other tiles keep working. Send `desktop-live.ndjson`: the `tile_render_failed` line has the stack.

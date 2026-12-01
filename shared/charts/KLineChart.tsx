@@ -52,7 +52,7 @@ import { registerRiskRewardOverlay } from "./klineRiskReward";
 import { registerMarkerOverlays } from "./klineMarker";
 import ChartTextPrompt, { textPromptAnchor, type TextPromptState } from "./ChartTextPrompt";
 import { defaultViewRange } from "./defaultViewport";
-import { pixelsOf, scrollToTime } from "./safePixel";
+import { pixelsOf, scrollToTime, scrollToTimeWhenLoaded } from "./safePixel";
 
 interface ChartSettings {
   background: string;
@@ -1271,16 +1271,15 @@ export function KLineChart({
                 Math.min(150, candles.length)),
           ),
         );
+        // The chart may not hold these candles yet (they are handed over below,
+        // and a tile that was drawn empty starts with none): scrollToTimestamp
+        // throws on an empty chart, so it waits for the data.
+        const owner = chart;
+        const current = () => chartRef.current === owner;
         if (savedRows.length)
-          chart.scrollToTimestamp(
-            savedRows[savedRows.length - 1].timestamp * 1000,
-            0,
-          );
+          scrollToTimeWhenLoaded(chart, savedRows[savedRows.length - 1].timestamp * 1000, current);
         else if (viewRows.length)
-          chart.scrollToTimestamp(
-            viewRows[viewRows.length - 1].timestamp * 1000,
-            0,
-          );
+          scrollToTimeWhenLoaded(chart, viewRows[viewRows.length - 1].timestamp * 1000, current);
         else chart.scrollToDataIndex(candles.length - 1, 0);
         initialViewportRef.current = true;
       }

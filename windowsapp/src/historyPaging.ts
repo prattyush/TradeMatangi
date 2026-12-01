@@ -1,4 +1,5 @@
 import type { Candle } from "./contracts";
+import { isCandleLike, sanitizeCandles } from "./liveCandles";
 export interface UnderlyingHistoryPage {
   candles: Candle[];
   next_before_date: string | null;
@@ -28,7 +29,7 @@ export function mergeHistory(
 ): Candle[] {
   const lower = historyLowerBound(anchor, horizonDays);
   const map = new Map<number, Candle>();
-  for (const c of [...older, ...current])
+  for (const c of [...sanitizeCandles(older), ...sanitizeCandles(current)])
     if (c.timestamp >= lower && c.timestamp < lower + (horizonDays + 1) * 86400)
       map.set(c.timestamp, c);
   return [...map.values()].sort((a, b) => a.timestamp - b.timestamp);
@@ -44,11 +45,12 @@ export function browseHistoryPath(symbol: string, intervalMinutes: number, ancho
   return `browse/history?${new URLSearchParams({ symbol, interval: String(intervalMinutes), date: anchor, before: String(before) })}`;
 }
 export function browseCandles(page: BrowseHistoryPage): Candle[] {
-  return page.candles.map((c) => ({ timestamp: c.timestamp ?? c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+  return sanitizeCandles((page.candles ?? []).filter(Boolean).map((c) => ({ timestamp: c.timestamp ?? c.time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })));
 }
 export function oldestDate(candles: Candle[], anchor: string): string {
-  return candles.length
-    ? new Date(candles[0].timestamp * 1000).toISOString().slice(0, 10)
+  const first = candles.find(isCandleLike);
+  return first
+    ? new Date(first.timestamp * 1000).toISOString().slice(0, 10)
     : anchor;
 }
 export class BoundedHistoryCache {

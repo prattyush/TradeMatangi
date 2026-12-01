@@ -1,4 +1,5 @@
 import type { Candle } from './contracts'
+import { isCandleLike, sanitizeCandles } from './liveCandles'
 
 export interface LiveTileState { tile_id: string; availability: string; reason?: string; candles?: Candle[]; current_date_seconds?: Candle[]; latest_tick?: Candle; instrument?: Record<string, unknown>; interval_minutes?: number }
 export interface FeedStatus { selected_provider: string; actual_provider: string | null; connection: string; generation: number; reason?: string | null }
@@ -22,15 +23,28 @@ const isCandle = (value: unknown): value is Candle => {
   return Boolean(value && typeof value === 'object' && typeof candle.timestamp === 'number' && typeof candle.open === 'number' && typeof candle.high === 'number' && typeof candle.low === 'number' && typeof candle.close === 'number')
 }
 
+/** A snapshot whose tiles carry only real candles: a null entry in `candles`, `current_date_seconds` or `latest_tick` is dropped here, before anything renders it. */
+export const cleanLiveSnapshot = (snapshot: LiveSnapshot): LiveSnapshot => {
+  const clean = (tile: LiveTileState): LiveTileState => {
+    if (!tile || typeof tile !== 'object') return tile
+    const candles = tile.candles === undefined ? undefined : sanitizeCandles(tile.candles)
+    const seconds = tile.current_date_seconds === undefined ? undefined : sanitizeCandles(tile.current_date_seconds)
+    const tick = isCandleLike(tile.latest_tick) ? tile.latest_tick : undefined
+    return candles === tile.candles && seconds === tile.current_date_seconds && tick === tile.latest_tick ? tile : { ...tile, candles, current_date_seconds: seconds, latest_tick: tick }
+  }
+  const tiles = snapshot.tiles.filter(tile => tile && typeof tile === 'object').map(clean)
+  return tiles.length === snapshot.tiles.length && tiles.every((tile, index) => tile === snapshot.tiles[index]) ? snapshot : { ...snapshot, tiles }
+}
+
 export const applyLiveStreamPayloadToSnapshot = (current: LiveSnapshot | null, payload: unknown): LiveSnapshot | null => {
-  if (isLiveSnapshot(payload)) return payload
+  if (isLiveSnapshot(payload)) return cleanLiveSnapshot(payload)
   if (payload && typeof payload === 'object' && (payload as { type?: unknown }).type === 'batch' && Array.isArray((payload as { events?: unknown[] }).events)) {
     return (payload as { events: unknown[] }).events.reduce<LiveSnapshot | null>(
       (snapshot, event) => applyLiveStreamPayloadToSnapshot(snapshot, event), current,
     )
   }
   if (!isLiveStreamEvent(payload)) return current
-  if (payload.type === 'snapshot' && isLiveSnapshot(payload.payload)) return payload.payload
+  if (payload.type === 'snapshot' && isLiveSnapshot(payload.payload)) return cleanLiveSnapshot(payload.payload)
   if (payload.type === 'feed_status' && current?.stream_id === payload.stream_id && payload.event_id > current.event_id) return { ...current, feed: payload.payload as FeedStatus, event_id: payload.event_id }
   if (payload.type !== 'candle' || !isCandle(payload.payload)) return current
   if (!current || current.stream_id !== payload.stream_id || current.event_id >= payload.event_id) return current

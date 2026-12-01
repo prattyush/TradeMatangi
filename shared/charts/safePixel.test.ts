@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { pixelsOf, scrollToTime } from "./safePixel";
+import { describe, expect, it, vi } from "vitest";
+import { pixelsOf, scrollToTime, scrollToTimeWhenLoaded } from "./safePixel";
 
 // KLineCharts 10 searches its candle list for the nearest bar; with no candles it reads `dataList[-1].timestamp`.
 const nearest = (list: Array<{ timestamp: number }>, target: number) => {
@@ -41,5 +41,44 @@ describe("pixelsOf / scrollToTime", () => {
     const broken = { getDataList: () => [{ timestamp: 1 }], convertToPixel: () => { throw new Error("boom"); }, scrollToTimestamp: () => { throw new Error("boom"); } };
     expect(pixelsOf(broken, [])).toBeUndefined();
     expect(scrollToTime(broken, 1)).toBe(false);
+  });
+});
+
+describe("scrollToTimeWhenLoaded", () => {
+  it("scrolls at once when the chart already has candles", () => {
+    const list = [{ timestamp: 1000 }, { timestamp: 2000 }];
+    const chart = chartWith(list);
+    const spy = vi.spyOn(chart, "scrollToTimestamp");
+    scrollToTimeWhenLoaded(chart, 2000);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  it("waits for the candles of a chart that is still empty, then scrolls once", () => {
+    vi.useFakeTimers();
+    try {
+      const list: Array<{ timestamp: number }> = [];
+      const chart = chartWith(list);
+      const spy = vi.spyOn(chart, "scrollToTimestamp");
+      scrollToTimeWhenLoaded(chart, 2000);
+      vi.advanceTimersByTime(40);
+      expect(spy).not.toHaveBeenCalled();
+      list.push({ timestamp: 1000 }, { timestamp: 2000 });
+      vi.advanceTimersByTime(40);
+      expect(spy).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1000);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+  it("gives up when the chart was replaced, and after the frames are used", () => {
+    vi.useFakeTimers();
+    try {
+      const chart = chartWith([]);
+      const spy = vi.spyOn(chart, "scrollToTimestamp");
+      scrollToTimeWhenLoaded(chart, 2000, () => false);
+      vi.advanceTimersByTime(1000);
+      expect(spy).not.toHaveBeenCalled();
+      scrollToTimeWhenLoaded(chart, 2000, () => true, 0, 3);
+      vi.advanceTimersByTime(2000);
+      expect(spy).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
 });
