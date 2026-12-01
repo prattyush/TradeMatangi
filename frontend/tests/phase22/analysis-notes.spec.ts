@@ -121,29 +121,27 @@ test("Analysis day score: an estimated limit and partial candles are said, and a
 
 // The Notes tab's chart of the whole day (Phase 27, S9) and the rules of the score that open on a click.
 for (const renderer of ["lightweight", "kline"] as const) {
-  test(`Analysis Notes (${renderer}): the day's chart has a tab per symbol and keeps its drawings in the day's own namespace`, async ({ page }) => {
+  test(`Analysis Notes (${renderer}): a card's chart is its own symbol and session type, with the day's own drawings namespace`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error: Error) => errors.push(error.message));
     page.on("console", (m: any) => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); });
     await page.goto(`/tests/phase22/analysis-notes.html?renderer=${renderer}&symbols=2`, { waitUntil: "domcontentloaded" });
-    // Two symbols on the date are two cards; the Notes tab of either one is the date's.
+    // Three cards on the date (NIFTY Replay, BANKNIFTY Replay, NIFTY Paper); the first listed is the BANKNIFTY Replay one.
     await page.getByText("2026-10-16").first().click();
     await page.getByRole("button", { name: "Notes", exact: true }).click();
     const notes = page.getByLabel("Notes for 2026-10-16");
     await expect(notes.getByRole("heading", { level: 3 })).toContainText(/Friday,? 16 Oct 2026/);
+    await expect(notes.getByRole("heading", { name: /The day's chart: BANKNIFTY, Replay/ })).toBeVisible();
     const chart = notes.getByLabel("Charts for 2026-10-16");
-    const tabs = chart.getByRole("navigation", { name: "Symbol" });
-    await expect(tabs.getByRole("button")).toHaveText(["BANKNIFTY", "NIFTY"]);
-    await expect(tabs.getByRole("button", { name: "BANKNIFTY", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(chart.locator("canvas").first()).toBeVisible();
+    // Only this card's symbol and type: no symbol tabs, and the other sessions' trades are never even read.
+    await expect(chart.getByRole("navigation", { name: "Symbol" })).toHaveCount(0);
+    const requests = () => page.evaluate(() => (window as any).requests as string[]);
+    expect((await requests()).filter((r) => r.includes("/api/analysis/sessions/s1") || r.includes("/api/analysis/sessions/s3"))).toEqual([]);
+    expect((await requests()).filter((r) => r.includes("/api/analysis/sessions/s2")).length).toBeGreaterThan(0);
     // Its drawings are asked for in the day's own namespace, never the plain one only.
     const scopedReads = () => page.evaluate(() => ((window as any).requests as string[]).filter((r) => r.includes("drawings?instrument=") && decodeURIComponent(r).includes('"drawing_scope":"notes:2026-10-16"')).length);
     await expect.poll(scopedReads).toBeGreaterThan(0);
-    // The other symbol: its candles are asked for and the NIFTY chart (with its CE tab) opens.
-    await tabs.getByRole("button", { name: "NIFTY", exact: true }).click();
-    await expect(tabs.getByRole("button", { name: "NIFTY", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(chart.locator("canvas").first()).toBeVisible();
-    await expect.poll(() => page.evaluate(() => ((window as any).requests as string[]).filter((r) => r.includes("symbol=NIFTY")).length)).toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });
 }

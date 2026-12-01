@@ -184,3 +184,10 @@ Status: built on `feat/stats-guess-accuracy` (backend deploy; the website a rede
 3. A Replay or Paper card of the same date is scored on its own type (as before) and its own symbol.
 4. Stats trend and the Summary chips still use the whole type of a date (every symbol); on this date they stay "waiting" until SENSEX is labelled too.
 5. Collapsed cards show a chip only after their score was read once (a date with a single symbol keeps its chip at once).
+
+## S. A card's Notes chart shows only its own symbol and session type (bug fix)
+Status: built on `fix/notes-chart-own-symbol` (website redeploy, desktop rebuild; no backend change). Found 2026-12-01: the NIFTY Real card's Notes tab drew the SENSEX Real buy and sell markers.
+1. The date with a Real NIFTY and a Real SENSEX session: open the **NIFTY** card > Notes. The chart box says "The day's chart: NIFTY, Real", has no symbol tabs and shows only the NIFTY Real markers. The **SENSEX** card shows only its own.
+2. A Replay or Paper card of the same symbol and date shows only its own type's markers, not the Real ones.
+3. Drawings and texts made there are still kept in the day's Notes namespace, per contract.
+4. **Summary** > a day's Deck view still draws the whole date with a tab per symbol.
