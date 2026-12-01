@@ -18,6 +18,7 @@ import { registerMarkerOverlays } from '../../charts/klineMarker'
 import ChartTextPrompt from '../../charts/ChartTextPrompt'
 import { annotationFigures, MARK_TEXT_STYLE, type AnnotationMark } from './annotationFigures'
 import { KLineIndicatorMenu, KLineToolsRail, useToolsRailVisible } from '../../charts/KLineToolsPanel'
+import { defaultViewRange } from '../../charts/defaultViewport'
 
 interface Props {
   /** Hosts with little vertical room (the phone) put their own controls at the start of the chart's header row. */
@@ -246,9 +247,12 @@ export default function DesktopAnalysisChart(props: Props) {
       // Reuse the loader on event changes so KLine also retains a manual price scale.
       if(continuing)chart.resetData()
       else { olderMore.current=true; chart.setDataLoader(analysisLoader()) }
+      // First view of a day chart (no saved viewport, no focus, not a snapshot): previous trading day from 14:00 to the selected date.
+      const view=!saved&&!continuing&&barTime==null&&focusRef.current==null ? defaultViewRange(sorted.map(c=>c.time),props.date,`${intervalMinutes}m`) : null
+      const viewRows=view ? sorted.filter(c=>c.time>=view.from&&c.time<=view.to).length : 0
       const restoreViewport=()=>{
         if(request!==generation.current||chartRef.current!==chart)return
-        chart.setBarSpace(saved?.barSpace??Math.max(2,(container.current?.clientWidth??800)/Math.min(150,Math.max(1,sorted.length))))
+        chart.setBarSpace(saved?.barSpace??Math.max(2,(container.current?.clientWidth??800)/(viewRows||Math.min(150,Math.max(1,sorted.length)))))
         if(continuing){
           if(saved&&typeof anchorX==='number'){
             const point=chart.convertToPixel({timestamp:saved.anchor},{paneId:'candle_pane'})
@@ -258,6 +262,7 @@ export default function DesktopAnalysisChart(props: Props) {
           const bar=intervalMinutes*60
           restoreAnchor(chart,Math.floor(focusRef.current/bar)*bar*1000)
         } else if(saved&&barTime==null)restoreAnchor(chart,saved.anchor)
+        else if(view&&view.to!==sorted[sorted.length-1].time)chart.scrollToTimestamp(view.to*1000,0)
         else chart.scrollToRealTime(0)
       }
       // Restore in the same update; a later callback could undo a fresh user pan/zoom.
@@ -289,7 +294,11 @@ export default function DesktopAnalysisChart(props: Props) {
       subscribeBar:({callback})=>{subscribeBar.current=callback},
       unsubscribeBar:()=>{subscribeBar.current=null},
     })
-    if(first)requestAnimationFrame(()=>{if(chartRef.current!==chart)return;chart.setBarSpace(Math.max(2,(container.current?.clientWidth??800)/Math.min(150,Math.max(1,live.length))));chart.scrollToRealTime(0)})
+    if(first){
+      const view=defaultViewRange(live.map(c=>c.time),props.date,`${intervalMinutes}m`)
+      const viewRows=view?live.filter(c=>c.time>=view.from&&c.time<=view.to).length:0
+      requestAnimationFrame(()=>{if(chartRef.current!==chart)return;chart.setBarSpace(Math.max(2,(container.current?.clientWidth??800)/(viewRows||Math.min(150,Math.max(1,live.length)))));chart.scrollToRealTime(0)})
+    }
     else chart.resetData()
   },[props.liveCandles,chartKey])
   useEffect(()=>{

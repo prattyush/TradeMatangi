@@ -1,3 +1,4 @@
+import { applyDefaultView } from '../components/chartViewport'
 import { premiumPresetsFor as thresholdValuesFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { flashError } from '../services/notifications'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -312,6 +313,7 @@ function BuilderView({ definitions }: { definitions: FineDefinition[] }) {
     const e21 = chart.addLineSeries({ color: '#79c0ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     e21.setData(candles.map((c, i) => ({ time: c.time as Time, value: ema21Data[i] })).filter((d): d is { time: Time; value: number } => d.value !== null))
 
+    applyDefaultView(chart, candles.map(c => c.time), date, intervalMinutes)
     chartRef.current = chart
     seriesRef.current = series
     ema9Ref.current = e9
@@ -1235,6 +1237,7 @@ function OptionsChart({
     const e21 = chart.addLineSeries({ color: '#79c0ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     e21.setData(candles.map((c, i) => ({ time: c.time as Time, value: ema21Data[i] })).filter((d): d is { time: Time; value: number } => d.value !== null))
 
+    applyDefaultView(chart, candles.map(c => c.time), '', 3)
     chartRef.current = chart
     seriesRef.current = series
     ema9Ref.current = e9
@@ -1513,7 +1516,7 @@ function ResultChart({ candles, steps }: { candles: OHLCCandle[]; steps: FlowSte
       series.setMarkers(markers)
     }
 
-    chart.timeScale().fitContent()
+    applyDefaultView(chart, candles.map(c => c.time), '', 3)
     chartRef.current = chart
 
     const ro = new ResizeObserver(entries => {
