@@ -394,12 +394,13 @@ interface Props {
   onPnlPctModeChange?: (enabled: boolean) => void
   onGuardRailSettingsChange?: (settings: GuardRailSettingsLocal) => void
   onAutoStartSnapshotsChange?: (enabled: boolean) => void
+  onAutoStartRecordingChange?: (enabled: boolean) => void
   onStepwiseLabelingPopupChange?: (enabled: boolean) => void
   onLabelingModeChange?: (modes: LabelingModeByType) => void
   onTradingIndicatorSettingsChange?: (ratioMode: RocRatioMode) => void
 }
 
-export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
+export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onAutoStartRecordingChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
   const renderer = useWebsiteChartRenderer()
   const analysisRenderer = useAnalysisChartRenderer()
   const [open, setOpen] = useState(false)
@@ -520,6 +521,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grHighTierThresholdInput, setGrHighTierThresholdInput] = useState('0')
   const [grCooldownEnabled, setGrCooldownEnabled] = useState(loadGuardRailCooldownEnabled)
   const [autoStartSnapshots, setAutoStartSnapshots] = useState(loadAutoStartEventSnapshots)
+  const [autoStartRecording, setAutoStartRecording] = useState(false)
   const [, setStepwiseLabelingPopup] = useState(loadStepwiseLabelingPopupEnabled)
   const [labelingModeByType, setLabelingModeByType] = useState<LabelingModeByType>(loadLabelingModeByType)
   const [entryAutoSlDelay, setEntryAutoSlDelay] = useState(loadEntryAutoSlDelay)
@@ -599,6 +601,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     onTradingIndicatorSettingsChange?.(s.trading_roc_ratio_mode ?? 'normalized')
     setAutoStartSnapshots(s.auto_start_event_snapshots ?? false)
     onAutoStartSnapshotsChange?.(s.auto_start_event_snapshots ?? false)
+    setAutoStartRecording(s.auto_start_recording ?? false)
+    onAutoStartRecordingChange?.(s.auto_start_recording ?? false)
     const labels = s.trade_labeling_mode_by_type ?? DEFAULT_LABELING_MODE_BY_TYPE
     setLabelingModeByType(labels); onLabelingModeChange?.(labels)
     setStepwiseLabelingPopup(labels.stepwise !== 'off'); onStepwiseLabelingPopupChange?.(labels.stepwise !== 'off')
@@ -2057,6 +2061,28 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                     Auto-start event capture on session start
                   </label>
                   <SettingHelp text={"When enabled, event snapshots automatically begin when you start any session (sim, paper, or real)"} />
+                </div>
+
+                {/* Auto-start screen recording */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 16, marginTop: 16 }}>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>SCREEN RECORDING</div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: '#c9d1d9' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Start screen recording when a session starts"
+                      checked={autoStartRecording}
+                      onChange={e => {
+                        const val = e.target.checked
+                        void savePreference({ auto_start_recording: val }, () => {
+                          setAutoStartRecording(val)
+                          onAutoStartRecordingChange?.(val)
+                        })
+                      }}
+                      style={{ width: 16, height: 16, accentColor: '#1f6feb' }}
+                    />
+                    Start screen recording when a session starts
+                  </label>
+                  <SettingHelp text={"When enabled, the browser's screen-share picker opens as soon as you press Start (sim, stepwise, paper or real) so you can choose what to record; recording then stops by itself shortly after the session ends. The picker still has to be answered each time."} />
                 </div>
 
                 {/* Trade Labeling Mode (per session type) */}

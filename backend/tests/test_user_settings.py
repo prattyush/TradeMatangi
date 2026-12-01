@@ -351,6 +351,31 @@ class TestNextExpiryOnExpiryDaySetting:
         assert svc.wants_next_expiry(None) is False
 
 
+class TestAutoStartRecordingSetting:
+    def test_default_is_off_and_old_records_get_it(self):
+        assert svc.DEFAULT_SETTINGS["auto_start_recording"] is False
+        mock_resource, _ = _mock_db({"user_id": "user-123", "historical_days": 4})
+        with patch("app.services.db.get_dynamodb_resource", return_value=mock_resource):
+            assert svc.get_settings("user-123")["auto_start_recording"] is False
+
+    def test_it_is_saved_and_read_back(self):
+        body = {"auto_start_recording": True}
+        with patch("app.services.user_settings_service.update_settings", return_value=body) as update:
+            response = client.put("/api/users/settings", json=body)
+        assert response.status_code == 200 and response.json()["auto_start_recording"] is True
+        update.assert_called_once_with(FIXED_USER_ID, body)
+
+    def test_a_stored_value_is_a_bool(self):
+        mock_resource, _ = _mock_db({"user_id": "user-123", "auto_start_recording": True})
+        with patch("app.services.db.get_dynamodb_resource", return_value=mock_resource):
+            assert svc.get_settings("user-123")["auto_start_recording"] is True
+
+    def test_a_non_boolean_is_rejected(self):
+        with patch("app.services.user_settings_service.update_settings") as update:
+            assert client.put("/api/users/settings", json={"auto_start_recording": "maybe"}).status_code == 422
+        update.assert_not_called()
+
+
 class TestTargetLevelsAndCandleAlertSettings:
     def test_defaults(self):
         assert svc.DEFAULT_SETTINGS["pnl_target_levels"] == ""

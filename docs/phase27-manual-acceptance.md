@@ -132,3 +132,14 @@ Status: built on `feat/pattern-pages-drawing-tools`, waiting for your try. Websi
 4. **Chart Structures > Broad**: open a day's chart: Indicators and Draw in the chart's bar (the old EMA button is now in Indicators). Drawings are kept per instrument, as above.
 5. **Chart Structures > Fine**: Builder, equity: tools on the chart; the "Clear" for the transition marker is now **Clear marker** (the drawings have their own Clear). Builder, options: the underlying, CE and PE charts each have the tools; a CE line is saved against the CE contract. Search: the result chart has the tools (an options result is drawn on the ATM contract).
 6. Settings > Analysis and Patterns chart set to KLine does not change these pages (they stay Lightweight).
+
+## M. Start screen recording with the session (issue #929)
+Status: built on `feat/auto-start-recording`, waiting for your try (the Windows app needs a rebuild). Details in `docs/recording-metadata.md` ("Start recording with the session").
+1. Settings > Analytics > **Start screen recording when a session starts**: off by default; tick it on the website and open the Windows app (and the other way round): the same value, it is saved with your user settings.
+2. With it on, press **Start** on a Replay session (website, then Windows app): the screen-share picker opens straight away; choose the screen. The recording runs without pressing REC, and ends by itself about 10 seconds after the session ends; the video and `.rec.json` download as usual.
+3. Same for Stepwise, Paper and Real (use paper first). Press Start, answer the picker slowly (a few seconds): the recording still starts.
+4. Dismiss the picker (Cancel): the session still starts and the record line says "Recording did not start with the session. Use the record button to start it."; the record button still works.
+5. Make the start fail (for example Real with no broker session, or an invalid date): no recording is left running.
+6. With a recording already running, press Start for another session, and add a session to a group: no second recording starts.
+7. A companion screen of the Windows app does not start one; with the setting off nothing changes.
+8. Not covered: Strategy Practice starts and re-attaching to a running session.

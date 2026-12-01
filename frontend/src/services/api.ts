@@ -290,6 +290,7 @@ export interface UserSettingsResponse {
   target_profit_buffer_ticks?: number
   aggr_sl_only_in_profit?: boolean
   auto_start_event_snapshots?: boolean
+  auto_start_recording?: boolean
   trade_labeling_mode_by_type?: Record<'stepwise' | 'sim' | 'paper' | 'real', 'off' | 'popup' | 'button'>
   trading_roc_ratio_mode?: 'normalized' | 'raw'
   historical_days: number

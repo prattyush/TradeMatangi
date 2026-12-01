@@ -1736,6 +1736,10 @@ function ScreenController(props: ScreenControllerProps) {
   const startRun = async () => {
     if (startPending.current || historicalStarting || (trading && trading.session.state !== 'ended' && (isLiveTradingMode(mode) ? Boolean(live) : Boolean(replay && replay.state !== 'stopped')))) return
     startPending.current = true
+    // "Start screen recording when a session starts": before any await, because the screen picker only opens for a recent click.
+    // This window's own screen only (not a companion screen); stopped again below if the session does not start.
+    const autoRecording = Boolean(sharedPreferences.auto_start_recording) && !companion && recordingState === 'idle'
+    if (autoRecording) void startRecording(`TradeMatangi_${mode}_${isLiveTradingMode(mode) ? paperMarketDate() : runDate}.webm`, { automatic: true })
     const context = contextRef.current
     const assertContext = () => { if (contextRef.current !== context) throw new Error('Session initialization cancelled: account or server changed') }
     setHistoricalStarting(true)
@@ -1959,6 +1963,7 @@ function ScreenController(props: ScreenControllerProps) {
     } finally {
       startPending.current = false
       setHistoricalStarting(false)
+      if (autoRecording && !committed) stopRecording()
     }
     return { committed, failure }
   }

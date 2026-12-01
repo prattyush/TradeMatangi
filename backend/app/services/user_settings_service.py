@@ -21,6 +21,7 @@ DEFAULT_SETTINGS: dict = {
     "target_profit_buffer_ticks": 3,
     "aggr_sl_only_in_profit": False,
     "auto_start_event_snapshots": False,
+    "auto_start_recording": False,
     "trade_labeling_mode_by_type": {"stepwise": "popup", "sim": "button", "paper": "button", "real": "button"},
     "trading_roc_ratio_mode": "normalized",
     "historical_days": 2,

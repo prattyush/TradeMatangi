@@ -121,6 +121,7 @@ export const sharedSettingsSections: Record<string, SettingsField[]> = {
   ],
   Analytics: [
     toggle('auto_start_event_snapshots', 'Automatically start event snapshots'),
+    toggle('auto_start_recording', 'Start screen recording when a session starts', 'The screen-share picker opens when you press Start so you can choose what to record; recording stops by itself shortly after the session ends. The picker is answered each time.'),
     select('analysis_price_source', 'Trade analysis price source', [
       'options',
       'underlying'
