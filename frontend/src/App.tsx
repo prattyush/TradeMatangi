@@ -255,6 +255,8 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     candleSeconds: stratIntervalSecsRef.current, speed: sim.group?.speed, stepwise: sim.stepwise,
   }), [sim.sessionId, sim.sessionState, sim.sessionType, sim.symbol, sim.date, sim.latestEquityTick, sim.latestCETick, sim.latestPETick, sim.group?.speed, sim.stepwise])
   const { recordingState, recordingError, recordingNotice, startRecording, pauseRecording, resumeRecording, stopRecording } = useRecording(recordingClock, 'website')
+  // The "start screen recording when a session starts" setting (kept from the user's settings, read when Start is pressed).
+  const [autoStartRecording, setAutoStartRecording] = useState(false)
   const simRef = useRef(sim)
   const { snapshotActive, startSnapshots, stopSnapshots, captureSnapshot, notifyCommit } = useSnapshot(simRef)
   // Keep simRef in sync with latest sim state for useSnapshot; tell it a commit has landed so
@@ -274,7 +276,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       const gap = (event as CustomEvent<{ target_deviation_pct?: number }>).detail?.target_deviation_pct
       if (!disposed && gap != null) setTargetDeviationPct(gap)
     }
-    const refresh = () => { void api.getUserSettings().catch(error => console.warn('Could not load execution gaps', error)) }
+    const refresh = () => { void api.getUserSettings().then(settings => setAutoStartRecording(Boolean(settings.auto_start_recording))).catch(error => console.warn('Could not load execution gaps', error)) }
     window.addEventListener('execution-gap-settings', sync)
     window.addEventListener('focus', refresh)
     refresh()
@@ -1627,14 +1629,27 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   }, [sim.sessionId, sim.trades.length])
 
   const handleStart = useCallback(async (startTime: string, speed: number, instrumentConfig: InstrumentConfig) => {
+    // Recording first, before any await: the browser only opens the screen picker for a recent click. The first session of a screen only
+    // (a session added to the group, or a recording already running, leaves it alone).
+    const autoRecording = autoStartRecording && !addingSession && recordingState === 'idle'
+    if (autoRecording) {
+      void startRecording(`TradeMatangi_${instrumentConfig.symbol ?? sim.symbol}_${instrumentConfig.date ?? sim.date}_${instrumentConfig.session_type ?? 'sim'}.webm`, { automatic: true })
+    }
     setRunningStrategies([])
     const effectiveSpeed = sim.group?.speed ?? speed
-    const startedSessionId = await sim.startSession(startTime, effectiveSpeed, {
-      ...instrumentConfig,
-      brokerage_per_order: brokeragePerOrder,
-      strategy_interval_secs: stratIntervalSecs,
-      ...(addingSession && sim.groupId ? { group_id: sim.groupId } : {}),
-    })
+    let startedSessionId: string
+    try {
+      startedSessionId = await sim.startSession(startTime, effectiveSpeed, {
+        ...instrumentConfig,
+        brokerage_per_order: brokeragePerOrder,
+        strategy_interval_secs: stratIntervalSecs,
+        ...(addingSession && sim.groupId ? { group_id: sim.groupId } : {}),
+      })
+    } catch (error) {
+      // The session never started: do not leave a recording of nothing running.
+      if (autoRecording) stopRecording()
+      throw error
+    }
     if (instrumentConfig.session_type === 'real') {
       const guardrails = await api.getGuardRailStatus(startedSessionId).catch(() => null)
       if (guardrails) setGuardrailPopup(guardrails.ban_active
@@ -1643,7 +1658,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     }
     setAddingSession(false)
     if (autoStartSnapshots) startSnapshots()
-  }, [sim.startSession, sim.groupId, sim.group?.speed, addingSession, brokeragePerOrder, stratIntervalSecs, autoStartSnapshots, startSnapshots])
+  }, [sim.startSession, sim.groupId, sim.group?.speed, addingSession, brokeragePerOrder, stratIntervalSecs, autoStartSnapshots, startSnapshots, autoStartRecording, recordingState, startRecording, stopRecording, sim.symbol, sim.date])
 
   // ── Strategy Practice (Phase 26): a replay on a day marked in a Deep Dive, started from the Pattern Library's Practice tab ──
   // The day, start minute and strikes come from the server's pick; the trading screen is the ordinary replay screen.
@@ -2547,6 +2562,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           onHistoricalDaysChange={setHistoricalDays}
           onGuardRailSettingsChange={setGuardRailSettings}
           onAutoStartSnapshotsChange={setAutoStartSnapshots}
+          onAutoStartRecordingChange={setAutoStartRecording}
           onStepwiseLabelingPopupChange={setStepwiseLabelingPopup}
           onLabelingModeChange={setLabelModeByType}
           onTradingIndicatorSettingsChange={(ratioMode) => {

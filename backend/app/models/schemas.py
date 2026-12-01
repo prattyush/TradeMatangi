@@ -464,6 +464,7 @@ class UserSettingsResponse(ContractModel):
     target_profit_buffer_ticks: int = 3
     aggr_sl_only_in_profit: bool = False
     auto_start_event_snapshots: bool = False
+    auto_start_recording: bool = False
     trade_labeling_mode_by_type: dict[str, Literal["off", "popup", "button"]] = Field(default_factory=lambda: {"stepwise": "popup", "sim": "button", "paper": "button", "real": "button"})
     trading_roc_ratio_mode: Literal["normalized", "raw"] = "normalized"
     fine_structure_share_emails: str = ""
@@ -519,6 +520,7 @@ class UserSettingsUpdateRequest(ContractModel):
     target_profit_buffer_ticks: int | None = Field(default=None, ge=1, le=5)
     aggr_sl_only_in_profit: bool | None = None
     auto_start_event_snapshots: bool | None = None
+    auto_start_recording: bool | None = None
     trade_labeling_mode_by_type: dict[Literal["stepwise", "sim", "paper", "real"], Literal["off", "popup", "button"]] | None = None
     trading_roc_ratio_mode: Literal["normalized", "raw"] | None = None
     fine_structure_share_emails: str | None = None
