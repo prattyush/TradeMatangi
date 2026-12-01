@@ -90,3 +90,53 @@ def test_stats_read_every_page_of_labels(monkeypatch):
     stats = labels.get_stats("u")
     assert calls == [None, {"k": 1}]
     assert stats["per_pattern"][0]["count"] == 2
+
+
+def guess_cycles(*pairs):
+    """One closed cycle per (expected, actual, pnl); a pair is (category, strategy) or None for a side with no label."""
+    cs = []
+    for n, (expected, actual, pnl) in enumerate(pairs, start=1):
+        part = build_cycles({**SESSION, "session_id": f"g{n}"}, [fill(n * 10 + 1, "BUY", 10, 100, time=1000 * n), fill(n * 10 + 2, "SELL", 10, 100 + pnl / 10, time=1000 * n + 60)])
+        label = {}
+        for side, pair in (("expected", expected), ("actual", actual)):
+            label[f"{side}_category"], label[f"{side}_strategy"] = pair or ("", "")
+        part[0]["label"] = label
+        cs += part
+    return cs
+
+
+def test_a_guess_is_right_only_when_category_and_strategy_both_agree():
+    from app.services.pattern_names import guess_outcome
+    ob, tb, rev = ("Opening", "Breakout"), ("Trading Range", "Breakout"), ("Opening", "Reversal")
+    label = lambda e, a: {"expected_category": e[0], "expected_strategy": e[1], "actual_category": a[0], "actual_strategy": a[1]}
+    assert guess_outcome(label(ob, ob)) == "right"
+    assert guess_outcome(label(ob, tb)) == "wrong"      # same strategy, other category
+    assert guess_outcome(label(ob, rev)) == "wrong"
+    assert guess_outcome(label(ob, ("", ""))) == "" and guess_outcome(None) == ""
+    assert performance._label_value(label(ob, ob), "pattern_match") == "Right guess"
+    assert performance._label_value(label(ob, tb), "pattern_match") == "Wrong guess"
+    assert performance._label_value(label(ob, ("", "")), "pattern_match") == ""
+
+
+def test_guess_accuracy_lists_the_worst_guessed_setup_first_with_the_net_of_each_group():
+    ob, tb, rev = ("Opening", "Breakout"), ("Trading Range", "Breakout"), ("Opening", "Reversal")
+    cs = guess_cycles((ob, ob, 100), (ob, ob, 50), (ob, tb, -80), (rev, ob, -40), (rev, rev, 30), (tb, None, 20))
+    rows = {r["key"]: r for r in report(cs)["guessing"]["by_expected"]}
+    assert list(rows) == ["Opening Reversal", "Opening Breakout"]
+    ob_row = rows["Opening Breakout"]
+    assert (ob_row["compared"], ob_row["right"], ob_row["wrong"]) == (3, 2, 1)
+    assert round(ob_row["right_pct"], 1) == 66.7
+    assert ob_row["right_net"] > 0 > ob_row["wrong_net"]
+    assert ob_row["net_pnl"] == pytest.approx(ob_row["right_net"] + ob_row["wrong_net"])
+    assert ob_row["exploratory"] is True
+    assert "Trading Range Breakout" not in rows          # its actual side was not labelled: not compared
+    by_actual = {r["key"]: r for r in report(cs)["guessing"]["by_actual"]}
+    assert (by_actual["Opening Breakout"]["right"], by_actual["Opening Breakout"]["wrong"]) == (2, 1)
+
+
+def test_right_wrong_and_not_compared_cover_every_closed_trade():
+    ob, tb = ("Opening", "Breakout"), ("Trading Range", "Breakout")
+    cs = guess_cycles((ob, ob, 10), (ob, tb, -10), (tb, None, 5), (None, None, 5))
+    rows = {r["key"]: r["count"] for r in report(cs)["comparisons"]["pattern_match"]}
+    assert rows == {"Right guess": 1, "Wrong guess": 1, "Not compared": 2}
+    assert report(guess_cycles())["guessing"] == {"by_expected": [], "by_actual": []}

@@ -21,3 +21,12 @@ def label_pattern(label: dict | None, side: str) -> str:
     """The display name of a label's expected or actual category + strategy."""
     label = label or {}
     return pattern_display_name(label.get(f"{side}_category"), label.get(f"{side}_strategy"))
+
+
+def guess_outcome(label: dict | None) -> str:
+    """"right" when the expected and the actual category + strategy are the same, "wrong" when they differ, and ""
+    when either side has no strategy (not compared)."""
+    expected, actual = label_pattern(label, "expected"), label_pattern(label, "actual")
+    if not expected or not actual:
+        return ""
+    return "right" if expected == actual else "wrong"

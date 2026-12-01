@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { labelDimensionValue, patternName } from '../../shared/analysis/patternName'
+import { guessOutcome, labelDimensionValue, patternName } from '../../shared/analysis/patternName'
 
 describe('patternName', () => {
   it('joins the category and the strategy', () => {
@@ -20,5 +20,30 @@ describe('patternName', () => {
     expect(labelDimensionValue(label, 'entry_tag')).toBe('X')
     expect(labelDimensionValue(null, 'expected_pattern')).toBe('')
     expect(labelDimensionValue({}, 'exit_tag')).toBe('')
+  })
+})
+
+describe('guess outcome', () => {
+  const label = (e: [string, string], a: [string, string]) => ({
+    expected_category: e[0], expected_strategy: e[1], actual_category: a[0], actual_strategy: a[1],
+  })
+  it('is right only when category and strategy both agree', () => {
+    expect(guessOutcome(label(['Opening', 'Breakout'], ['Opening', 'Breakout']))).toBe('right')
+    expect(guessOutcome(label(['Opening', 'Breakout'], ['Trading Range', 'Breakout']))).toBe('wrong')
+    expect(guessOutcome(label(['Opening', 'Breakout'], ['Opening', 'Reversal']))).toBe('wrong')
+  })
+  it('is not compared when a side has no strategy', () => {
+    expect(guessOutcome(label(['Opening', 'Breakout'], ['', '']))).toBe('')
+    expect(guessOutcome(null)).toBe('')
+  })
+  it('names the stats dimensions the way the backend does', () => {
+    const right = label(['Opening', 'Breakout'], ['Opening', 'Breakout'])
+    const wrong = label(['Opening', 'Breakout'], ['Opening', 'Reversal'])
+    expect(labelDimensionValue(right, 'pattern_match')).toBe('Right guess')
+    expect(labelDimensionValue(wrong, 'pattern_match')).toBe('Wrong guess')
+    expect(labelDimensionValue(null, 'pattern_match')).toBe('Not compared')
+    expect(labelDimensionValue(wrong, 'expected_guess')).toBe('Opening Breakout · wrong')
+    expect(labelDimensionValue(wrong, 'actual_guess')).toBe('Opening Reversal · wrong')
+    expect(labelDimensionValue(null, 'expected_guess')).toBe('')
   })
 })

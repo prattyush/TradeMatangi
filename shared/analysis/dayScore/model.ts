@@ -10,8 +10,8 @@ export const signedPoints = (points: number) => (points > 0 ? `+${points}` : poi
 
 const sessionKind = (type: string) => (type === 'sim' ? 'Replay' : type === 'stepwise' ? 'Stepwise' : type === 'paper' ? 'Paper' : type === 'real' ? 'Real' : type)
 
-/** What to say when a day has no score yet. The score covers every session of the date, so a pending day says where the missing labels are. */
-export function pendingText(score: Pick<DayScore, 'status' | 'closed' | 'labelled'> & Partial<Pick<DayScore, 'unlabelled'>>): string {
+/** What to say when a day has no score yet. The score covers every session of the date (of the card's symbol, when it has one), so a pending day says where the missing labels are. */
+export function pendingText(score: Pick<DayScore, 'status' | 'closed' | 'labelled'> & Partial<Pick<DayScore, 'unlabelled' | 'symbol' | 'mode'>>): string {
   if (score.status === 'no_trades') return 'No closed trades on this day, so there is nothing to score.'
   if (score.status === 'pending_labels') {
     const left = score.closed - score.labelled
@@ -21,7 +21,7 @@ export function pendingText(score: Pick<DayScore, 'status' | 'closed' | 'labelle
       return `${sessionKind(row.session_type)} ${row.symbol} ${row.count}`.replace(/\s+/g, ' ').trim() + (trades.length ? ` (${trades.join(', ')}${more})` : '')
     })
     return `Label ${left === 1 ? 'the last closed trade' : `the ${left} closed trades that have no label`} (${score.labelled} of ${score.closed} labelled) to get the day's score.`
-      + (where.length ? ` The score covers every session of the day. Still without a label: ${where.join(', ')}.` : '')
+      + (where.length ? ` ${score.symbol ? `The score covers the ${[scoreModeName(score.mode), score.symbol].filter(Boolean).join(' ')} sessions of the day.` : 'The score covers every session of the day.'} Still without a label: ${where.join(', ')}.` : '')
   }
   return ''
 }
@@ -50,8 +50,8 @@ export const scoreModeOf = (sessionType: string | null | undefined): ScoreMode |
 
 export const scoreModeName = (mode: string | null | undefined): string => (mode === 'sim' ? 'Replay' : mode === 'stepwise' ? 'Stepwise' : mode === 'paper' ? 'Paper' : mode === 'real' ? 'Real' : '')
 
-/** The key of one score in a map: a date and its session type. */
-export const scoreKey = (date: string, mode: string | null | undefined): string => `${date}|${mode ?? ''}`
+/** The key of one score in a map: a date and its session type, and the symbol for a one-symbol score. */
+export const scoreKey = (date: string, mode: string | null | undefined, symbol?: string | null): string => `${date}|${mode ?? ''}${symbol ? `|${symbol}` : ''}`
 
 export const scoreByDate = (rows: readonly ScoreRow[]): Map<string, number> => new Map(rows.map(row => [scoreKey(row.date, row.mode), row.score]))
 

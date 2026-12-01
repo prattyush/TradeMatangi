@@ -69,8 +69,11 @@ test("Analysis day score: a stored score shows on the card, the full score and i
   await page.goto("/tests/phase22/analysis-notes.html?renderer=lightweight", { waitUntil: "domcontentloaded" });
   // The list reads the stored scores once (nothing is computed for a closed card): the chip shows already.
   await expect(page.getByTestId("day-score-badge")).toHaveText("Score 68");
-  expect(await page.evaluate(() => (window as any).scoreRanges)).toHaveLength(1);
-  expect(await page.evaluate(() => (window as any).scoreRanges[0])).not.toContain("compute");
+  // two reads: the scores of a whole type, and the one-symbol scores of the cards opened before
+  const ranges: string[] = await page.evaluate(() => (window as any).scoreRanges);
+  expect(ranges).toHaveLength(2);
+  expect(ranges.some(query => query.includes("by_symbol=true"))).toBe(true);
+  expect(ranges.every(query => !query.includes("compute"))).toBe(true);
   expect(await page.evaluate(() => (window as any).scoreReads)).toEqual([]);
   // Opening the card reads the day's full score; the chip follows it.
   await page.getByText("2026-10-16").first().click();
@@ -93,6 +96,8 @@ test("Analysis day score: a stored score shows on the card, the full score and i
   await expect.poll(async () => (await page.evaluate(() => (window as any).scoreReads)).length).toBeGreaterThan(reads);
   // the card is scored for its own session type only (a Replay card asks for sim)
   expect(new Set(await page.evaluate(() => (window as any).scoreModes))).toEqual(new Set(["sim"]));
+  // and for its own symbol: the card's score is read for the symbol on it, not for every symbol of the type
+  expect(new Set(await page.evaluate(() => (window as any).scoreSymbols))).toEqual(new Set(["NIFTY"]));
   expect(errors).toEqual([]);
 });
 

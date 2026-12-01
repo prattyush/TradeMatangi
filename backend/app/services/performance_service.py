@@ -1,6 +1,6 @@
 """Execution-based performance analysis, independent of labels and order display rows."""
 
-from app.services.pattern_names import label_pattern
+from app.services.pattern_names import guess_outcome, label_pattern
 from app.services.instrument_identity import strike_number
 from app.services.broker_reports import order_id as broker_report_id
 from collections import defaultdict, deque
@@ -375,7 +375,42 @@ def _label_value(label, dimension: str):
     are the category and strategy together ("Opening Breakout"), so the same strategy under two categories stays apart."""
     if dimension in ("expected_pattern", "actual_pattern"):
         return label_pattern(label, dimension.split("_")[0])
+    if dimension == "pattern_match":
+        return GUESS_NAMES.get(guess_outcome(label), "")
     return (label or {}).get(dimension)
+
+
+GUESS_NAMES = {"right": "Right guess", "wrong": "Wrong guess"}
+
+
+def guess_rows(closed, side: str):
+    """Per expected (or actual) setup: how often the other side agreed, and the net outcome of each group.
+    Only trades with both sides labelled are compared. Worst Right % first."""
+    groups = defaultdict(lambda: {"right": [], "wrong": []})
+    for c in closed:
+        outcome = guess_outcome(c.get("label"))
+        if outcome:
+            groups[label_pattern(c["label"], side)][outcome].append(c)
+    rows = []
+    for key, parts in groups.items():
+        right, wrong = outcome_stats(parts["right"]), outcome_stats(parts["wrong"])
+        compared = right["count"] + wrong["count"]
+        rows.append(
+            dict(
+                key=key,
+                compared=compared,
+                right=right["count"],
+                wrong=wrong["count"],
+                right_pct=100 * right["count"] / compared,
+                right_net=right["net_pnl"],
+                wrong_net=wrong["net_pnl"],
+                right_mean=right["expectancy"],
+                wrong_mean=wrong["expectancy"],
+                net_pnl=right["net_pnl"] + wrong["net_pnl"],
+                exploratory=compared < 30,
+            )
+        )
+    return sorted(rows, key=lambda r: (r["right_pct"], -r["compared"], r["key"]))
 
 
 def outcome_stats(items):
@@ -667,6 +702,12 @@ def report(cycles):
         comparisons[dimension] = [
             dict(key=k, **outcome_stats(v)) for k, v in sorted(labeled.items())
         ]
+    matched = defaultdict(list)
+    for c in closed:
+        matched[_label_value(c.get("label"), "pattern_match") or "Not compared"].append(c)
+    comparisons["pattern_match"] = [
+        dict(key=k, **outcome_stats(v)) for k, v in sorted(matched.items())
+    ]
     modes = defaultdict(list)
     for c in closed:
         modes[c["mode"]].append(c)
@@ -711,6 +752,7 @@ def report(cycles):
             "mean_interval": mean_interval(closed),
         },
         comparisons=comparisons,
+        guessing=dict(by_expected=guess_rows(closed, "expected"), by_actual=guess_rows(closed, "actual")),
         behavior=behavior,
         day_paths=journeys(cycles),
         curve=curve,
@@ -1092,6 +1134,7 @@ def load_cycles(user_id, **filters):
                     "actual_strategy",
                     "expected_pattern",
                     "actual_pattern",
+                    "pattern_match",
                 )
             ):
                 continue

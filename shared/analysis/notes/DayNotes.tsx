@@ -89,7 +89,7 @@ function Notes({ source, date, readOnly, score, scoreLoading, scoreError }: { so
     {error && <p role="alert" className="pl-error">{error}</p>}
     <header className="dn-head">
       <h3>{longDate(date)}</h3>
-      {score?.status === 'scored' && score.score !== null && <span className={`ds-badge ${scoreBand(score.score)}`} title={`The ${scoreModeName(score.mode)} day's score (only the ${scoreModeName(score.mode)} sessions of this date); open the rules below to see how it was worked out`}>Score {score.score}</span>}
+      {score?.status === 'scored' && score.score !== null && <span className={`ds-badge ${scoreBand(score.score)}`} title={`The ${scoreModeName(score.mode)} day's score (only the ${scoreModeName(score.mode)} ${score.symbol ? `${score.symbol} ` : ''}sessions of this date); open the rules below to see how it was worked out`}>Score {score.score}</span>}
       <span className="pl-muted dn-state" role="status">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : ''}</span>
     </header>
     <section className="dn-chartbox" aria-label="Day chart">

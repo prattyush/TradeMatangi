@@ -28,6 +28,11 @@ test('each section has its own content', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Outcome distribution' })).toBeAttached()
   await tab(page, 'Entries').click()
   await expect(page.getByRole('heading', { name: /Entry → exit combinations/ })).toBeVisible()
+  // the actual setup beside the expected one, and how often the two agreed
+  await expect(page.getByRole('heading', { name: 'Actual setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guess accuracy' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '3 right' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Right guess versus wrong guess' })).toBeVisible()
   await tab(page, 'Exits').click()
   await expect(page.getByRole('heading', { name: /Half versus Full exit intent/ })).toBeVisible()
   await tab(page, 'Sizing').click()

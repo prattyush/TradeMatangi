@@ -168,3 +168,19 @@ Status: built on `feat/rename-pattern-names-script`; usage in `docs/ddb-maintena
 4. Run the same command again: it reports nothing to change.
 5. Merge: rename one strategy to the name of another; the Deep Dive for the target has the days of both (a day marked in both keeps the target's), the risk/reward of the target stays.
 6. Undo: `python scripts/backup-ddb.py restore data/backups/<file>.json --backend-stopped`.
+
+## Q. Actual setup and guess accuracy (Stats > Entries)
+Status: built on `feat/stats-guess-accuracy` (the backend needs a deploy; the website a redeploy; the desktop a rebuild; the phone a new APK; an older backend simply hides the new cards). A **right guess** is a trade whose expected and actual setup, category and strategy together, are the same ("Opening Breakout" expected and "Trading Range Breakout" actual is a wrong guess). A trade with no expected or no actual strategy is **not compared**.
+1. **Stats > Entries** (website and desktop): below "Expected setup" there is now an **Actual setup** table, one row per actual category + strategy pair.
+2. **Guess accuracy**: one row per setup with Compared, Right and Wrong buttons, Right %, Net when right, Net when wrong and Net total, the worst Right % first. A "Small sample" badge marks fewer than 30 compared trades. Open "N right" or "N wrong": the trades listed are only that setup's right (or wrong) guesses, and their count matches the button.
+3. The switch **By expected setup / By actual setup** regroups the same trades: by expected tells you which setup you call wrongly, by actual which real setup you miss.
+4. **Right guess versus wrong guess**: the totals with win %, mean, median, R and fees for Right guess, Wrong guess and Not compared; the three counts add up to the closed trades in the selection.
+5. Change the date range or the session type: the cards follow the filters.
+
+## R. Day score of a card follows its symbol and type (bug fix)
+Status: built on `feat/stats-guess-accuracy` (backend deploy; the website a redeploy; the desktop a rebuild; the phone is not affected). Found 2026-12-01: two Real sessions of one date, NIFTY labelled and SENSEX not, and the NIFTY card's Notes tab said the day score waits for labels (listing SENSEX).
+1. Analysis, the date with the two Real sessions: open the **NIFTY** card > Notes: the Day score is worked out and its chip shows, although SENSEX has unlabelled trades.
+2. Open the **SENSEX** card > Notes: it says to label the SENSEX trades ("The score covers the Real SENSEX sessions of the day. Still without a label: Real SENSEX N") and lists only SENSEX trades. Label them in Label Trades, return to Notes: the score appears.
+3. A Replay or Paper card of the same date is scored on its own type (as before) and its own symbol.
+4. Stats trend and the Summary chips still use the whole type of a date (every symbol); on this date they stay "waiting" until SENSEX is labelled too.
+5. Collapsed cards show a chip only after their score was read once (a date with a single symbol keeps its chip at once).
