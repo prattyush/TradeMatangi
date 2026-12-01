@@ -8,6 +8,11 @@
 .tools-list button { text-align: left; padding: 8px 10px; }
 .tools-list button[aria-pressed="true"] { background: #2563eb; border-color: #60a5fa; }
 .tools-content { overflow: auto; padding: 18px 22px 40px; }
+.tools-nav .tools-list-toggle { padding: 4px 10px; font-size: 16px; line-height: 1; }
+/* List hidden: the tool gets the whole width (Pattern Library and Chart Structures need it for their charts). */
+.tools-view.list-collapsed .tools-body { grid-template-columns: 1fr; }
+.tools-view.list-collapsed .tools-list { display: none; }
+.tools-view.list-collapsed .tools-content { padding: 10px 12px 24px; }
 
 .vm { max-width: 980px; display: flex; flex-direction: column; gap: 14px; }
 .vm h2 { margin: 0; font-size: 18px; }
