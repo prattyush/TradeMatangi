@@ -1652,55 +1652,61 @@ function ScreenController(props: ScreenControllerProps) {
   useEffect(() => {
     if (!live || connection === 'authentication_required') return
     let cancelled = false
-    let inFlight = false
+    let drainInFlight = false
+    let healthInFlight = false
     let lastHealthCheck = 0
     let lastProviderRetry = 0
-    const timer = window.setInterval(() => {
-      if (inFlight) return
-      inFlight = true
-      if (hasNativeHost) {
-        void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
-          .then(async stream => {
-            if (cancelled) return
-            if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
-            if (Date.now() - lastHealthCheck < 15_000 || connection !== 'connected') return
-            lastHealthCheck = Date.now()
-            try {
-              let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
-              if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
-                lastProviderRetry = Date.now()
-                snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
-              }
-              if (!cancelled) {
-                setLiveSnapshot(snapshot)
-                clearLiveError()
-              }
-            } catch (error) {
-              if (cancelled) return
-              if (isMissingLiveStream(error)) {
-                stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
-                await startLive(undefined, true)
-              } else reportLiveError(error)
-            }
-          })
-          .catch(error => { if (!cancelled) reportLiveError(error) })
-          .finally(() => { inFlight = false })
-      } else {
-        if (Date.now() - lastHealthCheck < 15_000) { inFlight = false; return }
-        lastHealthCheck = Date.now()
-        void liveRequest(`${live.stream_id}/snapshot`, 'GET').then(async current => {
-          let snapshot = current
-          if (current.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
+    let lastDrain = Date.now()
+    // The health snapshot used to run inside the one-second tick drain and held
+    // it until the request finished, so a slow snapshot froze the live ticks
+    // for as long as it took (issue #925). They are now two independent loops.
+    const checkHealth = () => {
+      if (healthInFlight || Date.now() - lastHealthCheck < 15_000) return
+      if (hasNativeHost && connection !== 'connected') return
+      healthInFlight = true
+      lastHealthCheck = Date.now()
+      const startedAt = Date.now()
+      void (async () => {
+        try {
+          let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
+          if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
             lastProviderRetry = Date.now()
             snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
           }
-          if (!cancelled) setLiveSnapshot(snapshot)
-        }).catch(error => {
+          if (!cancelled) {
+            setLiveSnapshot(snapshot)
+            if (hasNativeHost) clearLiveError()
+          }
+        } catch (error) {
           if (cancelled) return
-          if (isMissingLiveStream(error)) void startLive(undefined, true)
-          else reportLiveError(error)
-        }).finally(() => { inFlight = false })
-      }
+          if (isMissingLiveStream(error)) {
+            if (hasNativeHost) stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
+            await startLive(undefined, true)
+          } else reportLiveError(error)
+        } finally {
+          const took = Date.now() - startedAt
+          if (took > 2_000) recordRendererDiagnostic('live_health_snapshot_slow', { live_stream_id: live.stream_id, duration_ms: took })
+          healthInFlight = false
+        }
+      })()
+    }
+    const drainNative = () => {
+      if (drainInFlight) return
+      drainInFlight = true
+      void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
+        .then(stream => {
+          if (cancelled) return
+          const gap = Date.now() - lastDrain
+          lastDrain = Date.now()
+          if (gap > 3_000) recordRendererDiagnostic('live_tick_drain_gap', { live_stream_id: live.stream_id, gap_ms: gap })
+          if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
+        })
+        .catch(error => { if (!cancelled) reportLiveError(error) })
+        .finally(() => { drainInFlight = false })
+    }
+    const timer = window.setInterval(() => {
+      if (hasNativeHost) drainNative()
+      checkHealth()
     }, 1000)
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [live?.stream_id, hasNativeHost, serverUrl, reportLiveError, connection])
