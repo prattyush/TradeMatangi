@@ -89,6 +89,7 @@ test('stoploss for a long sits 3% below the price as a sell trigger', async ({ p
   await expect(ticket.getByRole('button', { name: /^Stoploss/ })).toHaveAttribute('aria-pressed', 'true')
   await ticket.getByRole('button', { name: 'Review order' }).click()
   await sheet(page, 'Review order').getByRole('button', { name: 'Place paper order' }).click()
+  await expect.poll(() => sent(state, '/pf-paper/orders').length).toBeGreaterThan(0)
   expect(sent(state, '/pf-paper/orders')[0].body).toMatchObject({ side: 'SELL', order_type: 'STOPLOSS', price: 1552, quantity: 100 })
 })
 
@@ -120,6 +121,7 @@ test('a share of capital: the size comes from the server preview and the order c
   await ticket.getByRole('button', { name: 'Review order' }).click()
   await sheet(page, 'Review order').getByRole('button', { name: 'Place paper order' }).click()
   expect(sent(state, '/pf-paper/order-preview').at(-1)!.body).toMatchObject({ capital_pct: 0.1, capital_revision: 3, quantity: 1, request_id: 'preview', client: 'phone' })
+  await expect.poll(() => sent(state, '/pf-paper/orders').length).toBeGreaterThan(0)
   expect(sent(state, '/pf-paper/orders')[0].body).toMatchObject({ side: 'BUY', quantity: 66, capital_pct: 0.1, capital_revision: 3 })
 })
 
@@ -139,6 +141,7 @@ test('an option: expiry, call or put and strike are chosen from the listed contr
   await expect(review.getByLabel('Order summary')).toContainText('RELIND 03 Dec 24500 PE')
   await expect(review.getByLabel('Order summary')).toContainText('150 (2 lots of 75)')
   await review.getByRole('button', { name: 'Place paper order' }).click()
+  await expect.poll(() => sent(state, '/pf-paper/orders').length).toBeGreaterThan(0)
   expect(sent(state, '/pf-paper/orders')[0].body).toMatchObject({ symbol: 'RELIND', instrument_type: 'options', right: 'PE', strike: 24500, expiry: '2026-12-03', quantity: 150, price: 120.55 })
 })
 
@@ -158,6 +161,7 @@ test('short a stock through its future: margin is previewed first, the order car
   await expect(review.getByLabel('Order summary')).toContainText('500 (1 lot of 500)')
   await expect(review.getByLabel('Order summary')).toContainText('Margin')
   await review.getByRole('button', { name: 'Place paper order' }).click()
+  await expect.poll(() => sent(state, '/pf-paper/orders').length).toBeGreaterThan(0)
   expect(sent(state, '/pf-paper/orders')[0].body).toMatchObject({ symbol: 'RELIND', instrument_type: 'futures', side: 'SELL', expiry: '2026-11-26', quantity: 500, approved_budget: 120000, fee_hash: 'f'.repeat(64), capital_revision: 3 })
 })
 
@@ -173,6 +177,7 @@ test('cover a short future: "Buy to cover" is an exit with a stoploss above the 
   await expect(ticket.getByRole('status', { name: 'Estimate' })).toContainText('Needs')
   await ticket.getByRole('button', { name: 'Review order' }).click()
   await sheet(page, 'Review order').getByRole('button', { name: 'Place paper order' }).click()
+  await expect.poll(() => sent(state, '/pf-paper/orders').length).toBeGreaterThan(0)
   expect(sent(state, '/pf-paper/orders')[0].body).toMatchObject({ symbol: 'RELIND', instrument_type: 'futures', side: 'BUY', order_type: 'STOPLOSS', quantity: 500, price: 1328.7 })
 })
 
