@@ -336,6 +336,12 @@ async def snapshot(session, broker):
     from app.services.protection_recovery import Deferred
     version = getattr(session, '_protection_revision', 0)
     bundle = await kotak_reports.fetch(broker, background=True, user_id=session.user_id)
+    try:
+        # An order-book fetch that was made anyway settles a conversion that is waiting on Kotak (no timer outlives the book).
+        from app.services import broker_conversion
+        await broker_conversion.settle_from_rows(session, [broker_reports.normalize_order(raw) for raw in bundle.orders or []], started=bundle.started)
+    except Exception:
+        logger.warning('conversion_settle_failed session=%s', session.session_id, exc_info=True)
     if (busy(session) or version != getattr(session, '_protection_revision', 0)
             or bundle.revision != kotak_reports.state(broker).revision):
         raise Deferred('Foreground action or fill changed the audit snapshot')
