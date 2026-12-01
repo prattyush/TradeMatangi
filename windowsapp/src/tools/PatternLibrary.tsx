@@ -13,6 +13,8 @@ import type { PracticeLaunch } from './practice/launch'
 import type { TradedHost } from '../../../shared/traded/ui/host'
 import type { DiveChartProps } from '../../../shared/deepdive/ui/host'
 import { IntervalBridge } from './IntervalBridge'
+import { ChartLayoutSwitch } from '../../../shared/deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../../shared/deepdive/ui/useChartLayout'
 import type { PatternAnnotation, PatternChartMeta } from '../../../shared/analysis/api'
 import { cleanTopPatterns } from '../../../shared/analysis/patternMarkers'
 import '../../../shared/analysis/kline/desktopAnalysis.css'
@@ -71,6 +73,7 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
   const [addRight, setAddRight] = useState<'CE' | 'PE'>('CE')
   const [addStrike, setAddStrike] = useState('')
   const [maximizedPane, setMaximizedPane] = useState<number | null>(null)
+  const [layout, setLayout] = usePatternChartLayout('side')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirmBulk, setConfirmBulk] = useState(false)
 
@@ -265,9 +268,10 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
             <button onClick={() => setAnnotations(a => a.slice(0, -1))} disabled={!annotations.length}>Undo</button>
             <button onClick={() => setAnnotations([])} disabled={!annotations.length}>Clear marks</button>
             <span className="pl-muted">{tool ? '' : 'no marker selected · '}{annotations.length} marks · candle {interval}m (set on a chart)</span>
+            {panes.length > 1 && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
             <button className="pl-save" onClick={() => void save()}>{chartId ? 'Update' : 'Save'}</button>
           </div>
-          <div className="pl-charts" style={{ gridTemplateColumns: maximizedPane == null ? `repeat(${panes.length}, minmax(0, 1fr))` : '1fr' }}>
+          <div className="pl-charts" data-layout={layout} style={{ gridTemplateColumns: maximizedPane == null && layout === 'side' ? `repeat(${panes.length}, minmax(0, 1fr))` : '1fr' }}>
             {panes.map(pane => <div className="pl-pane" key={`${loaded.symbol}-${loaded.date}-${pane.key}-${pane.strike ?? ''}`} hidden={maximizedPane != null && maximizedPane !== pane.id}>
               {pane.id != null && <div className="pl-pane-tools">
                 <button onClick={() => setMaximizedPane(prev => prev === pane.id ? null : pane.id)} title="Maximize or restore">{maximizedPane === pane.id ? '⤡' : '⤢'}</button>

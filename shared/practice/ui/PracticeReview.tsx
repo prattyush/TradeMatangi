@@ -7,6 +7,8 @@ import { captureSentence, deltaText, negativeVerdict, pctText, pointsText, tripM
 import type { PracticeReview as Review, ReviewSetup, ReviewTrade } from '../types'
 import { usePracticeHost } from './host'
 import '../../traded/ui/traded.css'
+import { ChartLayoutSwitch } from '../../deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../deepdive/ui/useChartLayout'
 
 const clockOf = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16)
 
@@ -58,6 +60,7 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
   const strike = (right === 'CE' ? setup.strike_ce : setup.strike_pe) ?? setup.trades.find(t => t.right === right)?.strike ?? null
   const expiry = setup.theoretical.find(t => t.instrument === right)?.expiry ?? setup.trades.find(t => t.right === right)?.expiry ?? undefined
   const { maximized, toggle } = useMaximizedChart<'underlying' | 'option'>('practice-review', strike ? ['underlying', 'option'] : ['underlying'])
+  const [layout, setLayout] = usePatternChartLayout('side')
 
   const marks = useMemo(() => {
     const mine = setup.trades.flatMap((trade, i) => tripMarks(trade, ref, setup.interval_minutes, `${setup.side}${i}`))
@@ -89,7 +92,8 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
     <h4>Your trades</h4>
     {setup.trades.length === 0 ? <p className="pl-muted">You placed no {sideLabel(setup.side)}-side trade on this day.</p> : <TradeTable trades={setup.trades} />}
     <p className="pl-muted td-legend" title="Gold ⚑ marks are the orders you placed. The other marks are the ones you recorded in the Deep Dive.">⚑ gold = your orders · other marks = what you recorded</p>
-    <div className="td-charts" ref={area}>
+    {strike && <div className="td-layout-row"><ChartLayoutSwitch layout={layout} onChange={setLayout} /></div>}
+    <div className="td-charts" ref={area} data-layout={layout}>
       <ChartFrame className="td-chartbox" label={review.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'option'} onToggle={() => toggle('underlying')}>
         <Chart {...chartProps} title={`${review.symbol} · ${formatDay(review.date)}`} annotations={marks.underlying} />
       </ChartFrame>

@@ -22,4 +22,9 @@
 .td-charts { display: flex; flex-direction: row; gap: 8px; flex: 1 1 0; min-height: 0; }
 .td-chartbox { flex: 1 1 0; min-width: 0; min-height: 400px; display: flex; flex-direction: column; border: 1px solid #293142; border-radius: 6px; overflow: hidden; }
 .td-chartbox > :not(.dd-frame-bar) { flex: 1; min-height: 0; }
+/* The Charts: switch. Side by side is the default here; stacked puts the underlying above the contract chart, each at least 300px high (the area scrolls if the window is short). */
+.td-layout-row { display: flex; }
+.td-actions .dd-layout, .td-layout-row .dd-layout { margin-left: 0; }
+.td-charts[data-layout="stacked"] { flex-direction: column; overflow-y: auto; }
+.td-charts[data-layout="stacked"] .td-chartbox { min-height: 300px; }
 @media (max-width: 1000px) { .td { flex-direction: column; } .td-strategies { flex: none; } .td-charts { flex-direction: column; flex: none; } .td-chartbox { flex: none; height: 340px; } }
