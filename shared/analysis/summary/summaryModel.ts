@@ -49,8 +49,8 @@ export function stripTone(day: SummaryDay): 'good' | 'fair' | 'poor' | 'pos' | '
   return tone(day.totals.net_pnl)
 }
 
-/** The days oldest first: the order a deck is gone through. The server sends them newest first. */
-export const chronological = (days: readonly SummaryDay[]): SummaryDay[] => [...days].sort((a, b) => a.date.localeCompare(b.date))
+/** The cards oldest date first: the order a deck is gone through. The server sends them newest first, and within a date Real, Paper, Stepwise, Replay: that order is kept. */
+export const chronological = (days: readonly SummaryDay[]): SummaryDay[] => [...days].map((day, order) => ({ day, order })).sort((a, b) => a.day.date.localeCompare(b.day.date) || a.order - b.order).map(({ day }) => day)
 
 /** The index a key press moves a deck to (`null` when the key means something else); never leaves the deck. */
 export function deckStep(key: string, index: number, length: number): number | null {
@@ -70,8 +70,12 @@ export function chartSymbol(day: SummaryDay, wanted?: string): string {
 
 /** What the headline over a list of days says. */
 export function totalsOf(days: readonly SummaryDay[]) {
-  return { days: days.length, trades: days.reduce((sum, day) => sum + day.totals.trades, 0), net_pnl: days.reduce((sum, day) => sum + day.totals.net_pnl, 0),
-    winning_days: days.filter(day => day.totals.net_pnl > 0.005).length, losing_days: days.filter(day => day.totals.net_pnl < -0.005).length }
+  // A date can have several cards (a session type and symbol each): a day counts once, by what all its cards made.
+  const byDate = new Map<string, number>()
+  for (const day of days) byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.totals.net_pnl)
+  const nets = [...byDate.values()]
+  return { days: byDate.size, cards: days.length, trades: days.reduce((sum, day) => sum + day.totals.trades, 0), net_pnl: days.reduce((sum, day) => sum + day.totals.net_pnl, 0),
+    winning_days: nets.filter(net => net > 0.005).length, losing_days: nets.filter(net => net < -0.005).length }
 }
 
 // ── The small daily chart ────────────────────────────────────────────────────
