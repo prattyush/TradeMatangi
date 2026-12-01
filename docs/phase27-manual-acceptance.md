@@ -148,3 +148,12 @@ Status: built on `feat/auto-start-recording`, waiting for your try (the Windows 
 Status: built on `fix/desktop-live-tick-stall` (needs a Windows rebuild). From the attached backend log the server was healthy (the paper start took 0.65 s, wallet polls steady every 2 s); the delay was on the desktop. Changes: the 15 s health snapshot no longer runs inside the one-second tick loop (a slow snapshot froze ticks), a snapshot GET times out after 10 s and the live requests share one HTTP client, the per-tick SQLite write, the stream read and the renderer diagnostics run off the main thread, and the cache schema is set up once (WAL) instead of on every tick.
 1. Start a Browse live session on screen 1, then Paper on a second screen with the same symbol. Watch both for 10 minutes: the paper ticks should move about every second like Browse. Change a strike on the paper screen while it runs: ticks on the other tiles keep moving.
 2. If it still lags, send `%LOCALAPPDATA%\Trade Matangi Charts\logs\desktop-live.ndjson` (and `.previous`): look for `renderer:live_health_snapshot_slow` (a snapshot over 2 s) and `renderer:live_tick_drain_gap` (a gap over 3 s between tick reads).
+
+## P. Rename or merge a category / strategy (script)
+Status: built on `feat/rename-pattern-names-script`; usage in `docs/ddb-maintenance.md`. Try it on a copy of your data first (the local DynamoDB copy), then on the real one with a full backup (`scripts/backup-ddb.py`).
+1. Dry run: `python scripts/rename-pattern-names.py --email you@x.com --kind category --from "Opening Category" --to "Opening"`. It lists the rows per table and changes nothing.
+2. Stop the backend, run it again with `--apply --backend-stopped`, start the backend. Stats, Label Trades, Pattern Library, Deep Dive and a Strategy Practice review show the new name; the name lists have the new name and not the old one.
+3. Do the same for the strategy ("Opening Breakout Strategy" to "Breakout"); Stats then show "Opening Breakout" (section O).
+4. Run the same command again: it reports nothing to change.
+5. Merge: rename one strategy to the name of another; the Deep Dive for the target has the days of both (a day marked in both keeps the target's), the risk/reward of the target stays.
+6. Undo: `python scripts/backup-ddb.py restore data/backups/<file>.json --backend-stopped`.
