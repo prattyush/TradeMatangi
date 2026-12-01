@@ -618,7 +618,7 @@ def get_stats(
         table = _table()
 
         if start_date and end_date:
-            resp = table.query(
+            query = dict(
                 IndexName="UserIdDateIndex",
                 KeyConditionExpression="user_id = :uid AND #dt BETWEEN :s AND :e",
                 ExpressionAttributeNames={"#dt": "date"},
@@ -629,13 +629,21 @@ def get_stats(
                 },
             )
         else:
-            resp = table.query(
+            query = dict(
                 IndexName="UserIdDateIndex",
                 KeyConditionExpression="user_id = :uid",
                 ExpressionAttributeValues={":uid": user_id},
             )
+        # Follow LastEvaluatedKey: one page stops at 1 MB, which cut the stats of users with many labels.
+        items = []
+        while True:
+            resp = table.query(**query)
+            items.extend(resp.get("Items", []))
+            if not resp.get("LastEvaluatedKey"):
+                break
+            query["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
-        labels = resp.get("Items", [])
+        labels = items
         canonical = canonical_labels(labels)
         labels = _current_real_day_label_percentages(canonical)
 

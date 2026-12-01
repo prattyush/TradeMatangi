@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { Trade, BrokerOrder } from '../services/api'
+import { patternName } from '../../../shared/analysis/patternName'
 
 interface RoundTrip {
   index: number
@@ -82,10 +83,11 @@ export default function TradeHistory({ trades, historicalTrades = [], sessionTyp
     const pnlMap: Record<string, number> = {}
     const stratMap: Record<string, string> = {}
 
-    // Map round_trip_index → expected_strategy from labels
+    // Map round_trip_index → the expected category + strategy from labels ("Opening Breakout")
     const labelByIndex: Record<number, string> = {}
     for (const lb of labels) {
-      if (lb.expected_strategy) labelByIndex[lb.round_trip_index] = lb.expected_strategy
+      const name = patternName(lb.expected_category, lb.expected_strategy)
+      if (name) labelByIndex[lb.round_trip_index] = name
     }
 
     // For each round-trip, the last exit trade gets the P&L and strategy

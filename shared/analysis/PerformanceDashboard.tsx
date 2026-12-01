@@ -7,6 +7,7 @@ import { useAnalysisError } from "./environment";
 import { useAnalysisEnvironment } from "./environment";
 import { AnalysisChart, OptionsChart } from "./TradeAnalysis";
 import HabitsView from "./habits/HabitsView";
+import { labelDimensionValue, patternName } from "./patternName";
 import type { AnalysisTrade } from "./api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -437,7 +438,7 @@ export default function PerformanceDashboard(props: Props) {
                             : focus.dimension === "date"
                               ? c.date === focus.key
                               : focus.dimension?.startsWith("label:")
-                                ? (c.label?.[focus.dimension.slice(6)] ||
+                                ? (labelDimensionValue(c.label, focus.dimension.slice(6)) ||
                                     "Unlabeled") === focus.key
                                 : focus.dimension === "cycle"
                                   ? c.cycle_id === focus.key
@@ -1058,9 +1059,9 @@ export default function PerformanceDashboard(props: Props) {
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Expected setup"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
               </>
@@ -1242,15 +1243,15 @@ export default function PerformanceDashboard(props: Props) {
                   ),
                 )}
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Your expected strategy labels"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.actual_strategy}
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
                   title="Your actual strategy labels"
-                  dimension="label:actual_strategy"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
                   onSelect={select}
                 />
               </>
@@ -1310,8 +1311,9 @@ export default function PerformanceDashboard(props: Props) {
           </p>
           {detail.label && (
             <p>
-              Expected: {detail.label.expected_strategy || "—"} · Actual:{" "}
-              {detail.label.actual_strategy || "—"}
+              Expected:{" "}
+              {patternName(detail.label.expected_category, detail.label.expected_strategy) || "—"} · Actual:{" "}
+              {patternName(detail.label.actual_category, detail.label.actual_strategy) || "—"}
               <br />
               Entry: {detail.label.entry_tag || "—"} · Exit:{" "}
               {detail.label.exit_tag || "—"}

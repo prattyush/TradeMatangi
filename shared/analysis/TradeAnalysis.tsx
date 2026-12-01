@@ -28,6 +28,7 @@ import SummaryModal from './summary/SummaryModal'
 import LabelProgressBadge from './labeling/LabelProgressBadge'
 import PatternVsTradeComparison from './PatternVsTradeComparison'
 import AnalysisPracticeReview from '../practice/ui/AnalysisPracticeReview'
+import { patternName } from './patternName'
 
 interface Props {
   onClose: () => void
@@ -244,7 +245,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
         <div style={{ minWidth: 90 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#e6edf3' }}>{group.date}</div>
           <div style={{ fontSize: 11, color: '#484f58', marginTop: 2 }}>
-            {sessionTypeLabel}{group.practice && <span data-testid="practice-badge" title="A practice run: kept out of the Performance totals" style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#0d2238', border: '1px solid #1f6feb', color: '#79c0ff', fontSize: 10, fontWeight: 600 }}>Practice: {group.practice.strategy}</span>}{group.trading_style==='swing'?' · Swing':''}{group.sessions[0]?.shared ? ` · Shared by ${group.sessions[0].owner_email ?? group.sessions[0].user_id}` : ''}{multiSession ? ` · ${group.sessions.length} sessions` : ''}
+            {sessionTypeLabel}{group.practice && <span data-testid="practice-badge" title="A practice run: kept out of the Performance totals" style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#0d2238', border: '1px solid #1f6feb', color: '#79c0ff', fontSize: 10, fontWeight: 600 }}>Practice: {patternName(group.practice.category, group.practice.strategy)}</span>}{group.trading_style==='swing'?' · Swing':''}{group.sessions[0]?.shared ? ` · Shared by ${group.sessions[0].owner_email ?? group.sessions[0].user_id}` : ''}{multiSession ? ` · ${group.sessions.length} sessions` : ''}
           </div>
           {group.trading_style !== 'swing' && <LabelProgressBadge sessionIds={group.sessions.map(s => s.session_id)} />}
           {group.trading_style !== 'swing' && !group.sessions.some(s => s.shared) && scoreModeOf(group.session_type) && <DayScoreBadge score={dayScore.score?.status === 'scored' ? dayScore.score : dayScore.score ? null : storedScore} />}

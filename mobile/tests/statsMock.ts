@@ -46,6 +46,9 @@ export function performanceReport() {
       exit_tag: [row('TARGET', 4, 3000, 3, 1)],
       expected_strategy: [row('Opening Range', 4, 1900, 3, 1)],
       actual_strategy: [row('Trend Pullback', 5, 700, 3, 2)],
+      // the category and the strategy together, one row per pair
+      expected_pattern: [row('Breakout Opening Range', 4, 1900, 3, 1)],
+      actual_pattern: [row('Reversal Trend Pullback', 5, 700, 3, 2)],
     },
     behavior: [
       { ...row('Chased the move', 4, -3100, 1, 3), dimension: 'entry' },

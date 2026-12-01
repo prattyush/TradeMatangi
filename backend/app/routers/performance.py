@@ -32,6 +32,8 @@ def filters(
     exit_tag: str | None = None,
     expected_strategy: str | None = None,
     actual_strategy: str | None = None,
+    expected_pattern: str | None = None,
+    actual_pattern: str | None = None,
     include_shared: bool = False,
     data_quality: Literal["known", "executions"] | None = None,
 ):
@@ -60,6 +62,8 @@ def filters(
         exit_tag=exit_tag,
         expected_strategy=expected_strategy,
         actual_strategy=actual_strategy,
+        expected_pattern=expected_pattern,
+        actual_pattern=actual_pattern,
         data_quality=data_quality,
     )
 
