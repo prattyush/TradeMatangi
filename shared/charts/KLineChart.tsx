@@ -51,6 +51,7 @@ import { registerTextOverlay } from "./klineText";
 import { registerRiskRewardOverlay } from "./klineRiskReward";
 import { registerMarkerOverlays } from "./klineMarker";
 import ChartTextPrompt, { textPromptAnchor, type TextPromptState } from "./ChartTextPrompt";
+import { defaultViewRange } from "./defaultViewport";
 
 interface ChartSettings {
   background: string;
@@ -312,6 +313,7 @@ const placeNearPoint = (
 };
 
 export function KLineChart({
+  selectedDate,
   initialTimeRange,
   onTimeRangeChange,
   drawingRefreshKey,
@@ -394,6 +396,8 @@ export function KLineChart({
   onChartOrderAction,
   swapTargets = EMPTY_SWAP_TARGETS,
 }: {
+  /** YYYY-MM-DD the chart is showing; the first view opens on the previous day from 14:00 to this date. */
+  selectedDate?: string;
   initialTimeRange?: { from: number; to: number };
   onTimeRangeChange?: (range: { from: number; to: number }) => void;
   drawingRefreshKey?: number;
@@ -567,6 +571,8 @@ export function KLineChart({
   const timeRangeCallbackRef = useRef(onTimeRangeChange);
   timeRangeCallbackRef.current = onTimeRangeChange;
   const initialTimeRangeRef = useRef(initialTimeRange);
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
   const [geometryVersion, setGeometryVersion] = useState(0);
   const [textPrompt, setTextPrompt] = useState<TextPromptState | null>(null);
   const viewportResetRef = useRef(viewportResetKey);
@@ -1252,16 +1258,37 @@ export function KLineChart({
               (c) => c.timestamp >= saved.from && c.timestamp <= saved.to,
             )
           : [];
+        // No saved range: open on the previous trading day from 14:00 to the
+        // selected date (daily charts and missing data keep the old view).
+        const view = savedRows.length
+          ? null
+          : defaultViewRange(
+              candles.map((c) => c.timestamp),
+              selectedDateRef.current,
+              interval,
+            );
+        const viewRows = view
+          ? candles.filter(
+              (c) => c.timestamp >= view.from && c.timestamp <= view.to,
+            )
+          : [];
         chart.setBarSpace(
           Math.max(
             1,
             element.current.clientWidth /
-              (savedRows.length || Math.min(150, candles.length)),
+              (savedRows.length ||
+                viewRows.length ||
+                Math.min(150, candles.length)),
           ),
         );
         if (savedRows.length)
           chart.scrollToTimestamp(
             savedRows[savedRows.length - 1].timestamp * 1000,
+            0,
+          );
+        else if (viewRows.length)
+          chart.scrollToTimestamp(
+            viewRows[viewRows.length - 1].timestamp * 1000,
             0,
           );
         else chart.scrollToDataIndex(candles.length - 1, 0);

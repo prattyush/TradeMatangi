@@ -23,6 +23,7 @@ import {
   PATTERN_ATM_TIME, PATTERN_MAX_PRICE_TIME, otmStrikes, patternStrikeRule, roundToStrike, savedStrikes,
 } from '../patternStrikes'
 import { premiumPresetsFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
+import { applyDefaultView } from '../components/chartViewport'
 
 // ── EMA helpers ───────────────────────────────────────────────────────────────
 
@@ -382,7 +383,7 @@ function ChartPane({
       time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
     }))
     seriesRef.current.setData(data)
-    chartRef.current?.timeScale().fitContent()
+    applyDefaultView(chartRef.current, candles.map(c => c.time), '', intervalMinutes ?? 3)
 
     const closes = candles.map(c => c.close)
     const ema9vals = computeEMA(closes, 9)

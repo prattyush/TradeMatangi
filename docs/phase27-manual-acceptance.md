@@ -98,3 +98,20 @@ Status: S10 merged #916, S11 merged #917; waiting for your try. Items 1 to 6 are
 10. **Deck** (the switch at the top right, or "Open in deck" on a card): the newest day first with the charts large and the figures beside them. Previous / Next, the Left and Right arrow keys, Home and End and the strip of days move through it; Esc goes back to the list. Pick a symbol tab, then step: the same symbol stays while the day has it. Leave and come back later: the List or Deck choice is remembered.
 11. A range with more than 62 days says how many are shown and asks you to narrow the dates. A failed read shows a plain message, not a blank page.
 12. The phone has no Summary (as agreed). Real trading is untouched by this sprint.
+
+## I. Default chart view: previous day from 14:00 to the selected date
+Status: built on `feat/default-chart-viewport`, waiting for your try. Website, webapp, Windows app (a rebuild picks up the shared code) and the phone (a new APK). Every day chart opens on **the previous trading day from 14:00 up to the selected date**, not the last 150 bars or the whole data.
+1. Trading chart (Replay, Stepwise, Paper): start a session on a day with a trading day before it. The first view starts at 14:00 of the previous trading day and ends at the newest candle. Pan, zoom and let ticks arrive: the view is not reset. Reload the page: the pane's saved range (website) still wins.
+2. A Monday (or the day after a market holiday): the view starts at 14:00 of the last day that has data, not on the weekend.
+3. Browse (website, desktop, phone), on both Lightweight and KLine: the same first view; scrolling back keeps loading older days and the view does not jump.
+4. Analysis (Trades, Walkthrough, What If, Notes), Deep Dive, Compare, Practice review, Patterns, Chart Structures, Fine Structures: the same first view. A chart opened from a trade (Prev / Next in Label Trades, Practice review) still centres on that trade.
+5. Still as before: the event **snapshot** charts (the last 90 minutes), daily (1D) charts, and a chart whose data has no earlier day (history set to 0 days: the selected day only).
+6. The **Fit** button still fits all the loaded candles.
+7. Live Browse on the phone and a live paper tile on the desktop follow the newest candle after the first view.
+
+## J. Hide the tools list (Windows app, issue #926)
+Status: built on `feat/tools-list-hide`, waiting for your try on Windows (a rebuild is needed).
+1. Open **Tools**. Next to the view selector there is a **☰** button. Click it: the list of tools on the left (Trading Video Maker, Pattern Library, Chart Structures) goes away, the open tool uses the whole width, and the bar reads "Tools · <the open tool>".
+2. Open the Pattern Library and Chart Structures with the list hidden: the charts fill the window and resize to the new width (no strip left on the right, no cut-off chart).
+3. Click **☰** again: the list comes back and the charts shrink to fit.
+4. Close and reopen the app (or switch to another view and back): the list is hidden or shown as you left it. The choice is local to the machine; the drawing-tools rail on a chart (✎) is separate and unchanged.

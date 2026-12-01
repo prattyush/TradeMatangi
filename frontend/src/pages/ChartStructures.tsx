@@ -13,6 +13,7 @@ import {
 import api, { ChartStructureItem, OHLCCandle } from '../services/api'
 import FineStructures from './FineStructures'
 import { loadHistoricalDays } from '../components/SettingsModal'
+import { applyDefaultView } from '../components/chartViewport'
 
 // ── EMA helpers ───────────────────────────────────────────────────────────────
 
@@ -235,7 +236,7 @@ function ChartModal({
     series.setData(candles.map(c => ({
       time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
     })))
-    chart.timeScale().fitContent()
+    applyDefaultView(chart, candles.map(c => c.time), item.date, 3)
 
     const onResize = () => { chart.resize(chartRef.current!.clientWidth, chartRef.current!.clientHeight) }
     window.addEventListener('resize', onResize)

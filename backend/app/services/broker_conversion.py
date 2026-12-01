@@ -12,9 +12,14 @@ from app.services import order_service, broker_reports as reports, protection_jo
 
 logger = logging.getLogger(__name__)
 REQUEST_WAIT = 5
-CONFIRM_WAIT = 30
+# Kotak applies or refuses a modify within a few seconds (a refusal arrives as a `not modified` event with a reason); a wait longer than
+# this only keeps the order locked. Any order-book fetch settles a waiting operation sooner (`settle_from_rows`).
+CONFIRM_WAIT = 8
+# The least time after a modify was sent before an order book that still shows the old values proves it was not applied.
+MIN_SETTLE = 3
 ACTIVE = {'queued', 'modifying', 'cancelling', 'replacing', 'unknown'}
 _tasks = {}
+_jobs = {}  # live operations (the persisted copy lags the worker)
 _queued_tasks = {}
 
 
@@ -61,6 +66,20 @@ def _matches(raw, candidate, broker_id):
             and row['quantity'] == candidate.quantity
             and math.isclose(row['trigger_price'], trigger, abs_tol=.001)
             and math.isclose(row['limit_price'], candidate.limit_price, abs_tol=.001))
+
+
+def refusal(raw):
+    """Kotak's own words when it will not apply a modify, or None.
+
+    Kotak answers a refused modify with the status `not modified` and a reason (`EXCHANGE: ORDER TYPE CANNOT BE MODIFIED`, `EXCHANGE: STOP
+    PRICE IS NOT REASONABLE`, a circuit-limit RMS rule, `Order parameters are not changed`), then returns the order to its old state. A
+    status with both "modify" and "reject" is a refusal too.
+    """
+    row = reports.normalize_order(raw)
+    status = row['status']
+    if status == 'not modified' or ('modify' in status and 'reject' in status):
+        return row['reject_reason'].strip() or 'Kotak did not apply the change'
+    return None
 
 
 async def event_until(queue, predicate, seconds=None):
@@ -125,6 +144,7 @@ async def start(session, order, new_type, price):
     job['broker_generation'] = generation if isinstance(generation, int) else None
     require_active(session, job, broker)
     queue = asyncio.Queue(maxsize=128)
+    _jobs[operation] = job
     def observe(raw):
         # This callback runs on the application loop; retain early replacement events.
         if not job.get('submitted_at') or raw.get('_received_at', time.time()) < job['submitted_at']:
@@ -181,12 +201,14 @@ async def start(session, order, new_type, price):
         await publish(session, order, job, 'modifying', 'Waiting for Kotak to confirm conversion')
     except BaseException:
         broker.deregister_order_observer(operation)
+        _jobs.pop(operation, None)
         raise
     task = asyncio.create_task(run(session, order, candidate, job, broker, queue, observe))
     _tasks[operation] = task
     def done(finished):
         if _tasks.get(operation) is finished:
             _tasks.pop(operation, None)
+            _jobs.pop(operation, None)
         if not finished.cancelled() and finished.exception():
             logger.error('broker_conversion_worker_failed operation=%s', operation, exc_info=finished.exception())
     task.add_done_callback(done)
@@ -382,12 +404,20 @@ async def run(session, order, candidate, job, broker, queue, observe=None):
         except KotakOrderRejected:
             await _fallback(session, order, candidate, job, broker, queue)
             return
-        raw = await wait_event(job, queue, lambda raw: _matches(raw, candidate, job['broker_id'])
-                                or ('modify' in reports.normalize_order(raw)['status'] and 'reject' in reports.normalize_order(raw)['status']))
-        if 'reject' in reports.normalize_order(raw)['status']:
+        job['waiting'] = True  # only while this worker is waiting for an event may an order fetch settle the operation under it
+        try:
+            raw = await wait_event(job, queue, lambda raw: _matches(raw, candidate, job['broker_id']) or refusal(raw) is not None)
+        finally:
+            job['waiting'] = False
+        reason = None if _matches(raw, candidate, job['broker_id']) else refusal(raw)
+        if reason is None:
+            await _commit(session, order, candidate, job, broker, raw)
+        elif 'reject' in reports.normalize_order(raw)['status'] or 'ORDER TYPE CANNOT BE MODIFIED' in reason.upper():
+            # The exchange will not change this order's type in place: cancel it and place the wanted one (the designed fallback).
             await _fallback(session, order, candidate, job, broker, queue)
         else:
-            await _commit(session, order, candidate, job, broker, raw)
+            # A definite refusal: the original order is untouched and nothing is waiting for Kotak any more.
+            raise KotakOrderRejected(f'Kotak refused the change: {reason}')
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -396,7 +426,8 @@ async def run(session, order, candidate, job, broker, queue, observe=None):
         if job.get('original_cancelled') and not order.kotak_fill_confirmed:
             order.status = OrderStatus.CANCELLED
             session.queue.put_nowait(json.dumps({'type': 'order_cancelled', 'order_id': order.order_id}))
-        message = f'Original exit cancelled; replacement protection is unconfirmed: {exc}' if job.get('original_cancelled') else str(exc)
+        text = str(exc) or (f'Kotak did not confirm the change within {CONFIRM_WAIT:g} seconds; the order book decides' if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) else type(exc).__name__)
+        message = f'Original exit cancelled; replacement protection is unconfirmed: {text}' if job.get('original_cancelled') else text
         await publish(session, order, job, 'unknown' if uncertain else 'failed', message)
         session.queue.put_nowait(json.dumps({'type': 'broker_error', 'message': f'Kotak conversion: {message}'}))
     finally:
@@ -409,19 +440,33 @@ async def run(session, order, candidate, job, broker, queue, observe=None):
                     asyncio.get_running_loop().call_soon(observe, queue.get_nowait())
 
 
-async def reconcile_refresh(session, rows):
-    """An explicit coherent broker refresh supersedes an old unresolved operation."""
+async def reconcile_refresh(session, rows, started=None):
+    """An explicit coherent broker refresh settles every unresolved operation at once."""
+    await settle_from_rows(session, rows, started=started)
+
+
+async def settle_from_rows(session, rows, *, started=None):
+    """Settle unresolved conversions from order-book rows that were fetched anyway (a refresh, or the protection loop's own fetch).
+
+    Kotak applies or refuses a modify within seconds, so no operation waits on a timer once the book has spoken:
+      * the row shows the new values: confirmed;
+      * the row is open or terminal with the old values, and the modify was sent at least ``MIN_SETTLE`` seconds before the book was read
+        (and the report began after the modify was acknowledged, so it cannot be a stale book): not applied, failed;
+      * a worker still waiting for an event is cancelled (it only holds a timer); a worker that is committing or replacing owns the order.
+    ``rows`` are normalized order rows; ``started`` is the monotonic time the report began (a refresh passes it).
+    """
     from app.models.schemas import Order
+    from app.services import kotak_reports
     for order in order_service.get_all_orders(session.session_id):
         metadata = order.broker_conversion or {}
         operation = metadata.get('operation_id')
-        if not operation or metadata.get('state') not in ACTIVE:
+        if not operation or metadata.get('state') not in ACTIVE or metadata.get('state') == 'queued':
             continue
-        # Never let refresh resolve an operation while its mutation is still running.
+        live = _jobs.get(operation)
         task = _tasks.get(operation)
-        if task and not task.done():
-            continue
-        job = await asyncio.to_thread(journal.store.get, operation)
+        if task and not task.done() and not (live and live.get('waiting')):
+            continue  # the worker is committing or replacing; it owns the order
+        job = live or await asyncio.to_thread(journal.store.get, operation)
         if not job:
             continue
         candidate = Order.model_validate(job['candidate'])
@@ -433,14 +478,25 @@ async def reconcile_refresh(session, rows):
             broker_id = broker_report_id(tagged[0])
             job['replacement_id'] = broker_id
         row = next((row for row in rows if broker_report_id(row) == broker_id), None)
-        if row and _matches(row, candidate, broker_id):
+        if row is None:
+            continue
+        applied = _matches(row, candidate, broker_id)
+        settled_for = time.time() - (job.get('submitted_at') or job['requested_at'])
+        fresh = started is None or started >= kotak_reports.touched_at(job['broker_id'])
+        unchanged = (row['status'] in ('open', 'trigger pending', 'cancelled', 'canceled', 'rejected', 'complete', 'filled')
+                     and settled_for >= MIN_SETTLE and fresh)
+        if not applied and not unchanged:
+            continue
+        if task and not task.done():
+            task.cancel()  # kill the wait: the order book has answered
+            await asyncio.gather(task, return_exceptions=True)
+        if applied:
             await publish(session, order, job, 'confirmed', 'Confirmed by broker refresh')
-            from app.services.execution_broker import get_service
-            get_service(session).deregister_order_observer(operation)
-        elif row and row['status'] in ('open', 'trigger pending', 'cancelled', 'canceled', 'rejected', 'complete', 'filled') and time.time() - job['requested_at'] >= CONFIRM_WAIT:
+        else:
             await publish(session, order, job, 'failed', 'Broker refresh confirms conversion was not applied')
-            from app.services.execution_broker import get_service
-            get_service(session).deregister_order_observer(operation)
+        from app.services.execution_broker import get_service
+        get_service(session).deregister_order_observer(operation)
+        _jobs.pop(operation, None)
 
 
 async def resume(session):

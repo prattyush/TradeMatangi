@@ -1,4 +1,5 @@
 import { ChartHistoryStatus, type HistoryState } from '../../../../shared/analysis/ChartHistoryStatus'
+import { applyDefaultView } from '../chartViewport'
 import { CandleInterval } from '../../../../shared/analysis/CandleInterval'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
@@ -232,7 +233,7 @@ export function WebsiteAnalysisChart({
           ema21Ref.current?.setData(ema21Data)
 
           setCandles(sorted)
-          chartRef.current?.timeScale().fitContent()
+          applyDefaultView(chartRef.current, sorted.map(c => c.time as number), date, intervalMinutes)
         }
       } catch { if(!cancelled)setHistoryState('error') }
     })()
@@ -487,7 +488,7 @@ export function WebsiteOptionsChart({
           ema9Ref.current?.setData(ema9Data)
           ema21Ref.current?.setData(ema21Data)
 
-          chartRef.current?.timeScale().fitContent()
+          applyDefaultView(chartRef.current, sorted.map(c => c.time as number), date, intervalMinutes)
         }
       } catch { if(!cancelled)setHistoryState('error') }
     })()
