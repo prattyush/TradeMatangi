@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from app.services.pattern_names import label_pattern
+
 MAX_DAYS = 62
 UNLABELLED = "Unlabelled"
 NO_STRATEGY = "No strategy named"
@@ -37,7 +39,7 @@ def _strategy(cycle) -> str:
     label = cycle.get("label")
     if not label:
         return UNLABELLED
-    return (label.get("expected_strategy") or "").strip() or NO_STRATEGY
+    return label_pattern(label, "expected") or NO_STRATEGY
 
 
 def _rank(cycle) -> float:
@@ -84,7 +86,7 @@ def _labels(closed) -> dict:
     followed = unfollowed = 0
     for cycle in labelled:
         label = cycle["label"]
-        expected, actual = (label.get("expected_strategy") or "").strip(), (label.get("actual_strategy") or "").strip()
+        expected, actual = label_pattern(label, "expected"), label_pattern(label, "actual")
         if expected and actual:
             followed += expected == actual
             unfollowed += expected != actual

@@ -32,10 +32,12 @@ import math
 import re
 from datetime import datetime, timezone
 
+from app.services.pattern_names import label_pattern
+
 logger = logging.getLogger(__name__)
 
 TABLE = "DayScores"
-CONFIG_VERSION = 2  # 2: a score is per session type, not per date
+CONFIG_VERSION = 3  # 3: the repeat-entry rule compares category + strategy; 2: a score is per session type, not per date
 
 #: The session types a day is scored for, in the order they are listed.
 MODES = ("sim", "stepwise", "paper", "real")
@@ -173,7 +175,7 @@ def _contract(cycle) -> tuple:
 
 def _strategy(cycle) -> str | None:
     label = cycle.get("label") or {}
-    return (label.get("expected_strategy") or "").strip() or None
+    return label_pattern(label, "expected") or None
 
 
 def closed_in_order(cycles) -> list[dict]:
@@ -459,7 +461,7 @@ def _fingerprint(date: str, sessions: list[dict], cycles: list[dict], mode: str 
     for c in sorted(cycles, key=lambda c: c["cycle_id"]):
         label = c.get("label") or {}
         parts.append((c["cycle_id"], c.get("state"), round(float(c.get("net_pnl", 0)), 4), c.get("entry_time"), c.get("exit_time"), len(c.get("entries", [])),
-                      label.get("expected_strategy"), bool(label)))
+                      label_pattern(label, "expected"), bool(label)))
     return hashlib.sha256(repr(parts).encode()).hexdigest()[:32]
 
 

@@ -148,3 +148,14 @@ Status: built on `feat/auto-start-recording`, waiting for your try (the Windows 
 Status: built on `fix/desktop-live-tick-stall` (needs a Windows rebuild). From the attached backend log the server was healthy (the paper start took 0.65 s, wallet polls steady every 2 s); the delay was on the desktop. Changes: the 15 s health snapshot no longer runs inside the one-second tick loop (a slow snapshot froze ticks), a snapshot GET times out after 10 s and the live requests share one HTTP client, the per-tick SQLite write, the stream read and the renderer diagnostics run off the main thread, and the cache schema is set up once (WAL) instead of on every tick.
 1. Start a Browse live session on screen 1, then Paper on a second screen with the same symbol. Watch both for 10 minutes: the paper ticks should move about every second like Browse. Change a strike on the paper screen while it runs: ticks on the other tiles keep moving.
 2. If it still lags, send `%LOCALAPPDATA%\Trade Matangi Charts\logs\desktop-live.ndjson` (and `.previous`): look for `renderer:live_health_snapshot_slow` (a snapshot over 2 s) and `renderer:live_tick_drain_gap` (a gap over 3 s between tick reads).
+
+## O. Category and strategy together in stats
+Status: built on `feat/pattern-name-in-stats` (the backend is live after a deploy; the desktop needs a rebuild and the phone a new APK, but an old client keeps working and shows the strategy alone). A trade's name is "<category> <strategy>", for example "Opening Breakout"; with no category it is the strategy alone.
+1. **Stats > Behavior** (website, desktop, phone): "Your expected strategy labels" and "Your actual strategy labels" list "Opening Breakout", "Trading Range Breakout" and so on, one row per category + strategy pair. Open a row: the trades listed are only that pair's. "Expected setup" in the Entries tab does the same.
+2. A trade's detail shows "Expected: Opening Breakout · Actual: …".
+3. **Summary** day cards and the Deck: "Strategies of the day" shows the pair; "plan followed" counts a different category as not followed.
+4. **Trade History** (website and desktop): the Strategy column shows the pair of the closing trade. Swing Stats shows the pair in the cycle list and in the "expected pattern" / "actual pattern" groups.
+5. The practice badge (toolbar and Analysis card) shows "Practice: <category> <strategy>".
+6. Day score: a repeat entry after a loss counts only when the category and the strategy are both the same (scores are recomputed once).
+7. Stats of a user with many labels now read every page (the totals used to stop at the first 1 MB).
+To shorten long names ("Opening Category") use the rename script (next PR).

@@ -44,6 +44,7 @@ import { StepInput } from './StepInput'
 import { availableExitQuantity, isStopOrder, orderBusy, orderPosition } from './orderEditing'
 import { retainedPanes, compactLayout, type PreparedSession } from './sessionPreparation'
 import { practiceTiles, type PracticeLaunch } from './tools/practice/launch'
+import { patternName } from '../../shared/analysis/patternName'
 import { snapStartTime } from '../../shared/practice/model'
 import { FloatingOrderWindow, type FloatingOrderDraft } from './FloatingOrderWindow'
 import { ticketSizingPayload, ticketSizingLabel, switchTicketSizing, ticketQuantityTiers, TICKET_SIZING_CHOICES } from './ticketSizing'
@@ -287,7 +288,7 @@ function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl
     exitSummary.set(tradeId, {
       pnl: roundTrip.pnl,
       pnlPct: sessionCapital > 0 ? (roundTrip.pnl / sessionCapital) * 100 : 0,
-      strategy: label?.expected_strategy ?? '',
+      strategy: patternName(label?.expected_category, label?.expected_strategy),
     })
   }
   const fmtTime = (value: unknown) => {
@@ -1738,7 +1739,7 @@ function ScreenController(props: ScreenControllerProps) {
   const practiceRef = useRef<PracticeLaunch | null>(null)
   const practiceHandled = useRef(0)
   const [practiceStage, setPracticeStage] = useState<PracticeLaunch | null>(null)
-  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string } | null>(null)
+  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string; category?: string } | null>(null)
   const startRun = async () => {
     if (startPending.current || historicalStarting || (trading && trading.session.state !== 'ended' && (isLiveTradingMode(mode) ? Boolean(live) : Boolean(replay && replay.state !== 'stopped')))) return
     startPending.current = true
@@ -1932,7 +1933,7 @@ function ScreenController(props: ScreenControllerProps) {
           setSharedTradingSession(false)
         }
         setTrading(tradeSnapshot)
-        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy } : null)
+        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy, category: practiceRef.current.practice.category } : null)
         setPreStartWallet(tradeSnapshot.wallet_balance)
         setRunDate(preparation.date)
         const retainedIds = new Set(preparedTiles.map(tile => tile.id))
@@ -2942,11 +2943,11 @@ function ScreenController(props: ScreenControllerProps) {
       {isHistoricalTradingMode(mode) && trading && trading.session.state !== 'ended' && (!replay || replay.state === 'stopped') && <span className="run-controls"><ToolbarActionButton icon="Refresh" disabled={historicalStarting} onClick={() => void startRun()}>Recover charts</ToolbarActionButton><ToolbarActionButton icon={sharedTradingSession ? 'Detach' : 'Stop'} disabled={historicalStarting} onClick={() => { void (async () => { if (!sharedTradingSession) await desktopTradingRequest(`${trading.session.session_id}/stop`, 'POST'); setTrading(null); setSharedTradingSession(false); setOrderWindowOpen(false) })().catch(reportTradingError) }}>{sharedTradingSession ? 'Detach session' : 'Stop session'}</ToolbarActionButton></span>}
       {isHistoricalTradingMode(mode) && !companion && (() => {
         // Strategy Practice: the strategy in the toolbar while it runs (never the recorded side or marks), then a way to the review.
-        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy } : lastPractice
+        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy, category: trading.session.practice.category } : lastPractice
         if (!practice) return null
         const finished = (!trading || trading.session.state === 'ended') && (!replay || replay.state === 'stopped')
         return <span className="run-controls" data-testid="practice-badge" title="A practice run: its trades are kept apart from your normal replays and Performance totals">
-          <small>Practice: {practice.strategy}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
+          <small>Practice: {patternName(practice.category, practice.strategy)}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
           {finished && <ToolbarActionButton icon="Inspect" onClick={() => props.onReviewPractice(practice.sessionId)}>Review practice</ToolbarActionButton>}
         </span>
       })()}
