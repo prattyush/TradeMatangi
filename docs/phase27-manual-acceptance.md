@@ -123,3 +123,12 @@ Status: built on `feat/pattern-chart-layout`, waiting for your try. Website, web
 3. **Annotate** (website and Windows app), with CE / PE strike panes: the switch is in the chart area (website) or in the Mark bar (Windows). Website: Stacked is the old look (the underlying above the option panes), Side by side puts every pane in one row. Windows: Side by side is the old look (every pane in a row), Stacked puts them in one column.
 4. **Saved charts** opened from the website's View tab: the same switch.
 5. Maximize on a chart still works in both layouts; Restore brings both back. Marks, drawings and picking a candle work as before.
+
+## L. Drawing tools on the website's Pattern Library, Chart Structures and Fine Structures (issue #927)
+Status: built on `feat/pattern-pages-drawing-tools`, waiting for your try. Website and webapp (the Windows app already has the tools on its KLine charts; the phone still shows saved drawings read-only, as agreed). These pages are Lightweight only: they have no KLine mode on the website.
+1. **Pattern Library > Create and View** (Annotate and Saved charts): every chart (the underlying and each CE / PE pane) has **Indicators ▾** (EMA 9/21, VWAP and Volume when the day has volume) and **Draw ▾** (Horizontal Line, Trend Line, Fib Retracement, Rectangle, Text, Buy Marker, Sell Marker, Risk:Reward). The old Draw menu, whose drawings vanished on reload, is gone.
+2. Draw a line on the CE chart, reload the page and open the same day: the line is there. Open the same CE contract in Browse, Analysis or on the desktop: the same line. A line on the underlying does not appear on the option chart.
+3. While a Draw tool is chosen a click draws; it never adds an Entry / Exit mark. With no tool chosen a click marks a candle as before; a click on a drawing selects it and does not mark. In View mode the marks cannot be changed, the drawings can.
+4. **Chart Structures > Broad**: open a day's chart: Indicators and Draw in the chart's bar (the old EMA button is now in Indicators). Drawings are kept per instrument, as above.
+5. **Chart Structures > Fine**: Builder, equity: tools on the chart; the "Clear" for the transition marker is now **Clear marker** (the drawings have their own Clear). Builder, options: the underlying, CE and PE charts each have the tools; a CE line is saved against the CE contract. Search: the result chart has the tools (an options result is drawn on the ATM contract).
+6. Settings > Analysis and Patterns chart set to KLine does not change these pages (they stay Lightweight).

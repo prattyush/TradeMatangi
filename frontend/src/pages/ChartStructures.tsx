@@ -14,6 +14,9 @@ import api, { ChartStructureItem, OHLCCandle } from '../services/api'
 import FineStructures from './FineStructures'
 import { loadHistoricalDays } from '../components/SettingsModal'
 import { applyDefaultView } from '../components/chartViewport'
+import { withWebsiteAnalysis } from '../services/analysisEnvironment'
+import { LightweightChartTools, useLightweightTools } from '../components/analysis/LightweightChartTools'
+import { useLightweightStore } from '../components/analysis/useLightweightStore'
 
 // ── EMA helpers ───────────────────────────────────────────────────────────────
 
@@ -181,7 +184,11 @@ function ChartModal({
   const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const [candles, setCandles] = useState<OHLCCandle[]>([])
-  const [showEma, setShowEma] = useState(true)
+  // Drawings are saved per account and instrument, shared with the KLine charts and the other Pattern screens.
+  const tools = useLightweightTools(useLightweightStore({ symbol: item.symbol }))
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  const showEma = tools.showEma
   const [loading, setLoading] = useState(true)
   const [editOpen, setEditOpen] = useState<string>('')
   const [editMid, setEditMid] = useState<string>('')
@@ -233,15 +240,18 @@ function ChartModal({
     const e21 = chart.addLineSeries({ color: '#79c0ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     ema9Ref.current = e9
     ema21Ref.current = e21
+    const detachTools = attachTools.current(chart, series)
     series.setData(candles.map(c => ({
       time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
     })))
+    tools.setVolumeData(candles)
     applyDefaultView(chart, candles.map(c => c.time), item.date, 3)
 
     const onResize = () => { chart.resize(chartRef.current!.clientWidth, chartRef.current!.clientHeight) }
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
+      detachTools()
       chart.remove()
       ema9Ref.current = null
       ema21Ref.current = null
@@ -333,12 +343,7 @@ function ChartModal({
         </div>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-          <button onClick={() => setShowEma(v => !v)} style={{
-            padding: '3px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-            border: `1px solid ${showEma ? '#f0883e' : '#30363d'}`,
-            borderRadius: 6, background: showEma ? '#1f3a5f' : '#161b22',
-            color: showEma ? '#f0883e' : '#484f58',
-          }}>EMA 9/21</button>
+          <LightweightChartTools tools={tools} />
         </div>
 
         {loading ? (
@@ -402,7 +407,7 @@ function SelectField({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
-export default function ChartStructures({ onClose }: { onClose: () => void }) {
+function ChartStructuresPage({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'broad' | 'fine'>('broad')
   const [types, setTypes] = useState<{ opening: TypeDef[]; midday: TypeDef[]; closing: TypeDef[] }>({
     opening: [], midday: [], closing: [],
@@ -572,3 +577,6 @@ function StructureCard({ item, onClick }: { item: ChartStructureItem; onClick: (
     </div>
   )
 }
+
+// The drawing tools (here and in Fine Structures) save through the analysis environment, as on the KLine charts.
+export default withWebsiteAnalysis(ChartStructuresPage)

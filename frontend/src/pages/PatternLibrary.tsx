@@ -8,10 +8,8 @@ import { flashError } from '../services/notifications'
  * click-to-expand read-only chart view.
  */
 import { useState, useEffect, useRef, useCallback, CSSProperties } from 'react'
-import { attachRectangle, type RectanglePrimitive } from '../indicators/rectanglePrimitive'
 import {
   createChart, IChartApi, ISeriesApi, CandlestickData, LineData, Time,
-  IPriceLine, LineStyle,
 } from 'lightweight-charts'
 import api, { PatternAnnotation, PatternChart, PatternChartMeta, OHLCCandle, TopPatterns } from '../services/api'
 import { buildMarkers, patternIdentity, cleanTopPatterns, MARKER_COLORS } from '../services/patternMarkers'
@@ -24,6 +22,9 @@ import {
 } from '../patternStrikes'
 import { premiumPresetsFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { applyDefaultView } from '../components/chartViewport'
+import { withWebsiteAnalysis } from '../services/analysisEnvironment'
+import { LightweightChartTools, useLightweightTools } from '../components/analysis/LightweightChartTools'
+import { useLightweightStore } from '../components/analysis/useLightweightStore'
 import { ChartLayoutSwitch } from '../../../shared/deepdive/ui/ChartLayoutSwitch'
 import { usePatternChartLayout } from '../../../shared/deepdive/ui/useChartLayout'
 
@@ -54,29 +55,6 @@ function computeEMA(closes: number[], period: number): (number | null)[] {
     }
   }
   return result
-}
-
-// ── Drawing types ─────────────────────────────────────────────────────────────
-
-type DrawMode = 'none' | 'hline' | 'trendline' | 'fibretracement' | 'rect' | 'buymarker' | 'sellmarker' | 'rrindicator'
-
-type Drawing =
-  | { type: 'hline'; ref: IPriceLine }
-  | { type: 'trendline' | 'fibretracement' | 'rrindicator'; refs: ISeriesApi<'Line'>[] }
-  | { type: 'rect'; ref: RectanglePrimitive }
-  | { type: 'buymarker' | 'sellmarker'; ref: ISeriesApi<'Line'> }
-
-const FIB_LEVELS = [
-  { ratio: 0,    color: '#e6edf3' },
-  { ratio: 0.25, color: '#34d399' },
-  { ratio: 0.5,  color: '#60a5fa' },
-  { ratio: 0.75, color: '#fbbf24' },
-  { ratio: 1.0,  color: '#e6edf3' },
-]
-
-const DRAW_LABEL: Partial<Record<DrawMode, string>> = {
-  hline: 'H-Line', trendline: 'Trend', fibretracement: 'Fib', rect: 'Rectangle',
-  buymarker: 'Buy Mark', sellmarker: 'Sell Mark', rrindicator: 'R:R',
 }
 
 function getUniquePatterns(annotations: PatternAnnotation[]): { identity: string; strategy_name: string; category: string }[] {
@@ -170,7 +148,13 @@ interface ChartPaneProps {
   activeStrategy: string | null
   activeCategory: string | null
   label: string
+  /** The instrument the pane shows: drawings are saved against it. */
+  symbol: string
+  right?: 'CE' | 'PE'
+  strike?: number
+  expiry?: string
   onBarClick: (time: number, price: number) => void
+  /** View mode: the marks cannot be changed (drawings can). */
   readonly?: boolean
   onMaximize?: () => void
   isMaximized?: boolean
@@ -183,6 +167,7 @@ interface ChartPaneProps {
 
 function ChartPane({
   candles, annotations, activeStrategy, activeCategory, label, onBarClick,
+  symbol, right, strike, expiry,
   readonly = false, onMaximize, isMaximized = false, onRemove, topPatterns, riskRewardRatios,
   intervalMinutes, onIntervalChange,
 }: ChartPaneProps) {
@@ -191,33 +176,19 @@ function ChartPane({
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
-  const drawModeRef = useRef<DrawMode>('none')
-  const drawPtsRef = useRef<{ time: number; price: number }[]>([])
-  const drawingsRef = useRef<Drawing[]>([])
-  const ignoreNextClickRef = useRef(false)
-  const drawDropdownRef = useRef<HTMLDivElement>(null)
   const onBarClickRef = useRef(onBarClick)
   onBarClickRef.current = onBarClick
 
-  const [showEma, setShowEma] = useState(true)
-  const [drawMode, setDrawMode] = useState<DrawMode>('none')
-  const [drawStep, setDrawStep] = useState(0)
-  const [drawingCount, setDrawingCount] = useState(0)
-  const [drawDropdownOpen, setDrawDropdownOpen] = useState(false)
+  // Drawings (also in View mode) are saved per account and instrument, shared with the KLine charts and the other Pattern screens.
+  const tools = useLightweightTools(useLightweightStore({ symbol, right, strike, expiry }))
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  // A click marks a candle only while no drawing tool is active and not on a drawing.
+  const click = useRef({ readonly, drawing: false, hitsDrawing: tools.hitsDrawing })
+  click.current = { readonly, drawing: tools.state.mode !== 'none', hitsDrawing: tools.hitsDrawing }
+
   const [intervalDropdownOpen, setIntervalDropdownOpen] = useState(false)
   const intervalDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => { drawModeRef.current = drawMode }, [drawMode])
-
-  useEffect(() => {
-    if (!drawDropdownOpen) return
-    const close = (e: MouseEvent) => {
-      if (drawDropdownRef.current && !drawDropdownRef.current.contains(e.target as Node))
-        setDrawDropdownOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [drawDropdownOpen])
 
   useEffect(() => {
     if (!intervalDropdownOpen) return
@@ -253,116 +224,14 @@ function ChartPane({
     ema9Ref.current = e9
     ema21Ref.current = e21
 
+    // Registered before the drawing tools' own click handler, so the click that finishes a drawing is never also a mark.
     chart.subscribeClick(param => {
       if (!param.point || !seriesRef.current) return
-      if (ignoreNextClickRef.current) { ignoreNextClickRef.current = false; return }
+      const state = click.current
+      if (state.readonly || state.drawing || state.hitsDrawing(param.point)) return
       const price = seriesRef.current.coordinateToPrice(param.point.y)
       if (price === null || !param.time) return
-      const time = param.time as number
-      const mode = drawModeRef.current
-
-      if (!readonly && mode === 'hline') {
-        const line = seriesRef.current.createPriceLine({
-          price, color: '#e6edf3', lineWidth: 1, lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true, title: price.toFixed(0),
-        })
-        drawingsRef.current.push({ type: 'hline', ref: line })
-        setDrawingCount(c => c + 1)
-        setDrawMode('none')
-      } else if (!readonly && mode === 'trendline') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const s = chartRef.current!.addLineSeries({ color: '#ffa657', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-          s.setData([
-            { time: Math.min(p1.time, time) as Time, value: p1.time <= time ? p1.price : price },
-            { time: Math.max(p1.time, time) as Time, value: p1.time <= time ? price : p1.price },
-          ])
-          drawingsRef.current.push({ type: 'trendline', refs: [s] })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (!readonly && mode === 'fibretracement') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const tStart = Math.min(p1.time, time) as Time
-          const tEnd = Math.max(p1.time, time) as Time
-          const pLow = Math.min(p1.price, price)
-          const range = Math.max(p1.price, price) - pLow
-          const fibRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of FIB_LEVELS) {
-            const lvlPrice = pLow + range * lvl.ratio
-            const ls = chartRef.current!.addLineSeries({ color: lvl.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvlPrice }, { time: tEnd, value: lvlPrice }])
-            fibRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'fibretracement', refs: fibRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (!readonly && mode === 'rect') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const ref = attachRectangle(seriesRef.current!, pts[0], { time, price })
-          drawingsRef.current.push({ type: 'rect', ref })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (!readonly && mode === 'rrindicator') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const riskPrice = pts[0].price
-          const entryPrice = price
-          const isBuy = riskPrice < entryPrice
-          const diff = Math.abs(entryPrice - riskPrice)
-          const tStart = Math.min(pts[0].time, time) as Time
-          const tEnd = Math.max(pts[0].time, time) as Time
-          const levels: { price: number; color: number[] }[] = [
-            { price: riskPrice, color: [248, 81, 73] },
-            { price: entryPrice, color: [230, 237, 243] },
-            { price: isBuy ? entryPrice + diff : entryPrice - diff, color: [63, 185, 80] },
-            { price: isBuy ? entryPrice + diff * 1.5 : entryPrice - diff * 1.5, color: [88, 166, 255] },
-            { price: isBuy ? entryPrice + diff * 2 : entryPrice - diff * 2, color: [188, 140, 255] },
-          ]
-          const rrRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of levels) {
-            const ls = chartRef.current!.addLineSeries({ color: `rgb(${lvl.color.join(',')})`, lineWidth: 3, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvl.price }, { time: tEnd, value: lvl.price }])
-            rrRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'rrindicator', refs: rrRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'buymarker' || mode === 'sellmarker') {
-        const isBuy = mode === 'buymarker'
-        const color = isBuy ? '#3b82f6' : '#f97316'
-        const text = isBuy ? 'Buy UL' : 'Sell UL'
-        const shape = isBuy ? ('arrowUp' as const) : ('arrowDown' as const)
-        const position = isBuy ? ('belowBar' as const) : ('aboveBar' as const)
-        try {
-          const s = chartRef.current!.addLineSeries({
-            lineVisible: false, crosshairMarkerVisible: false,
-            lastValueVisible: false, priceLineVisible: false,
-          })
-          s.setData([{ time: time as Time, value: price }])
-          s.setMarkers([{ time: time as Time, position, color, shape, text, size: 2 }])
-          drawingsRef.current.push({ type: mode, ref: s })
-          setDrawingCount(c => c + 1)
-        } catch { /* chart disposed */ }
-        setDrawMode('none')
-      } else if (mode === 'none' && !readonly) {
-        onBarClickRef.current(time, price)
-      }
+      onBarClickRef.current(param.time as number, price)
     })
 
     const ro = new ResizeObserver(entries => {
@@ -370,14 +239,15 @@ function ChartPane({
       if (width > 0 && height > 0) chart.applyOptions({ width, height })
     })
     ro.observe(containerRef.current)
+    const detach = attachTools.current(chart, series)
 
-    return () => { ro.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null }
+    return () => { detach(); ro.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    ema9Ref.current?.applyOptions({ visible: showEma })
-    ema21Ref.current?.applyOptions({ visible: showEma })
-  }, [showEma])
+    ema9Ref.current?.applyOptions({ visible: tools.showEma })
+    ema21Ref.current?.applyOptions({ visible: tools.showEma })
+  }, [tools.showEma])
 
   useEffect(() => {
     if (!seriesRef.current || !ema9Ref.current || !ema21Ref.current) return
@@ -385,6 +255,7 @@ function ChartPane({
       time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
     }))
     seriesRef.current.setData(data)
+    tools.setVolumeData(candles)
     applyDefaultView(chartRef.current, candles.map(c => c.time), '', intervalMinutes ?? 3)
 
     const closes = candles.map(c => c.close)
@@ -397,43 +268,12 @@ function ChartPane({
     }
     ema9Ref.current.setData(e9data)
     ema21Ref.current.setData(e21data)
-  }, [candles])
+  }, [candles]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!seriesRef.current) return
     seriesRef.current.setMarkers(buildMarkers(annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios))
   }, [annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios])
-
-  const enterDrawMode = useCallback((mode: DrawMode) => {
-    setDrawDropdownOpen(false)
-    setDrawMode(prev => prev === mode ? 'none' : mode)
-    drawPtsRef.current = []
-    setDrawStep(0)
-    ignoreNextClickRef.current = false
-  }, [])
-
-  const clearLastDrawing = useCallback(() => {
-    const drawing = drawingsRef.current.pop()
-    if (!drawing) return
-    switch (drawing.type) {
-      case 'hline':
-        try { seriesRef.current?.removePriceLine(drawing.ref) } catch { /* disposed */ }
-        break
-      case 'buymarker':
-      case 'sellmarker':
-        try { chartRef.current?.removeSeries(drawing.ref) } catch { /* disposed */ }
-        break
-      case 'rect':
-        try { seriesRef.current?.detachPrimitive(drawing.ref) } catch { /* disposed */ }
-        break
-      default:
-        for (const s of drawing.refs) try { chartRef.current?.removeSeries(s) } catch { /* disposed */ }
-    }
-    setDrawingCount(c => c - 1)
-    setDrawMode('none')
-    drawPtsRef.current = []
-    setDrawStep(0)
-  }, [])
 
   return (
     <div style={{
@@ -480,59 +320,8 @@ function ChartPane({
             )}
           </div>
         )}
-        <button onClick={() => setShowEma(v => !v)} style={paneToolBtn(showEma)}>EMA 9/21</button>
-        {!readonly && (
-          <>
-            <div style={{ position: 'relative' }} ref={drawDropdownRef}>
-              <button
-                onClick={() => setDrawDropdownOpen(v => !v)}
-                style={paneToolBtn(drawMode !== 'none')}
-              >{DRAW_LABEL[drawMode] ?? 'Draw'} ▾</button>
-              {drawDropdownOpen && (
-                <div style={{
-                  position: 'absolute', top: '100%', left: 0, zIndex: 200,
-                  background: '#161b22', border: '1px solid #30363d',
-                  borderRadius: 4, minWidth: 160, marginTop: 2,
-                }}>
-                  {([
-                    { mode: 'hline' as DrawMode,          label: '─ Horizontal Line' },
-                    { mode: 'trendline' as DrawMode,      label: '↗ Trend Line' },
-                    { mode: 'fibretracement' as DrawMode, label: '◫ Fib Retracement' },
-                    { mode: 'rect' as DrawMode,           label: '▭ Rectangle' },
-                    { mode: 'buymarker' as DrawMode,      label: '▲ Buy Marker' },
-                    { mode: 'sellmarker' as DrawMode,     label: '▼ Sell Marker' },
-                    { mode: 'rrindicator' as DrawMode,    label: '⚡ Risk:Reward' },
-                  ]).map(({ mode: m, label: l }) => (
-                    <div
-                      key={m}
-                      onMouseDown={() => { if (m !== drawModeRef.current) ignoreNextClickRef.current = true }}
-                      onClick={() => enterDrawMode(m)}
-                      style={{
-                        padding: '5px 10px', cursor: 'pointer', fontSize: 11,
-                        color: drawMode === m ? '#f0883e' : '#e6edf3',
-                        background: drawMode === m ? '#2a1a0a' : 'transparent',
-                      }}
-                    >{l}</div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {drawingCount > 0 && (
-              <button onClick={clearLastDrawing} style={paneToolBtn(false)}>Clear</button>
-            )}
-            {drawMode !== 'none' && (
-              <span style={{ fontSize: 11, color: '#f0883e' }}>
-                {drawMode === 'hline' && 'Click to place'}
-                {drawMode === 'trendline' && (drawStep === 0 ? 'Click pt 1' : 'Click pt 2')}
-                {drawMode === 'fibretracement' && (drawStep === 0 ? 'Click start' : 'Click end')}
-                {drawMode === 'rect' && (drawStep === 0 ? 'Click first corner' : 'Click opposite corner')}
-                {drawMode === 'rrindicator' && (drawStep === 0 ? 'Click risk price' : 'Click entry price')}
-                {(drawMode === 'buymarker' || drawMode === 'sellmarker') && 'Click chart to place'}
-              </span>
-            )}
-          </>
-        )}
-        {readonly && <span style={{ fontSize: 10, color: '#484f58', marginLeft: 4 }}>read-only</span>}
+        <LightweightChartTools tools={tools} />
+        {readonly && <span style={{ fontSize: 10, color: '#484f58', marginLeft: 4 }}>marks are read-only</span>}
 
         {/* Maximize + remove buttons — right-aligned */}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
@@ -556,7 +345,7 @@ function ChartPane({
         ref={containerRef}
         style={{
           flex: 1, minHeight: 0, width: '100%',
-          cursor: (!readonly && drawMode !== 'none') ? 'crosshair' : 'default',
+          cursor: tools.state.mode !== 'none' ? 'crosshair' : 'default',
         }}
       />
     </div>
@@ -697,7 +486,7 @@ function galleryGridStyle(columns: number): CSSProperties {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function PatternLibrary({ practice }: { practice?: WebsitePracticeProps } = {}) {
+function PatternLibraryPage({ practice }: { practice?: WebsitePracticeProps } = {}) {
   const [mode, setMode] = useState<'create' | 'view' | 'deepdive' | 'compare' | 'traded' | 'practice'>(practice?.reviewSessionId ? 'practice' : 'create')
   // A finished practice run asked to be reviewed (the trading screen's Review button): open the Practice tab.
   useEffect(() => { if (practice?.reviewSessionId) setMode('practice') }, [practice?.reviewSessionId])
@@ -1198,6 +987,7 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
             activeStrategy={resolvedActiveStrategy}
             activeCategory={resolvedActiveCategory}
             label={`${symbol} — Underlying`}
+            symbol={symbol}
             onBarClick={handleBarClick}
             readonly={isReadonly}
             onMaximize={() => handleMaximize('underlying')}
@@ -1226,6 +1016,10 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
                   activeStrategy={resolvedActiveStrategy}
                   activeCategory={resolvedActiveCategory}
                   label={`${symbol} ${pane.right} ${pane.strike}`}
+                  symbol={symbol}
+                  right={pane.right}
+                  strike={pane.strike}
+                  expiry={pane.expiry}
                   onBarClick={handleBarClick}
                   readonly={isReadonly}
                   onMaximize={() => handleMaximize(pane.id)}
@@ -1666,3 +1460,6 @@ export default function PatternLibrary({ practice }: { practice?: WebsitePractic
     </div>
   )
 }
+
+// The drawing tools save through the analysis environment (the same service and instruments as the KLine charts and the other Pattern screens).
+export default withWebsiteAnalysis(PatternLibraryPage)

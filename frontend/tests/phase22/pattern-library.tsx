@@ -40,6 +40,9 @@ window.fetch = async (input: any, options: any = {}) => {
   const body = options.body ? JSON.parse(options.body) : undefined;
   w.requests.push({ path: url.pathname, query, method, body });
   const path = url.pathname;
+  if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", display_name: "Nifty 50", chart_type: "index" }] });
+  if (path === "/api/desktop/v1/drawings" && method === "GET") return json({ drawings: [] });
+  if (path === "/api/desktop/v1/drawings" && method === "POST") return json({ ...body, id: "d" + w.requests.length, version: 1 });
   if (path === "/api/pattern/strategies") return json({ strategies: [] });
   if (path === "/api/pattern/categories") return json({ categories: [] });
   if (path === "/api/pattern/charts") return json({ charts: w.savedCharts });
