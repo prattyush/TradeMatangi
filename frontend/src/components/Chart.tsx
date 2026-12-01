@@ -1,5 +1,6 @@
 import { bindChartMenu, ChartMenuButton, useChartMenuGesture, type MenuPoint } from '../../../shared/charts/ChartMenuGesture'
 import { pnlMilestone } from '../../../shared/pnlMilestone'
+import { applyDefaultView } from './chartViewport'
 import type { PnlDisplaySettings } from '../hooks/useTradingDisplaySettings'
 import { snapSwingPrice, swingOrderTick } from '../../../shared/swingOrderPrice'
 import { flashError } from '../services/notifications'
@@ -1115,7 +1116,7 @@ export default function Chart({
 
         series.setData(allCandles.map(toCandle))
         volumeStudiesRef.current?.setData(allCandles.map(toVolumeCandle))
-        chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, allCandles.length - 150), to: allCandles.length - 1 })
+        applyDefaultView(chartRef.current, allCandles.map(c => c.time), tradingDate, intervalMinutes, 'last150')
         restoreInitialVisibleRange()
         candleTimesRef.current = allCandles.map(c => c.time)
 
@@ -1230,7 +1231,7 @@ export default function Chart({
         }
 
         if (priorCandles.length === 0) return
-        chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, priorCandles.length - 150), to: priorCandles.length - 1 })
+        applyDefaultView(chartRef.current, priorCandles.map(c => c.time), tradingDate, intervalMinutes, 'last150')
         restoreInitialVisibleRange()
 
         const closes = priorCandles.map(c => c.close)
@@ -1272,7 +1273,7 @@ export default function Chart({
     const calculate = (period: number) => {let ema: number | null=null;const k=2/(period+1);return externalCandles.map(row=>{ema=ema===null?row.close:ema+(row.close-ema)*k;return{time:row.time as Time,value:ema}})}
     ema9Ref.current?.setData(calculate(9));ema21Ref.current?.setData(calculate(21))
     if (range) chartRef.current.timeScale().setVisibleLogicalRange({from:range.from+addedBefore,to:range.to+addedBefore})
-    else if(externalCandles.length) chartRef.current.timeScale().fitContent()
+    else if(externalCandles.length) applyDefaultView(chartRef.current, candleTimesRef.current, tradingDate, intervalMinutes, 'fit')
   }, [externalCandles,symbol,tradingDate,intervalMinutes,right,strike,expiry])
   useEffect(() => {
     if (!externalLoadOlder || !chartRef.current) return

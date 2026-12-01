@@ -242,6 +242,9 @@ Three tools under the desktop **Tools** view (`windowsapp/src/tools/ToolsView.ts
 - **Toolbar:** "Practice: strategy" while it runs (from `session.practice`, never the recorded side or marks); after Stop, **Review practice** takes you to the Tools view, Pattern Library > Practice, straight into that run's review (`practiceReviewId`).
 - Browser check: `scripts/desktop-practice-check.mjs` (the whole path on the built app with a faked native layer and server).
 
+### Default chart view (previous day 14:00 to the selected date)
+`shared/charts/defaultViewport.ts` (`defaultViewRange(candleTimes, selectedDate, interval)`) is the one rule for the first view of every intraday chart: from 14:00 IST of the latest date in the loaded candles that is before the selected date, to the last candle of the selected date (IST-as-UTC seconds, so no calendar is needed and holidays follow the data). With no earlier day it is the selected day; daily charts and a selected day with no candles return `null` and keep the old view. Used by `KLineChart` (`selectedDate` prop, only when there is no saved `initialTimeRange`), the shared `AnalysisChart` (after `focusTime`, the saved viewport and the snapshot path), the Lightweight `Chart.tsx`, the analysis and Deep Dive charts and the legacy Patterns / Structures pages (through `frontend/src/components/chartViewport.ts`). Snapshot charts keep their 90-minute window; the Fit button still fits everything.
+
 ## Phase 26: Lightweight chart tools in the Deep Dive (2026-11-17)
 
 The website's Lightweight renderer for the Deep Dive and the Practice review (`components/deepdive/DeepDiveLightChart.tsx`) now has the same two menus as the Analysis Lightweight charts (`useLightweightTools`, `LightweightChartTools`):

@@ -423,6 +423,7 @@ export default function WebsiteKLineChart(
           ? (props.isActive ?? true) && sharedTools.container && createPortal(drawingAndIndicatorTools, sharedTools.container)
           : !collapsed && drawingAndIndicatorTools}
         <KLineChart
+          selectedDate={props.tradingDate}
           symbol={
             props.paneType === "options"
               ? `${props.symbol} ${props.strike} ${props.right} · ${props.expiry}`

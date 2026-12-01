@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { applyDefaultView } from '../chartViewport'
 import { createChart, type CandlestickData, type IChartApi, type ISeriesApi, type LineData, type Time } from 'lightweight-charts'
 import api, { type OHLCCandle } from '../../services/api'
 import { buildMarkers } from '../../../../shared/analysis/patternMarkers'
@@ -99,7 +100,7 @@ export default function DeepDiveLightChart({ symbol, date, title, strike, right,
       // Centre on the trade when there is one (its candle a little left of the middle, room to the right), else show the whole day.
       const at = focus.current === undefined ? -1 : candles.findIndex(c => c.time >= (focus.current as number))
       if (at >= 0) chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 25), to: at + 70 })
-      else chartRef.current?.timeScale().fitContent()
+      else applyDefaultView(chartRef.current, candles.map(c => c.time), date, interval)
       setState({ status: 'ready', empty: candles.length === 0 })
     }).catch(error => { if (!cancelled) setState({ status: 'error', message: error instanceof Error ? error.message : String(error) }) })
     return () => { cancelled = true }
