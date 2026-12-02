@@ -21,12 +21,18 @@ export function guessOutcome(label: PatternLabel): "right" | "wrong" | "" {
 }
 
 /** A label's value for a stats dimension; `expected_pattern` / `actual_pattern` are the category and strategy together.
- *  `pattern_match` is the guess outcome ("Right guess", "Wrong guess", "Not compared"), and `expected_guess` /
+ *  `pattern_match` is the guess outcome ("Right guess", "Wrong guess", "Not compared"), and `guess_pair` is
+ *  "expected → actual" (the rows of a guess breakdown), and `expected_guess` /
  *  `actual_guess` are one setup plus its outcome ("Opening Breakout · right"), the rows of the guess accuracy table. */
 export function labelDimensionValue(label: PatternLabel, dimension: string): string {
   if (dimension === "pattern_match") {
     const outcome = guessOutcome(label);
     return outcome === "right" ? "Right guess" : outcome === "wrong" ? "Wrong guess" : "Not compared";
+  }
+  if (dimension === "guess_pair") {
+    const expected = labelDimensionValue(label, "expected_pattern");
+    const actual = labelDimensionValue(label, "actual_pattern");
+    return expected && actual ? `${expected} → ${actual}` : "";
   }
   if (dimension === "expected_guess" || dimension === "actual_guess") {
     const outcome = guessOutcome(label);

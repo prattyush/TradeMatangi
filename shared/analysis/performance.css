@@ -366,3 +366,19 @@
 .pa-overlay td {
   color: #e2e8f0;
 }
+.pa-setup-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.pa-setup-toggle:hover { text-decoration: underline; }
+.pa-breakdown-row > td { padding: 0 0 10px 18px; background: rgba(148, 163, 184, 0.06); }
+.pa-breakdown { border-left: 2px solid #475569; padding: 6px 0 2px 12px; }
+.pa-breakdown p { margin: 0 0 6px; font-size: 12px; color: #cbd5e1; }
+.pa-breakdown table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pa-breakdown-right td { color: #94a3b8; }
