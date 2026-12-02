@@ -9,11 +9,12 @@ import { AnalysisChart, OptionsChart } from "./TradeAnalysis";
 import HabitsView from "./habits/HabitsView";
 import { labelDimensionValue, patternName } from "./patternName";
 import type { AnalysisTrade } from "./api";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   cyclesCsv,
   type CycleIdentity,
   type Comparison,
+  type GuessBreakdown,
   type GuessRow,
   type PerformanceCycle,
   type PerformanceFilters,
@@ -168,7 +169,67 @@ function ComparisonTable({
 }
 
 /** Per setup: how often the other label agreed (a right guess) and what the trades were worth either way. */
-function GuessAccuracy({
+/** The sentence above a breakdown: the costliest confusion and its share of the money lost on wrong guesses. */
+export function guessBreakdownSummary(groups: GuessBreakdown[], side: "expected" | "actual"): string {
+  const wrong = groups.filter((g) => !g.right);
+  if (!wrong.length) return "No wrong guesses.";
+  const worst = wrong[0];
+  if (worst.net_pnl >= 0) return "The wrong guesses did not lose money.";
+  const lost = wrong.reduce((sum, g) => sum + Math.min(0, g.net_pnl), 0);
+  const share = lost < 0 ? Math.round((100 * worst.net_pnl) / lost) : 100;
+  const trades = `${worst.count} trade${worst.count === 1 ? "" : "s"}`;
+  return `Most costly mix-up: ${side === "expected" ? "actually" : "expected as"} ${label(worst.key)}, ${trades}, ${money(worst.net_pnl)} (${share}% of the money lost on wrong guesses).`;
+}
+
+/** What a guessed setup really was (or was expected as), costliest confusion first; a count opens those trades below. */
+function GuessBreakdownTable({
+  groups,
+  side,
+  onSelect,
+}: {
+  groups: GuessBreakdown[];
+  side: "expected" | "actual";
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  return (
+    <div className="pa-breakdown">
+      <p>{guessBreakdownSummary(groups, side)}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>{side === "expected" ? "Was actually" : "Was expected as"}</th>
+            <th>Trades</th>
+            <th>Share of wrong</th>
+            <th>Net</th>
+            <th>Per trade</th>
+            <th>Win %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.pair} className={g.right ? "pa-breakdown-right" : undefined}>
+              <td>
+                {label(g.key)}
+                {g.right && <small className="pa-badge">Right guess</small>}
+              </td>
+              <td>
+                <button onClick={() => onSelect(g.pair, "label:guess_pair")}>
+                  {g.count} trade{g.count === 1 ? "" : "s"}
+                </button>
+              </td>
+              <td>{g.share_of_wrong == null ? "—" : `${g.share_of_wrong.toFixed(0)}%`}</td>
+              <td className={tint(g.net_pnl)}>{money(g.net_pnl)}</td>
+              <td className={tint(g.mean)}>{money(g.mean)}</td>
+              <td>{g.win_pct == null ? "—" : `${g.win_pct.toFixed(0)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function GuessAccuracy({
   guessing,
   onSelect,
 }: {
@@ -176,6 +237,9 @@ function GuessAccuracy({
   onSelect: (key: string, dimension?: string) => void;
 }) {
   const [side, setSide] = useState<"expected" | "actual">("expected");
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle = (key: string) =>
+    setOpened((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
   const rows = side === "expected" ? guessing.by_expected : guessing.by_actual;
   const dimension = `label:${side}_guess`;
   return (
@@ -185,8 +249,8 @@ function GuessAccuracy({
           <h3>Guess accuracy</h3>
           <p>
             A right guess is a trade whose expected and actual setup (category
-            and strategy) are the same. Worst first · click Right or Wrong to
-            inspect those trades
+            and strategy) are the same. Worst first · click a setup to see what
+            it really was, or Right or Wrong to inspect those trades
           </p>
         </div>
         <select
@@ -212,10 +276,24 @@ function GuessAccuracy({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.key}>
+            {rows.map((r) => {
+              const id = `${side}:${r.key}`;
+              const isOpen = opened.includes(id) && Boolean(r.breakdown?.length);
+              return (
+              <Fragment key={r.key}>
+              <tr>
                 <td>
-                  {label(r.key)}
+                  {r.breakdown?.length ? (
+                    <button
+                      className="pa-setup-toggle"
+                      aria-expanded={isOpen}
+                      onClick={() => toggle(id)}
+                    >
+                      {isOpen ? "▾" : "▸"} {label(r.key)}
+                    </button>
+                  ) : (
+                    label(r.key)
+                  )}
                   {r.exploratory && (
                     <small className="pa-badge">Small sample</small>
                   )}
@@ -248,7 +326,16 @@ function GuessAccuracy({
                 </td>
                 <td className={tint(r.net_pnl)}>{money(r.net_pnl)}</td>
               </tr>
-            ))}
+              {isOpen && (
+                <tr className="pa-breakdown-row">
+                  <td colSpan={7}>
+                    <GuessBreakdownTable groups={r.breakdown!} side={side} onSelect={onSelect} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

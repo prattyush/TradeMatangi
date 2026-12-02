@@ -398,6 +398,7 @@ def guess_rows(closed, side: str):
         rows.append(
             dict(
                 key=key,
+                breakdown=guess_breakdown(key, parts, side),
                 compared=compared,
                 right=right["count"],
                 wrong=wrong["count"],
@@ -411,6 +412,35 @@ def guess_rows(closed, side: str):
             )
         )
     return sorted(rows, key=lambda r: (r["right_pct"], -r["compared"], r["key"]))
+
+
+def guess_breakdown(key, parts, side: str):
+    """What a setup turned out to be (or was expected as, for the actual side): the trades of one guess row grouped by the other
+    side's setup, the costliest confusion first and the right guess (the same setup on both sides) last. `pair` is
+    "<expected> -> <actual>" whichever side the row is, so the trades of a group can be found from a label."""
+    other = "actual" if side == "expected" else "expected"
+    groups = defaultdict(list)
+    for c in parts["right"] + parts["wrong"]:
+        groups[label_pattern(c["label"], other)].append(c)
+    wrong_count = len(parts["wrong"])
+    out = []
+    for name, items in groups.items():
+        stats = outcome_stats(items)
+        is_right = name == key
+        expected, actual = (key, name) if side == "expected" else (name, key)
+        out.append(
+            dict(
+                key=name,
+                pair=f"{expected} → {actual}",
+                right=is_right,
+                count=stats["count"],
+                net_pnl=stats["net_pnl"],
+                mean=stats["expectancy"],
+                win_pct=stats["win_pct"],
+                share_of_wrong=None if is_right or not wrong_count else 100 * stats["count"] / wrong_count,
+            )
+        )
+    return sorted(out, key=lambda g: (g["right"], g["net_pnl"], g["key"]))
 
 
 def outcome_stats(items):

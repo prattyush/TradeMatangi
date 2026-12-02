@@ -134,6 +134,28 @@ def test_guess_accuracy_lists_the_worst_guessed_setup_first_with_the_net_of_each
     assert (by_actual["Opening Breakout"]["right"], by_actual["Opening Breakout"]["wrong"]) == (2, 1)
 
 
+def test_guess_breakdown_lists_what_each_setup_really_was_costliest_confusion_first():
+    ob, tb, rev = ("Opening", "Breakout"), ("Trading Range", "Breakout"), ("Opening", "Reversal")
+    cs = guess_cycles((ob, ob, 100), (ob, ob, 50), (ob, rev, -300), (ob, rev, -200), (ob, tb, -80), (rev, ob, -40))
+    expected = {r["key"]: r for r in report(cs)["guessing"]["by_expected"]}
+    row = expected["Opening Breakout"]
+    groups = row["breakdown"]
+    assert [g["key"] for g in groups] == ["Opening Reversal", "Trading Range Breakout", "Opening Breakout"]   # costliest first, right last
+    assert [g["right"] for g in groups] == [False, False, True]
+    assert groups[0]["pair"] == "Opening Breakout → Opening Reversal"
+    assert [g["count"] for g in groups] == [2, 1, 2]
+    assert groups[0]["net_pnl"] == pytest.approx(-500, abs=1) and groups[0]["share_of_wrong"] == pytest.approx(200 / 3)
+    assert groups[2]["share_of_wrong"] is None and groups[2]["win_pct"] == 100
+    assert sum(g["net_pnl"] for g in groups) == pytest.approx(row["right_net"] + row["wrong_net"])
+    assert sum(g["count"] for g in groups) == row["compared"]
+    # By actual setup the groups are what was expected, and the pair keeps the expected side first.
+    actual = {r["key"]: r for r in report(cs)["guessing"]["by_actual"]}
+    reversal = actual["Opening Reversal"]["breakdown"]
+    assert [(g["key"], g["pair"], g["right"]) for g in reversal] == [("Opening Breakout", "Opening Breakout → Opening Reversal", False)]
+    ob_actual = actual["Opening Breakout"]["breakdown"]
+    assert ob_actual[-1]["right"] is True and ob_actual[-1]["pair"] == "Opening Breakout → Opening Breakout"
+
+
 def test_right_wrong_and_not_compared_cover_every_closed_trade():
     ob, tb = ("Opening", "Breakout"), ("Trading Range", "Breakout")
     cs = guess_cycles((ob, ob, 10), (ob, tb, -10), (tb, None, 5), (None, None, 5))

@@ -217,3 +217,11 @@ Status: built on `feat/toast-notifications` (website redeploy; desktop rebuild).
 1. Website: cause an error (for example place an order with the backend stopped): a toast under the header shows the source and the whole message, no button, and is gone in about 5 s. Two errors at once stack (three at most). Hold the pointer over one: it stays until you move away. Click one: the message history opens on it. The header shows only the ⚠ history button.
 2. Website, replay: press BLOCK. A toast "Trading Paused · …" appears and goes by itself; there is no dimmed dialog and no "Got it"; trading is blocked as before and the BLOCK button stays. A BAN still shows the corner notice with minimise.
 3. Desktop: the same three checks (a trading error, BLOCK in a replay, a BAN). The red line at the top left no longer appears; the error is in the toast and in the message history.
+
+## X. Guess accuracy: what a guessed setup really was (change)
+Status: built on `feat/guess-breakdown` (backend deploy; website redeploy; desktop rebuild; phone gets it too). Asked 2026-12-02: click a setup in Guess accuracy and see the breakdown by the setup it actually was, to find the costliest confusion.
+1. Stats > Entries > Guess accuracy: every setup name has a ▸. Click one (for example Opening Breakout): a sub-section opens right under it and the rows below move down. It says "Most costly mix-up: actually … (n% of the money lost on wrong guesses)" and lists "Was actually …" setups with trades, share of wrong, net, per trade and win %, costliest first, the right guess last.
+2. The nets of the rows add up to the row's right net plus wrong net (for example +₹2,015 and −₹5,019 for 6 right and 9 wrong).
+3. Click a trade count in the breakdown: "Trades behind “Opening Breakout → Opening Reversal”" lists exactly those trades. Click the name again: the sub-section closes. Several can be open.
+4. Switch to "By actual setup": the rows list what the trade was expected as. Same on the desktop and the phone.
+
