@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 
-// A drawing never puts its price on the price scale: klinecharts paints a tag there for a selected drawing unless the overlay says
+// A drawing never highlights the price scale or the time axis: klinecharts paints a tag there for a selected drawing unless the overlay says
 // `needDefaultYAxisFigure: false`. Horizontal line and rectangle, drawn and then selected, on the KLine trading chart.
-test("KLine: horizontal line and rectangle have no price tag on the price scale", async ({ page }) => {
+test("KLine: horizontal line and rectangle have no tag on the price scale or the time axis", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/tests/phase22/harness.html");
@@ -14,7 +14,7 @@ test("KLine: horizontal line and rectangle have no price tag on the price scale"
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
   const click = async (p: { x: number; y: number }) => { await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200); };
 
-  const all = () => page.evaluate(() => (window as any).charts()[0].getOverlays().map((o: any) => ({ name: o.name, tag: o.needDefaultYAxisFigure, id: o.id })));
+  const all = () => page.evaluate(() => (window as any).charts()[0].getOverlays().map((o: any) => ({ name: o.name, tag: o.needDefaultYAxisFigure, timeTag: o.needDefaultXAxisFigure, id: o.id })));
   const before = new Set((await all()).map((o: any) => o.id)); // order and strategy lines are not drawings and keep their price tag
   await page.getByRole("button", { name: "Horizontal line", exact: true }).click();
   await page.waitForTimeout(400);
@@ -26,7 +26,7 @@ test("KLine: horizontal line and rectangle have no price tag on the price scale"
   await page.waitForTimeout(800);
   const found = (await all()).filter((o: any) => !before.has(o.id));
   expect(found.map((o: any) => o.name)).toEqual(expect.arrayContaining(["horizontalStraightLine", "rect"]));
-  for (const overlay of found) expect(overlay.tag).toBe(false);
+  for (const overlay of found) { expect(overlay.tag).toBe(false); expect(overlay.timeTag).toBe(false); }
   expect(errors).toEqual([]);
 });
 

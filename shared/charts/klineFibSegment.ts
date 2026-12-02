@@ -22,7 +22,7 @@ export function registerFibSegmentOverlay() {
     name: FIB_SEGMENT_OVERLAY,
     totalStep: 3,
     needDefaultPointFigure: true,
-    needDefaultXAxisFigure: true,
+    needDefaultXAxisFigure: false,
     needDefaultYAxisFigure: false,
     createPointFigures: ({ chart, coordinates, overlay, yAxis }) => {
       const points = overlay.points;

@@ -208,8 +208,8 @@ Status: built on `fix/desktop-window-crash` (desktop rebuild; no backend change)
 
 ## V. Drawings show no price on the price scale (change)
 Status: built on `fix/no-drawing-price-tag` (website redeploy; desktop rebuild). Asked 2026-12-02: no drawing highlights its price on the price scale, on KLine or Lightweight, website or desktop.
-1. KLine (website, webapp, desktop): draw a horizontal line and a rectangle (also a trend line, ray, Fibonacci, Risk : Reward), click each to select it: no coloured price tag appears on the right-hand price scale. The drawing, its handles and the time-axis tag are as before.
-2. Lightweight (website Day / Swing / Analysis / Patterns): draw a horizontal line and a rectangle: no price tag on the right scale and no price text on the line.
+1. KLine (website, webapp, desktop): draw a horizontal line and a rectangle (also a trend line, ray, Fibonacci, Risk : Reward), click each to select it: no coloured tag appears on the right-hand price scale or on the bottom time axis. The drawing and its handles are as before.
+2. Lightweight (website Day / Swing / Analysis / Patterns): draw a horizontal line and a rectangle: no price tag on the right scale, no time tag on the bottom axis and no price text on the line. (The first version of this change, #950, left the time tags; they were removed on 2026-12-02.)
 3. Order, stop, target and position lines still show their price on the scale (they are not drawings).
 
 ## W. Errors and guardrail blocks as toasts (change)
