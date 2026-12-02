@@ -544,7 +544,7 @@ export class LightweightDrawingController {
     try {
       switch (spec.kind) {
         case 'hline': {
-          const ref = this.series.createPriceLine({ price: first.price, color: '#e6edf3', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: first.price.toFixed(0) })
+          const ref = this.series.createPriceLine({ price: first.price, color: '#e6edf3', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' })
           return { type: 'hline', ref, spec }
         }
         case 'text':

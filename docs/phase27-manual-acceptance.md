@@ -205,3 +205,9 @@ Status: built on `fix/desktop-window-crash` (desktop rebuild; no backend change)
 1. Start the Windows app with the workspace that has the 26-Nov ended session and the 3-Dec contracts open: the window stays up (no "Unable to display this window"), tiles with data open on the previous day from 14:00 to the selected date, tiles without data are empty with their message.
 2. Reload the window and start a Replay: same result.
 3. If a tile still cannot be drawn, only that tile shows "This chart could not be drawn" with the message and a Retry; the toolbar and the other tiles keep working. Send `desktop-live.ndjson`: the `tile_render_failed` line has the stack.
+
+## V. Drawings show no price on the price scale (change)
+Status: built on `fix/no-drawing-price-tag` (website redeploy; desktop rebuild). Asked 2026-12-02: no drawing highlights its price on the price scale, on KLine or Lightweight, website or desktop.
+1. KLine (website, webapp, desktop): draw a horizontal line and a rectangle (also a trend line, ray, Fibonacci, Risk : Reward), click each to select it: no coloured price tag appears on the right-hand price scale. The drawing, its handles and the time-axis tag are as before.
+2. Lightweight (website Day / Swing / Analysis / Patterns): draw a horizontal line and a rectangle: no price tag on the right scale and no price text on the line.
+3. Order, stop, target and position lines still show their price on the scale (they are not drawings).

@@ -23,7 +23,7 @@ export function registerRiskRewardOverlay() {
     totalStep: 3,
     needDefaultPointFigure: true,
     needDefaultXAxisFigure: true,
-    needDefaultYAxisFigure: true,
+    needDefaultYAxisFigure: false,
     createPointFigures: ({ chart, coordinates, overlay }) => {
       const stop = overlay.points[0]?.value;
       const entry = overlay.points[1]?.value;
