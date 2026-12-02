@@ -70,6 +70,12 @@ export const withOpacity = (hex: string, opacity: number) =>
     .toString(16)
     .padStart(2, "0")}`;
 
+/**
+ * Spread into every drawing's `createOverlay`: a drawing never puts its price on the price scale (klinecharts would paint a tag
+ * there while the drawing is selected). Trade, order and position lines are not drawings and keep theirs.
+ */
+export const NO_PRICE_TAG = { needDefaultYAxisFigure: false } as const;
+
 /** Catalogue tool name -> klinecharts overlay name (mirrors KLineChart.tsx). */
 export const overlayName = (tool: string) =>
   tool === "Trend"

@@ -781,7 +781,7 @@ export default function Chart({
       if (mode === 'hline') {
         const line = seriesRef.current.createPriceLine({
           price, color: '#e6edf3', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: price.toFixed(0),
+          axisLabelVisible: false, title: '',
         })
         drawingsRef.current.push({ type: 'hline', ref: line })
         setDrawingCount(c => c + 1)
@@ -1044,7 +1044,7 @@ export default function Chart({
       const saved: SavedDrawing[] = lightweightState?.current.drawings ?? JSON.parse(drawingStorageKey ? localStorage.getItem(drawingStorageKey) ?? '[]' : '[]')
       for (const d of saved) {
         if (d.type === 'hline') {
-          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '', ...d.options, price: d.price })
+          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, ...d.options, axisLabelVisible: false, title: '', price: d.price })
           drawingsRef.current.push({ type: 'hline', ref })
         } else if (d.type === 'rect') {
           if (d.p1 && d.p2) drawingsRef.current.push({ type: 'rect', ref: attachRectangle(seriesRef.current, d.p1, d.p2) })
