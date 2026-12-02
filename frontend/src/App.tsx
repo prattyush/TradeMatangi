@@ -24,7 +24,7 @@ import ChartEntryTicket, { type EntryTicket as ContextMenuEntryTicket } from './
 import TradingSafetyActions from './components/TradingSafetyActions'
 import NotificationCenter, { NotificationHeadline, type HistoryRequest } from './components/NotificationCenter'
 import { useFlashError } from './hooks/useFlashError'
-import { flashError, flashMessage, flashPatternAlert, setNotificationAccount, setNotificationContext } from './services/notifications'
+import { flashError, flashGuardrail, flashMessage, flashPatternAlert, setNotificationAccount, setNotificationContext } from './services/notifications'
 import { BACKEND_URL } from './config'
 import { contractPosition, unrealizedPnl } from './services/positionAccounting'
 import { applyRecoveryEvent, pruneRecoveryNotices, RecoveryNotices } from './services/protectionRecoveryState'
@@ -311,7 +311,12 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [, setProtectionRecovery] = useState<RecoveryNotices>({})
   useEffect(() => { setProtectionRecovery({}) }, [sim.sessionId])
   const [isRealTradingUser, setIsRealTradingUser] = useState(false)
-  const [guardrailPopup, setGuardrailPopup] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null>(null)
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null>(null)
+  // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
+  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null) => {
+    if (next && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
+    setGuardrailPopupState(next)
+  }, [])
   const [combinedPnlOpen, setCombinedPnlOpen] = useState(false)
   const [autoStartSnapshots, setAutoStartSnapshots] = useState(loadAutoStartEventSnapshots)
   const [stepwiseLabelingPopup, setStepwiseLabelingPopup] = useState(loadStepwiseLabelingPopupEnabled)
@@ -2731,7 +2736,6 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
         <GuardRailPopup
           type={guardrailPopup.type}
           reason={guardrailPopup.reason}
-          onClose={guardrailPopup.type !== 'BAN' ? () => setGuardrailPopup(null) : undefined}
         />
       )}
 

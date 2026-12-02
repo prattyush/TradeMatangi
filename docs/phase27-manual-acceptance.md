@@ -211,3 +211,9 @@ Status: built on `fix/no-drawing-price-tag` (website redeploy; desktop rebuild).
 1. KLine (website, webapp, desktop): draw a horizontal line and a rectangle (also a trend line, ray, Fibonacci, Risk : Reward), click each to select it: no coloured price tag appears on the right-hand price scale. The drawing, its handles and the time-axis tag are as before.
 2. Lightweight (website Day / Swing / Analysis / Patterns): draw a horizontal line and a rectangle: no price tag on the right scale and no price text on the line.
 3. Order, stop, target and position lines still show their price on the scale (they are not drawings).
+
+## W. Errors and guardrail blocks as toasts (change)
+Status: built on `feat/toast-notifications` (website redeploy; desktop rebuild). Asked 2026-12-02: errors and block notifications appear as a toast that vanishes by itself, no OK button; website first, desktop too. Top centre, 5 seconds; a BAN keeps its corner notice.
+1. Website: cause an error (for example place an order with the backend stopped): a toast under the header shows the source and the whole message, no button, and is gone in about 5 s. Two errors at once stack (three at most). Hold the pointer over one: it stays until you move away. Click one: the message history opens on it. The header shows only the ⚠ history button.
+2. Website, replay: press BLOCK. A toast "Trading Paused · …" appears and goes by itself; there is no dimmed dialog and no "Got it"; trading is blocked as before and the BLOCK button stays. A BAN still shows the corner notice with minimise.
+3. Desktop: the same three checks (a trading error, BLOCK in a replay, a BAN). The red line at the top left no longer appears; the error is in the toast and in the message history.
