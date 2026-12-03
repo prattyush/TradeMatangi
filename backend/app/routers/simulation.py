@@ -101,7 +101,10 @@ def _delete_existing_context_sessions(user_id: str, date: str, session_type: str
         except Exception:
             logger.exception("start_simulation: failed to cascade delete session %s", sid)
     if session_type in ("sim", "stepwise"):
-        wallet_service.recalculate_sim_ledger_for_date(user_id, date)
+        # Rebuild each practice wallet a deleted session used (a Stepwise session saved before it had its own wallet used sim:<date>).
+        kinds = {(record.get("wallet_ledger_id") or f"sim:{date}").split(":", 1)[0] for record in all_sessions} & {"sim", "stepwise"}
+        for kind in sorted(kinds or {"stepwise" if session_type == "stepwise" else "sim"}):
+            wallet_service.recalculate_sim_ledger_for_date(user_id, date, kind)
 
 
 async def _prepare_real_options_resume(session, broker) -> None:
@@ -409,7 +412,8 @@ async def _start_simulation(
             group = session_group_service.get_group(req.group_id, user_id)
             if group:
                 req.date = group["date"]
-        revision = practice_wallets.begin_start(user_id, req.date)
+        wallet_kind = practice_wallets.kind_for_session_type(req.session_type)
+        revision = practice_wallets.begin_start(user_id, req.date, wallet_kind)
         prepared = None
         try:
             result = await _start_simulation_impl(req, user_id, desktop_independent=desktop_independent,
@@ -418,7 +422,7 @@ async def _start_simulation(
             if prepared is None:
                 raise HTTPException(503, "Practice session preparation failed")
             sim_svc._upsert_session_to_db(prepared, strict=True)
-            practice_wallets.confirm_start(user_id, req.date, revision)
+            practice_wallets.confirm_start(user_id, req.date, revision, wallet_kind)
             sim_svc.start_session(prepared)
             return result
         except Exception:
@@ -742,7 +746,7 @@ async def _start_simulation_impl(
         practice=practice_marker,
         starting_capital=funds if is_real else None,
         **({"execution_broker": "KotakNeo" if chosen_broker == "kotak" else "Kite", "broker_account_id": broker_account, "session_id": real_sessions.prepared_identity()} if is_real else {}),
-        wallet_ledger_id=(f"paper:{req.date}" if internal_session_type == "paper" else real_ledger if internal_session_type == "real" else f"sim:{req.date}"),
+        wallet_ledger_id=(f"paper:{req.date}" if internal_session_type == "paper" else real_ledger if internal_session_type == "real" else f"{'stepwise' if internal_session_type == 'stepwise' else 'sim'}:{req.date}"),
     )
     if is_real:
         session.real_funding_period = funding_period

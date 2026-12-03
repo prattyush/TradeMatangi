@@ -34,25 +34,30 @@ def describe(client, selected):
         print(f"  {row.get('date')} | {row.get('session_type', 'sim')} | {row.get('symbol')}{practice} | {trades} | {labels} | {sid}")
 
 
+KIND_NAME = {"sim": "Replay", "stepwise": "Stepwise"}
+
+
 def rebuild_sim_wallets(user_id, days):
-    """Replay and Stepwise share one funds ledger per day: rebuild it from the sessions that remain (the sim days left with others)."""
+    """Replay and Stepwise each have a funds ledger per day: rebuild it from the sessions that remain on it.
+    ``days`` are (kind, day) pairs, kind ``sim`` (Replay) or ``stepwise``."""
     from app.services import wallet_service
-    for day in sorted(days):
+    for kind, day in sorted(days):
         try:
-            wallet_service.recalculate_sim_ledger_for_date(user_id, day)
-            print(f"Rebuilt the Replay / Stepwise funds of {day} from the remaining sessions.")
+            wallet_service.recalculate_sim_ledger_for_date(user_id, day, kind)
+            print(f"Rebuilt the {KIND_NAME[kind]} funds of {day} from the remaining sessions.")
         except Exception as error:  # the deletion is already verified; say what is left to do
             print(f"Could not rebuild the funds of {day} ({error}); set them in Settings > Wallet after the backend starts.", file=sys.stderr)
 
 
-def repair_wallet_chain(client, user_id, start, args, drop=()):
-    """After Replay / Stepwise sessions are gone, the days after them still hold balances that include the deleted profit and loss.
-    Re-chain the days from ``start`` on (each opens at the previous day's close; a day set by hand keeps its amount), with its own backup."""
-    changes, rows = maintenance.sim_chain_changes(client, user_id, start, drop=set(drop))
+def repair_wallet_chain(client, user_id, start, args, drop=(), kind="sim"):
+    """After Replay (or Stepwise) sessions are gone, the days after them still hold balances that include the deleted profit and loss.
+    Re-chain that wallet's days from ``start`` on (each opens at the previous day's close; a day set by hand keeps its amount), with its own backup."""
+    name = KIND_NAME[kind]
+    changes, rows = maintenance.sim_chain_changes(client, user_id, start, drop=set(drop), kind=kind)
     if not changes:
-        print("Replay / Stepwise wallets: the chain is already consistent.")
+        print(f"{name} wallets: the chain is already consistent.")
         return
-    print(f"\nReplay / Stepwise wallets: {len(changes)} day(s) from {start} on still hold balances from the deleted sessions:")
+    print(f"\n{name} wallets: {len(changes)} day(s) from {start} on still hold balances from the deleted sessions:")
     print("  Date        | Opening now -> new | Closing now -> new")
     for day, initial, new_initial, current, new_current, _ in rows:
         if new_initial is None:
@@ -63,7 +68,7 @@ def repair_wallet_chain(client, user_id, start, args, drop=()):
         maintenance.delete_inventory(client, changes)
         print("Wallets re-chained (no backup taken).")
         return
-    path = maintenance.save_backup(client, changes, args.backup_dir, "reset-sessions-wallets")
+    path = maintenance.save_backup(client, changes, args.backup_dir, "reset-sessions-wallets" + ("" if kind == "sim" else f"-{kind}"))
     print(f"Verified backup: {path}", flush=True)
     try:
         maintenance.delete_inventory(client, changes, maintenance.load_backup(path))
@@ -112,10 +117,11 @@ def main(argv=None):
         print(message, flush=True)
     changes, sim_dates = maintenance.restart_inventory(client, user_id, selected, all_rows, progress=progress)
     print(f"Records to delete or change: {dict(Counter(c['table'] for c in changes))}")
-    fresh_days = maintenance.fresh_wallet_days(client, user_id, args.start, all_rows, selected) if args.fresh_wallets else []
-    if args.fresh_wallets:
-        print(f"Fresh wallets: {len(fresh_days)} Replay / Stepwise wallet(s) after {args.start} will be removed (the one on {args.start} is kept):")
-        print("  " + (", ".join(fresh_days) if fresh_days else "none"))
+    fresh_kinds = [k for k in ("sim", "stepwise") if k in types] if args.fresh_wallets else []
+    fresh_days = {k: maintenance.fresh_wallet_days(client, user_id, args.start, all_rows, selected, k) for k in fresh_kinds}
+    for k in fresh_kinds:
+        print(f"Fresh wallets: {len(fresh_days[k])} {KIND_NAME[k]} wallet(s) after {args.start} will be removed (the one on {args.start} is kept):")
+        print("  " + (", ".join(fresh_days[k]) if fresh_days[k] else "none"))
     print("Kept: day notes, TODOs, drawings, Deep Dive marks, Patterns, other types, other dates, swing and Real sessions.")
     if not args.backend_stopped:
         print("Read-only listing. Stop all backend instances and add --backend-stopped to enable deletion.")
@@ -140,11 +146,20 @@ def main(argv=None):
         print("Sessions deleted and verified.")
         print(f"Backup retained: {path}")
     rebuild_sim_wallets(user_id, sim_dates)
-    if set(types) & {"sim", "stepwise"}:
-        first_day = min(maintenance.native(row)["date"] for row in selected if maintenance.native(row).get("session_type", "sim") in ("sim", "stepwise"))
-        repair_wallet_chain(client, user_id, min(first_day, args.start) if args.fresh_wallets else first_day, args, drop=fresh_days)
-        if args.fresh_wallets:
-            print(f"Now set the new capital on {args.start} in Settings > Wallet (no session running); later dates start from it as you reach them.")
+    # Each wallet kind is re-chained from its own first deleted day (a Stepwise session saved before it had its own wallet sits on the
+    # Replay one, so deleting it re-chains Replay too).
+    first_days = {}
+    for row in selected:
+        ledger = maintenance.session_ledger(row)
+        kind = maintenance.ledger_kind(ledger)
+        if kind in maintenance.PRACTICE_WALLETS:
+            first_days[kind] = min(first_days.get(kind, "9999-12-31"), maintenance.native(row)["date"])
+    for kind in fresh_kinds:
+        first_days[kind] = min(first_days.get(kind, args.start), args.start)
+    for kind in sorted(first_days):
+        repair_wallet_chain(client, user_id, first_days[kind], args, drop=fresh_days.get(kind, ()), kind=kind)
+    if fresh_kinds:
+        print(f"Now set the new capital on {args.start} in Settings > Wallet (no session running); later dates start from it as you reach them.")
     return 0
 
 

@@ -185,7 +185,7 @@ class TestFreshWallets:
         self.account(db)
         run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="", stopped=False)
         out = capsys.readouterr().out
-        assert "4 Replay / Stepwise wallet(s) after 2026-06-01 will be removed" in out
+        assert "4 Replay wallet(s) after 2026-06-01 will be removed" in out
         assert "2026-06-09, 2026-06-10, 2026-06-20, 2026-07-16" in out
         assert len(balances(db)) == 7 and "2026-07-15" not in out.split("will be removed")[1].split("\n")[1]
 
@@ -211,3 +211,92 @@ class TestFreshWallets:
 
 def exists_session(db, sid):
     return bool(m.query(db, "Sessions", "session_id", sid))
+
+
+def stepwise_ledger(db, day, initial, current, by_hand=False):
+    extra = {"reset_at": Decimal(1)} if by_hand else {}
+    put(db, "WalletLedgers", user_id=USER, ledger_id=f"stepwise:{day}", date=day,
+        initial_balance=Decimal(str(initial)), current_balance=Decimal(str(current)), **extra)
+
+
+def stepwise_balances(db):
+    rows = {}
+    for raw in m.query_prefix(db, "WalletLedgers", "user_id", USER, "ledger_id", "stepwise:"):
+        row = m.native(raw)
+        rows[row["date"]] = (float(row["initial_balance"]), float(row["current_balance"]))
+    return rows
+
+
+class TestSeparateStepwiseWallets:
+    """Replay (sim:<date>) and Stepwise (stepwise:<date>) are separate ledgers; sessions saved earlier sit on sim:<date>."""
+
+    def test_session_ledger_follows_the_saved_id_and_defaults_to_replay(self, db):
+        legacy = session(db, "old", date="2026-11-10", kind="stepwise")
+        new = session(db, "new", date="2026-11-10", kind="stepwise", wallet_ledger_id="stepwise:2026-11-10")
+        paper = session(db, "p", date="2026-11-10", kind="paper")
+        assert m.session_ledger(legacy) == "sim:2026-11-10"
+        assert m.session_ledger(new) == "stepwise:2026-11-10"
+        assert m.session_ledger(paper) == "paper:2026-11-10"
+        assert m.session_ledger(m.native(new)) == "stepwise:2026-11-10"  # an already-native row passes through
+
+    def test_the_chain_of_one_kind_ignores_the_other(self, db):
+        ledger(db, "2026-11-02", 12500, 13500)
+        ledger(db, "2026-11-03", 99999, 99999)
+        stepwise_ledger(db, "2026-11-02", 20000, 19000)
+        stepwise_ledger(db, "2026-11-03", 77777, 77777)
+        changes, rows = m.sim_chain_changes(db, USER, "2026-11-03", kind="stepwise")
+        assert [r[0] for r in rows] == ["2026-11-02", "2026-11-03"]
+        assert all(c["before"]["ledger_id"]["S"].startswith("stepwise:") for c in changes)
+        assert rows[1][2] == Decimal("19000")  # opens at the previous Stepwise close, not the Replay one (13,500)
+        assert m.sim_wallet_days(db, USER, "stepwise") == ["2026-11-02", "2026-11-03"]
+
+    def test_deleting_stepwise_sessions_resets_only_the_stepwise_wallet(self, db, tmp_path):
+        session(db, "s1", date="2026-11-10", kind="stepwise", wallet_ledger_id="stepwise:2026-11-10")
+        ledger(db, "2026-11-10", 10000, 11000)
+        stepwise_ledger(db, "2026-11-10", 10000, 9000)
+        run(db, tmp_path, "--type", "stepwise", "--from", "2026-11-10", "--to", "2026-11-10")
+        assert balances(db)["2026-11-10"] == (10000, 11000)  # Replay untouched
+        assert stepwise_balances(db)["2026-11-10"] == (10000, 10000)
+
+    def test_a_remaining_stepwise_session_is_rebuilt_as_stepwise(self, db, tmp_path):
+        session(db, "s1", date="2026-11-10", kind="stepwise", wallet_ledger_id="stepwise:2026-11-10")
+        session(db, "s2", date="2026-11-10", kind="stepwise", wallet_ledger_id="stepwise:2026-11-10", note="x")
+        stepwise_ledger(db, "2026-11-10", 10000, 9000)
+        # delete one of the two via a narrower type filter is not possible, so list extras directly
+        rows = m.list_sessions_between(db, USER, ["stepwise"], "2026-11-10", "2026-11-10")
+        all_rows = m.query_index(db, "Sessions", "UserIdIndex", "user_id", USER)
+        _, sim_dates = m.restart_extras(db, USER, rows[:1], all_rows)
+        assert sim_dates == {("stepwise", "2026-11-10")}
+
+    def test_a_legacy_stepwise_session_rebuilds_the_replay_wallet(self, db):
+        session(db, "old", date="2026-11-10", kind="stepwise")
+        session(db, "r", date="2026-11-10", kind="sim")
+        ledger(db, "2026-11-10", 10000, 9000)
+        rows = m.list_sessions_between(db, USER, ["stepwise"], "2026-11-10", "2026-11-10")
+        all_rows = m.query_index(db, "Sessions", "UserIdIndex", "user_id", USER)
+        _, sim_dates = m.restart_extras(db, USER, rows, all_rows)
+        assert sim_dates == {("sim", "2026-11-10")}
+
+    def test_fresh_wallets_for_stepwise_leave_replay_wallets_alone(self, db, tmp_path):
+        session(db, "a", date="2026-06-09", kind="stepwise", wallet_ledger_id="stepwise:2026-06-09")
+        ledger(db, "2026-06-01", 10000, 10000, by_hand=True)
+        ledger(db, "2026-06-10", 10000, 10000)
+        stepwise_ledger(db, "2026-06-01", 10000, 10000, by_hand=True)
+        stepwise_ledger(db, "2026-06-09", 10000, 10500)
+        stepwise_ledger(db, "2026-06-10", 10500, 10500)
+        run(db, tmp_path, "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="reset 1")
+        assert set(stepwise_balances(db)) == {"2026-06-01"}
+        assert set(balances(db)) == {"2026-06-01", "2026-06-10"}
+
+    def test_repair_script_takes_a_kind(self, db, tmp_path):
+        stepwise_ledger(db, "2026-11-02", 20000, 19000)
+        stepwise_ledger(db, "2026-11-03", 77777, 77777)
+        ledger(db, "2026-11-02", 12500, 13500)
+        ledger(db, "2026-11-03", 99999, 99999)
+        script = load_script("repair-sim-wallets.py")
+        argv = ["repair-sim-wallets.py", "--user-id", USER, "--from", "2026-11-03", "--kind", "stepwise", "--apply", "--backend-stopped",
+                "--backup-dir", str(tmp_path)]
+        with patch("sys.argv", argv), patch("app.services.db.get_dynamodb_client", return_value=db), patch("builtins.input", return_value="repair 1"):
+            script.main()
+        assert stepwise_balances(db)["2026-11-03"][0] == 19000
+        assert balances(db)["2026-11-03"] == (99999, 99999)
