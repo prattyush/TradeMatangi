@@ -142,6 +142,8 @@ const GUARDRAIL_MAXENTRY_PCT_KEY = 'guardrailMaxEntryPct'
 const GUARDRAIL_MAXENTRY_VALUE_KEY = 'guardrailMaxEntryValue'
 const GUARDRAIL_MINGAP_ENABLED_KEY = 'guardrailMinGapEnabled'
 const GUARDRAIL_MINGAP_MINUTES_KEY = 'guardrailMinGapMinutes'
+const GUARDRAIL_TIMING_ENABLED_KEY = 'guardrailTimingEnabled'
+const GUARDRAIL_TIMING_INTERVAL_KEY = 'guardrailTimingIntervalMin'
 
 const ENTRY_AUTO_SL_DELAY_KEY = 'entryAutoSlDelay'
 
@@ -219,6 +221,12 @@ export function loadGuardRailMinGapEnabled(): boolean {
 export function loadGuardRailMinGapMinutes(): number {
   const v = parseInt(localStorage.getItem(GUARDRAIL_MINGAP_MINUTES_KEY) ?? '')
   return isNaN(v) || v < 1 || v > 390 ? 5 : v
+}
+export function loadGuardRailTimingEnabled(): boolean {
+  return localStorage.getItem(GUARDRAIL_TIMING_ENABLED_KEY) === 'true'
+}
+export function loadGuardRailTimingInterval(): 3 | 5 {
+  return localStorage.getItem(GUARDRAIL_TIMING_INTERVAL_KEY) === '5' ? 5 : 3
 }
 
 export function loadEntryAutoSlDelay(): number {
@@ -545,6 +553,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grMaxEntryValueInput, setGrMaxEntryValueInput] = useState(() => String(loadGuardRailMaxEntryValue()))
   const [grMinGapEnabled, setGrMinGapEnabled] = useState(loadGuardRailMinGapEnabled)
   const [grMinGapMinutesInput, setGrMinGapMinutesInput] = useState(() => String(loadGuardRailMinGapMinutes()))
+  const [grTimingEnabled, setGrTimingEnabled] = useState(loadGuardRailTimingEnabled)
+  const [grTimingInterval, setGrTimingInterval] = useState<3 | 5>(loadGuardRailTimingInterval)
 
   // Admin section — broker tokens
   const [iciciInput, setIciciInput] = useState('')
@@ -745,12 +755,16 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       if (s.guardrail_maxentry_value !== undefined) setGrMaxEntryValueInput(String(s.guardrail_maxentry_value))
       if (s.guardrail_mingap_enabled !== undefined) setGrMinGapEnabled(s.guardrail_mingap_enabled)
       if (s.guardrail_mingap_minutes !== undefined) setGrMinGapMinutesInput(String(s.guardrail_mingap_minutes))
+      if (s.guardrail_timing_enabled !== undefined) setGrTimingEnabled(s.guardrail_timing_enabled)
+      if (s.guardrail_timing_interval_min !== undefined) setGrTimingInterval(s.guardrail_timing_interval_min === 5 ? 5 : 3)
       localStorage.setItem(GUARDRAIL_MAXENTRY_ENABLED_KEY, String(s.guardrail_maxentry_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, s.guardrail_maxentry_mode ?? '')
       localStorage.setItem(GUARDRAIL_MAXENTRY_PCT_KEY, String(s.guardrail_maxentry_pct ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(s.guardrail_maxentry_value ?? ''))
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(s.guardrail_mingap_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(s.guardrail_mingap_minutes ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(s.guardrail_timing_enabled ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(s.guardrail_timing_interval_min ?? ''))
     }
     if (typeof guardrails.guardrail_ban_capital_pct === 'number') setPnlMaxLoss(guardrails.guardrail_ban_capital_pct)
     onGuardRailSettingsChange?.({ blockBars: guardrails.guardrail_block_bars, cooldownBlockBars: guardrails.guardrail_cooldown_block_bars, cooldownLosses: guardrails.guardrail_cooldown_losses, banCapitalPct: guardrails.guardrail_ban_capital_pct, banLossTradePct: guardrails.guardrail_ban_loss_trade_pct, banMinTrades: guardrails.guardrail_ban_min_trades ?? 5, banEnabled: guardrails.guardrail_ban_enabled, banHalfwayAlertEnabled: guardrails.guardrail_ban_halfway_alert_enabled ?? false, highTierPnlThresholdPct: guardrails.high_tier_pnl_threshold_pct ?? 0, cooldownEnabled: guardrails.guardrail_cooldown_enabled, maxSizeEnabled: guardrails.guardrail_maxsize_enabled ?? false, maxSizeMode: guardrails.guardrail_maxsize_mode ?? 'percentage', maxSizePct: guardrails.guardrail_maxsize_pct ?? 20, maxSizeValue: guardrails.guardrail_maxsize_value ?? 0, maxSizeAlertEnabled: guardrails.guardrail_maxsize_alert_enabled ?? false })
@@ -1046,6 +1060,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
         guardrail_maxentry_value: isNaN(maxEntryValue) ? 0 : maxEntryValue,
         guardrail_mingap_enabled: grMinGapEnabled,
         guardrail_mingap_minutes: minGapMinutes,
+        guardrail_timing_enabled: grTimingEnabled,
+        guardrail_timing_interval_min: grTimingInterval,
       })
       localStorage.setItem(GUARDRAIL_BLOCK_BARS_KEY, String(blockBars))
       localStorage.setItem(GUARDRAIL_COOLDOWN_BLOCK_BARS_KEY, String(cooldownBlockBars))
@@ -1065,6 +1081,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(isNaN(maxEntryValue) ? 0 : maxEntryValue))
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(grMinGapEnabled))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(minGapMinutes))
+      localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(grTimingEnabled))
+      localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(grTimingInterval))
       onGuardRailSettingsChange?.({ blockBars, cooldownBlockBars, cooldownLosses, banCapitalPct, banLossTradePct, banMinTrades, banEnabled: grBanEnabled, banHalfwayAlertEnabled: grBanHalfwayAlertEnabled, highTierPnlThresholdPct, cooldownEnabled: grCooldownEnabled, maxSizeEnabled: grMaxSizeEnabled, maxSizeMode: grMaxSizeMode, maxSizePct, maxSizeValue, maxSizeAlertEnabled: grMaxSizeAlertEnabled })
       setPnlMaxLoss(banCapitalPct)
       publishTradingDisplaySettings({ guardrail_ban_capital_pct: banCapitalPct, guardrail_maxsize_enabled: grMaxSizeEnabled, guardrail_maxsize_alert_enabled: grMaxSizeAlertEnabled, guardrail_maxsize_mode: grMaxSizeMode, guardrail_maxsize_pct: maxSizePct, guardrail_maxsize_value: maxSizeValue })
@@ -2672,6 +2690,34 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                       style={{ width: 70, background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
                     />
                     <span style={{ fontSize: 12, color: '#8b949e' }}>min</span>
+                  </div>
+                </div>
+
+                {/* ORDER TIMING guardrail */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: '#79c0ff', fontWeight: 600, flex: 1 }}>ORDER TIMING</div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={grTimingEnabled} onChange={e => setGrTimingEnabled(e.target.checked)} style={{ cursor: 'pointer' }} data-testid="guardrail-timing-enabled" />
+                      <span style={{ fontSize: 11, color: '#8b949e' }}>Enabled</span>
+                    </label>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
+                    Orders, stoploss and strategy changes are allowed only from 10 seconds before to 10 seconds after each bar closes,
+                    so there are 20 seconds per bar to act. Cancelling, Flatten / Exit All and AI Helper orders always work, and stoplosses,
+                    targets and strategies already placed still execute. In Stepwise the pause at a bar end counts as inside the window.
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 12, color: '#8b949e', flex: 1 }}>Candle interval</span>
+                    <select
+                      value={grTimingInterval}
+                      onChange={e => setGrTimingInterval(e.target.value === '5' ? 5 : 3)}
+                      data-testid="guardrail-timing-interval"
+                      style={{ background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+                    >
+                      <option value={3}>3 min</option>
+                      <option value={5}>5 min</option>
+                    </select>
                   </div>
                 </div>
 

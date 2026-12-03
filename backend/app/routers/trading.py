@@ -145,10 +145,11 @@ async def buy(req: TradeRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    enforce_order_timing(session)
 
     right = _resolve_right(session, req.right)
     price = _get_price_for_right(session, right)
@@ -210,10 +211,11 @@ async def sell(req: TradeRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    enforce_order_timing(session)
 
     right = _resolve_right(session, req.right)
     price = _get_price_for_right(session, right)

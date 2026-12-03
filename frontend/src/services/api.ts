@@ -900,6 +900,8 @@ export interface GuardRailSettings {
   guardrail_maxentry_value?: number
   guardrail_mingap_enabled?: boolean
   guardrail_mingap_minutes?: number
+  guardrail_timing_enabled?: boolean
+  guardrail_timing_interval_min?: 3 | 5
 }
 
 export interface GuardRailStatusResponse {

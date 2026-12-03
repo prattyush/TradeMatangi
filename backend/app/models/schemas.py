@@ -752,6 +752,8 @@ class GuardRailSettingsResponse(ContractModel):
     guardrail_maxentry_value: float = 0.0
     guardrail_mingap_enabled: bool = False
     guardrail_mingap_minutes: int = 5
+    guardrail_timing_enabled: bool = False
+    guardrail_timing_interval_min: int = 3
 
 
 class GuardRailSettingsUpdateRequest(ContractModel):
@@ -776,6 +778,8 @@ class GuardRailSettingsUpdateRequest(ContractModel):
     guardrail_maxentry_value: float | None = Field(default=None, ge=0.0)
     guardrail_mingap_enabled: bool | None = None
     guardrail_mingap_minutes: int | None = Field(default=None, ge=1, le=390)
+    guardrail_timing_enabled: bool | None = None
+    guardrail_timing_interval_min: Literal[3, 5] | None = None
 
 
 class GuardRailStatusResponse(ContractModel):
