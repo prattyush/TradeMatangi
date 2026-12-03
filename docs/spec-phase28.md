@@ -32,6 +32,13 @@ Can you make a script, given the user name and the type (simulated, stepwise, pa
 
 Introduce a new guardrail which does not allow starting another session of the type if any trading session does not have all its trades labelled. In the settings, the user will have an option to select simulated, stepwise or paper. Real trading sessions are exempted.
 
+
+### Admin scripts page and a script review (owner's requirement, 2026-12-03)
+
+We have too many scripts in the scripts folder. Is it possible to create an Admin UI that helps in running them? It can run as a separate process. The tooltips will have details on what the scripts do. The Admin UI will be shown only when an Admin is logged in.
+
+Revised by the owner the same day: no need to run the scripts from the UI (they can be destructive, so it is safer from the command prompt). The Admin UI only lists the scripts, with an example of how to run each and a description of each. It is on the desktop as well, with the same details. Also review all the scripts: are they up to date with the latest changes, and is any script no longer valid with the latest code? Put all of it in the Phase 28 documentation as requirements, with any other details that fit.
+
 ---
 
 ## Decisions and status (2026-12-03)
@@ -94,3 +101,12 @@ Decisions from the owner (2026-12-03):
 - **Not covered:** a session left running (not stopped) never counts, so stop a run to have it checked; with several server processes only the process holding a session knows it is running.
 - **Built:** `scripts/reset-sessions.py` with `ddb_maintenance.list_sessions_between`, `restart_extras` and `restart_inventory` (wallet and day-score changes are part of the backup, so a restore brings them back; `session_inventory` no longer scans `WalletLedgers` for non-Real sessions). Usage and what is kept: `docs/ddb-maintenance.md`. Tests: `backend/tests/test_reset_sessions_script.py` (17, Moto).
 - **Not covered:** the legacy `Wallet` table is left alone; the confirmation is typed (`reset N`), there is no interactive picker.
+
+### Sprint 6 — Scripts review and the admin Scripts page (planned; branches `feat/scripts-review`, `feat/admin-scripts-page`)
+Decisions from the owner (2026-12-03):
+- **Read only.** The page lists scripts, never runs one. Each entry has a tooltip summary, details, what it needs (backend stopped, venv, a built app), a safety badge (read-only, writes, destructive), example commands to copy and links to the docs. Scripts stay on the command prompt.
+- **Admin only, on every client.** Website and webapp (Settings > Scripts tab, shown when `is_admin`) and the **Windows app** (Settings > Scripts, same shared component and the same data). Backend: `GET /api/admin/scripts` and `GET /api/desktop/v1/settings/admin/scripts`, both behind the admin check (403 otherwise). The desktop settings request has no path allow-list in Rust, so no Rust change.
+- **Separate process: possible, not needed.** A read-only catalogue needs no process of its own; the catalogue file (`scripts/catalogue.json`) could be served by a small FastAPI app on another port later (like `aihelper` on 8701) with the same admin check.
+- **Kept true by a test:** every file in `scripts/` needs a catalogue entry, every entry a real file, and every example must start with its own file name.
+- **Review.** `docs/scripts-review.md` lists every script with a status (`current`, `needs update`, `superseded`, `obsolete`, `not run`) and the evidence. First findings (static check, 2026-12-03): Python scripts import and call current code; four older scripts build their own database client from the old `[aws] url / access_key` keys instead of `app.services.db` (so `DYNAMODB_LOCAL_ENDPOINT` is ignored) and `setup-dynamodb-tables.py` hard-codes port 8000; `import_kotak_orders.py` is obsolete (legacy `Wallet` table, no `created_at` or broker projection); `dynamodb-export-import.py` is superseded by `backup-ddb.py`; 3 docs point at scripts that do not exist; 18 scripts were in no doc. The 38 `.mjs` browser checks are run once each and the result recorded.
+
