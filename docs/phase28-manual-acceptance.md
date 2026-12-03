@@ -71,3 +71,7 @@
 3. Move to the next date in each mode: it opens at the previous day's closing balance of the same mode only.
 4. Windows app: Replay and Stepwise show `Replay wallet` and `Stepwise wallet`, each separate; a running Stepwise session locks only the Stepwise wallet reset.
 5. A Stepwise session started before this change still resumes and trades on the Replay wallet.
+
+## E5. Fresh start with no sessions left (Sprint 5d)
+1. With no Replay or Stepwise sessions after the date, `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from <date> --to <last date> --fresh-wallets` lists the wallets it would remove (read-only).
+2. Stop the backend, add `--backend-stopped`, type `fresh N`: a backup is written and the wallets after `<date>` are gone. `backup-ddb.py restore <backup> --backend-stopped` brings them back and reports "Restore complete and verified".
