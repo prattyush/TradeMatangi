@@ -62,6 +62,38 @@ cannot query a hash-key prefix. This happens only in the offline tool, never in
 trading request paths. Large databases require memory/disk space for the selected
 records (or all records for a full backup).
 
+## Restart: delete a user's Replay, Stepwise or Paper sessions between two dates
+
+Phase 28 Sprint 5. A way to start practice over: delete every session of the chosen type or types
+whose **market date** lies in a range. Real, swing and other users' sessions are never listed.
+
+```bash
+python scripts/reset-sessions.py --email "you@example.com" --type sim --type stepwise --from 2026-11-01 --to 2026-11-30
+python scripts/reset-sessions.py --email "you@example.com" --type paper --from 2026-11-01 --to 2026-11-30 --backend-stopped
+```
+
+`--type` is `sim` (Replay), `stepwise` or `paper`, repeatable; `real` is refused. `--from` and `--to` are
+inclusive market dates (the date a session traded or replayed, not the day it was run). `--skip-practice` keeps
+Strategy Practice runs. The user is given by `--email` (resolved through `Users.EmailIndex`) or `--user-id`; there is no
+unique user name to look up.
+
+The first command is read-only: it lists each session (date, type, symbol, trades, labels, id) and the number of
+records per table. With `--backend-stopped` it asks you to type `reset N` (N is the number of sessions), writes and
+verifies one backup of everything it will change, then deletes. `--no-backup` skips the backup (no rollback).
+Restore with the command in the next section; the backup includes the wallet and day-score changes below.
+
+What goes: the sessions with their trades, orders, strategies, labels, behaviour marks, snapshots, video links,
+what-ifs and AI records. What changes with them:
+- **Funds.** A Paper or Replay / Stepwise day left with no session goes back to its opening balance
+  (`WalletLedgers` `initial_balance`); a Paper day also loses its claim and fill-receipt rows (`paper:<day>:...`).
+  Replay and Stepwise share one funds ledger per day, so deleting only one of them rebuilds that day from the sessions
+  that remain (`wallet_service.recalculate_sim_ledger_for_date`, after the deletion).
+- **Day scores.** The stored scores of a (day, type) that no longer has a session are removed.
+- **Kept.** Day notes, TODOs, drawings, Deep Dive marks, Patterns, other types, other dates, swing and Real sessions.
+  The legacy `Wallet` table is not touched. Runtime caches clear when the backend is restarted.
+
+Tests: `backend/tests/test_reset_sessions_script.py` (Moto, never a real database).
+
 ## Restore either backup
 
 ```bash

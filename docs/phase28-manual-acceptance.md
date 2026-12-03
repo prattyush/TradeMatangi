@@ -41,7 +41,7 @@
 6. Untick and tick again: older sessions no longer count (the box remembers when it was switched on).
 
 ## E. Restart script (Sprint 5)
-1. `python scripts/reset-sessions.py --email you@example.com --type sim --from 2026-11-01 --to 2026-11-30` lists the sessions and counts and deletes nothing.
-2. Stop the backend, add `--backend-stopped`, confirm: a backup file is written, the sessions disappear from Analysis, the simulation wallet for those days is rebuilt, other types, other dates, swing and real sessions are untouched.
+1. `python scripts/reset-sessions.py --email you@example.com --type sim --from 2026-11-01 --to 2026-11-30` lists the sessions and counts and deletes nothing (dates are market dates; `--type` repeats for stepwise and paper; `real` is refused).
+2. Stop the backend, add `--backend-stopped`, type `reset N`: a backup file is written, the sessions disappear from Analysis, the simulation wallet for those days is rebuilt, other types, other dates, swing and real sessions are untouched.
 3. `python scripts/backup-ddb.py restore <backup> --backend-stopped` brings them back.
 
