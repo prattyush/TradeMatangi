@@ -58,3 +58,9 @@
 2. After checking the list, stop the backend and add `--apply --backend-stopped`, type `repair N`: a backup is written, the Wallet widget on those dates shows the new balances (a day you set by hand keeps its amount), and a second listing shows no `*`.
 3. Open the next new Replay date: it opens at the closing balance of the day before it. Restore with `backup-ddb.py restore` undoes step 2.
 4. A later `reset-sessions.py` over Replay or Stepwise dates ends with a "Replay / Stepwise wallets" section that lists and re-chains the days after the deleted sessions.
+
+## E3. Fresh start (Sprint 5c)
+1. `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from <date> --to <last date> --fresh-wallets` lists the sessions and the wallets that would be removed, and deletes nothing.
+2. Stop the backend, add `--backend-stopped`, type `reset N`: sessions and later wallets are gone, two backups are written.
+3. Start the backend, open `<date>` in simulation, set the capital in Settings > Wallet. Trade the day, move to the next date: it opens at the closing balance of the day before. Skip a date and move on: it opens at the last traded day's close.
+4. Paper and Real wallets and sessions are unchanged.

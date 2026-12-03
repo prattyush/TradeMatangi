@@ -149,3 +149,13 @@ A new Replay or Stepwise day is seeded once, from the previous day's balance at 
 - `--from` is required: days before it are never changed, they only supply the carry. Use the first day after your last remaining Replay or Stepwise session. `--to` stops earlier.
 - Undo with `python scripts/backup-ddb.py restore <backup> --backend-stopped`.
 - `reset-sessions.py` now runs this repair itself after deleting Replay or Stepwise sessions (from the first deleted day, with a second backup), so a restart leaves a consistent chain. Paper wallets are not affected.
+
+## Fresh start for Replay / Stepwise (`--fresh-wallets`)
+
+To start the simulation again from a date with a new capital and let profit and loss stack as you move forward:
+
+1. List: `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets` (read-only: the sessions, and the wallets it will remove).
+2. Stop the backend, add `--backend-stopped`, type `reset N`: a verified backup, the sessions go, and every Replay / Stepwise wallet after `--from` on days that keep no session is removed (including ones set by hand). A second backup holds those wallets.
+3. Start the backend, choose the `--from` date, and set the capital in Settings > Wallet (no session running). Each later date is created again, seeded from the day before, the first time you open it.
+
+The wallet on `--from` is kept. Restore with `backup-ddb.py restore <backup> --backend-stopped` (the wallet backup first, then the session backup). Paper wallets are not affected.
