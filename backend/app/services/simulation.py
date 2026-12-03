@@ -319,6 +319,7 @@ class SimulationSession:
     guardrail_mingap_minutes: int = 5
     guardrail_timing_enabled: bool = False     # manual orders only 10 s before to 10 s after a bar close
     guardrail_timing_interval_min: int = 3
+    guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 
@@ -442,6 +443,8 @@ def _upsert_session_to_db(session: SimulationSession, *, strict: bool = False) -
             item["desktop_origin"] = desktop_origin
         if getattr(session, "guardrail_limit_snapshot", None):
             item["guardrail_limit_snapshot"] = dict(session.guardrail_limit_snapshot)
+        if getattr(session, "guardrail_overrides", None):
+            item["guardrail_overrides"] = {str(k): bool(v) for k, v in session.guardrail_overrides.items()}
         if session.session_type == "real" and getattr(session, "real_day_allocation_pct", None) is not None:
             item["real_day_allocation_pct"] = Decimal(str(session.real_day_allocation_pct))
         if desktop_origin == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -830,6 +833,8 @@ def rebuild_session_from_db(
     if not read_only:
         from app.services.guardrail_service import initialize_guardrails
         initialize_guardrails(session, user_id)
+        from app.services.guardrail_service import apply_overrides
+        apply_overrides(session, db_record.get("guardrail_overrides"))
     # Restore restrictions before any resume write. Otherwise the initial
     # session upsert would replace a saved BAN/cooldown with default values.
     if db_record.get("desktop_origin") == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):

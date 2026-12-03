@@ -13,6 +13,7 @@ from fastapi import Depends
 
 from app.models.schemas import (
     TriggerBlockRequest,
+    SessionGuardrailToggleRequest,
     GuardRailStatusResponse,
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
@@ -40,6 +41,29 @@ def trigger_block(req: TriggerBlockRequest):
     return {"status": "blocked", "reason": reason, "until_bar": until_bar}
 
 
+def toggle_session_guardrails(session, guardrails: dict[str, bool]) -> dict[str, bool]:
+    """Apply in-session toggles (shared by the website and desktop routes). Nothing is applied unless every name is valid."""
+    from app.services.guardrail_service import TOGGLEABLE, guardrail_flags, set_guardrail_active
+    unknown = [name for name in guardrails if name not in TOGGLEABLE]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown guardrail: {', '.join(sorted(unknown))}")
+    if guardrails.get("ban") is False and getattr(session, "guardrail_ban_active", False) is True:
+        raise HTTPException(status_code=409, detail="A BAN that has fired stays in force for the rest of the session")
+    for name, active in guardrails.items():
+        set_guardrail_active(session, name, active)
+    sim_svc._upsert_session_to_db(session)
+    return guardrail_flags(session)
+
+
+@router.put("/session")
+def set_session_guardrails(req: SessionGuardrailToggleRequest, user_id: str = Depends(get_request_user_id)):
+    """Switch guardrails on or off for the running session only; the saved settings are not changed."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"active": toggle_session_guardrails(session, req.guardrails)}
+
+
 @router.get("/status")
 def get_status(session_id: str):
     """Return current guardrail state for a session."""
@@ -55,7 +79,9 @@ def get_status(session_id: str):
         and current_slot <= session.guardrail_block_until_bar
     )
 
+    from app.services.guardrail_service import guardrail_flags
     return GuardRailStatusResponse(
+        active=guardrail_flags(session),
         block_active=block_active,
         block_until_bar=session.guardrail_block_until_bar,
         ban_active=session.guardrail_ban_active,

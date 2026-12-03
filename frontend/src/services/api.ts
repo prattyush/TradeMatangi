@@ -911,6 +911,8 @@ export interface GuardRailStatusResponse {
   cooldown_enabled: boolean
   consecutive_losses: number
   settings: GuardRailSettings
+  /** Live on / off of every guardrail that can be switched during the session (Phase 28). */
+  active?: Record<string, boolean>
 }
 
 // ── AI Helper types ─────────────────────────────────────────────────────────
@@ -2144,6 +2146,20 @@ const api = {
       throw new Error(data.detail || `Block failed: ${res.status}`)
     }
     return res.json()
+  },
+
+  /** Switch guardrails on or off for this session only; the saved settings are not changed. Returns the live flags. */
+  async setSessionGuardrails(session_id: string, guardrails: Record<string, boolean>): Promise<Record<string, boolean>> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/session`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, guardrails }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Guardrail change failed: ${res.status}`)
+    }
+    return (await res.json()).active
   },
 
   async getGuardRailStatus(session_id: string): Promise<GuardRailStatusResponse> {

@@ -32,6 +32,7 @@ from app.config import EQUITY_MIS_MARGIN_RATE, LOT_SIZES
 from app.models.schemas import (
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
+    SessionGuardrailToggleRequest,
     CancelAllStrategiesRequest,
     ConvertOrderRequest,
     Order,
@@ -2050,13 +2051,13 @@ async def update_desktop_settings(req: DesktopSettingsUpdateRequest, user_id: st
 
 
 def _guardrail_snapshot(session):
-    from app.services.guardrail_service import check_guardrails, timing_window_status
+    from app.services.guardrail_service import check_guardrails, guardrail_flags, timing_window_status
     blocked, reason = check_guardrails(session)
     if blocked:
         reason = getattr(session, "guardrail_last_reason", reason)
     timing_enabled = getattr(session, "guardrail_timing_enabled", False) is True
     allowed_now, opens_in = timing_window_status(session) if timing_enabled else (True, 0)
-    return {"blocked": blocked, "reason": reason,
+    return {"blocked": blocked, "reason": reason, "active": guardrail_flags(session),
             "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
                        "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
@@ -2077,6 +2078,14 @@ async def desktop_guardrail_settings(user_id: str = Depends(get_desktop_user_id)
 async def desktop_save_guardrails(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(get_desktop_user_id)):
     from app.routers.guardrails import update_settings as shared_update
     return shared_update(req, user_id)
+
+
+@router.put("/{session_id}/guardrails/active")
+async def desktop_set_guardrails(session_id: str, req: SessionGuardrailToggleRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import toggle_session_guardrails
+    toggle_session_guardrails(session, req.guardrails)
+    return {"snapshot": _snapshot(session, user_id)}
 
 
 @router.post("/{session_id}/guardrails/block")

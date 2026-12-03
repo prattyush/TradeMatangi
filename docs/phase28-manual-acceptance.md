@@ -12,3 +12,11 @@
 9. AI Helper order placed mid-bar goes through.
 10. Windows app: same checks with the desktop GuardRails & Block form; the refusal shows as a toast.
 11. Real trading: **dev only until tried in replay, paper, then real.**
+
+## B. Dynamic guardrails (Sprint 2)
+1. Start a replay session. The header shows **Guardrails (n) ▾** next to BLOCK (website) or the Block button (Windows app).
+2. Tick **Order timing**: it applies at once; place an order mid-bar and it is refused. Untick it: a confirmation appears; **Turn off** lets the order through, **Keep on** leaves it.
+3. Open Settings: the saved Order timing setting is unchanged. Start a new session: it starts from the saved settings, not the toggles.
+4. Toggle Min gap on, stop the session's tab or refresh, resume the session: the toggle is still on.
+5. Trigger a BAN (or set a tiny capital loss limit): the **Ban** row is locked and cannot be switched off.
+6. Paper and Real: the same menu works; **dev only until tried in replay, paper, then real.**

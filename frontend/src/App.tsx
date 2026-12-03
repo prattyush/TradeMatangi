@@ -52,6 +52,7 @@ import OrderPanel from './components/OrderPanel'
 import WalletWidget from './components/WalletWidget'
 import SessionSwitcher from './components/SessionSwitcher'
 import GuardRailPopup from './components/GuardRailPopup'
+import GuardrailMenu from '../../shared/GuardrailMenu'
 import SettingsModal, { loadFundsRatios, loadTargetDeviationPct, loadBrokeragePerOrder, loadStrategyIntervalSecs, loadAutostopTriggerType, loadAutostopDeviationPct, loadHistoricalDays, loadBreakevenMode, loadTargetProfitBufferTicks, loadAggrSlOnlyInProfit, loadAutoStartEventSnapshots, loadStepwiseLabelingPopupEnabled, loadLabelingModeByType, loadTradingRocRatioMode, FundsRatios, SizingMode, RiskRatios, QuantityTiers, GuardRailSettingsLocal, loadSizingMode, loadRiskRatios, loadQuantityTiers, loadDefaultSlPct } from './components/SettingsModal'
 import { StrategyResponse, StartStrategyRequest, OpenOptionContract, BrokerOrder } from './services/api'
 import LoginScreen from './components/LoginScreen'
@@ -311,12 +312,28 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [, setProtectionRecovery] = useState<RecoveryNotices>({})
   useEffect(() => { setProtectionRecovery({}) }, [sim.sessionId])
   const [isRealTradingUser, setIsRealTradingUser] = useState(false)
+  // Live on / off of the guardrails that can be switched during a session (the header Guardrails menu), read from the backend session.
+  const [guardrailFlags, setGuardrailFlags] = useState<Record<string, boolean>>({})
+  const [banFired, setBanFired] = useState(false)
   const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null>(null)
   // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
   const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null) => {
     if (next && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
     setGuardrailPopupState(next)
   }, [])
+  // Read the session's live guardrail flags when a session is running, and again whenever a guardrail fires (a BAN locks its own toggle).
+  const guardrailEventTick = guardrailPopup?.type
+  const guardrailSessionId = sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null
+  useEffect(() => {
+    if (!guardrailSessionId) { setGuardrailFlags({}); setBanFired(false); return }
+    let cancelled = false
+    api.getGuardRailStatus(guardrailSessionId).then(status => {
+      if (cancelled) return
+      setGuardrailFlags(status.active ?? {})
+      setBanFired(status.ban_active)
+    }).catch(() => { /* the menu keeps its last state; a failed read is not worth a toast */ })
+    return () => { cancelled = true }
+  }, [guardrailSessionId, guardrailEventTick])
   const [combinedPnlOpen, setCombinedPnlOpen] = useState(false)
   const [autoStartSnapshots, setAutoStartSnapshots] = useState(loadAutoStartEventSnapshots)
   const [stepwiseLabelingPopup, setStepwiseLabelingPopup] = useState(loadStepwiseLabelingPopupEnabled)
@@ -2362,6 +2379,15 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           label={showGames ? 'Close Games' : 'Games — practice tools for speed, memory, attention and trading skills'} />
         <NavIconButton icon="swing" onClick={() => setShowSwing(true)} label="Swing portfolio — hold positions across days" />
         {sim.sessionId && (sim.sessionState === 'running' || sim.sessionState === 'paused') && <TradingSafetyActions sessionId={sim.sessionId} sessionType={sim.sessionType} onOrdersRequested={async sessionId => { if (simRef.current.sessionId === sessionId) await simRef.current.refreshOpenOrders(sessionId) }} />}
+        {(sim.sessionState === 'running' || sim.sessionState === 'paused') && sim.sessionId && (
+          <GuardrailMenu
+            flags={guardrailFlags}
+            banActive={banFired || guardrailPopup?.type === 'BAN'}
+            onToggle={async (name, active) => {
+              try { setGuardrailFlags(await api.setSessionGuardrails(sim.sessionId!, { [name]: active })) } catch (e) { flashError(e, 'Guardrails') }
+            }}
+          />
+        )}
         {(sim.sessionState === 'running' || sim.sessionState === 'paused') && !guardrailPopup?.type && (
           <button
             onClick={async () => {
