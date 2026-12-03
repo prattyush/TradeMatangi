@@ -45,3 +45,10 @@
 2. Stop the backend, add `--backend-stopped`, type `reset N`: a backup file is written, the sessions disappear from Analysis, the simulation wallet for those days is rebuilt, other types, other dates, swing and real sessions are untouched.
 3. `python scripts/backup-ddb.py restore <backup> --backend-stopped` brings them back.
 
+## F. Scripts page and script review (Sprint 6)
+1. Website: sign in as a normal user, open Settings: no **scripts** tab. Sign in as an admin: Settings > **scripts** lists every script by category with a safety badge; hovering a row shows what it does; clicking it shows details, what it needs and example commands with a Copy button. The page says it never runs a script, and has no Run button.
+2. The search box narrows the list (try `reset`, `destructive`, `--backend-stopped`).
+3. Webapp: the same as 1 and 2.
+4. Windows app (after a rebuild): Settings as a normal user has no **Scripts** tab; as an admin there is one, with the same list and details as the website.
+5. `GET /api/admin/scripts` and `GET /api/desktop/v1/settings/admin/scripts` return 403 for a normal user.
+6. Skim `docs/scripts-review.md`: the 11 browser checks marked **needs update** are the follow-up list.
