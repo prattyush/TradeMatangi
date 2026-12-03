@@ -43,13 +43,15 @@ def trigger_block(req: TriggerBlockRequest):
 
 
 def toggle_session_guardrails(session, guardrails: dict[str, bool]) -> dict[str, bool]:
-    """Apply in-session toggles (shared by the website and desktop routes). Nothing is applied unless every name is valid."""
-    from app.services.guardrail_service import TOGGLEABLE, guardrail_flags, set_guardrail_active
-    unknown = [name for name in guardrails if name not in TOGGLEABLE]
+    """Apply in-session toggles (shared by the website and desktop routes). Only dynamic guardrails (Order timing) may change; nothing
+    is applied unless every name is allowed."""
+    from app.services.guardrail_service import DYNAMIC, FLAG_NAMES, guardrail_flags, set_guardrail_active
+    unknown = [name for name in guardrails if name not in FLAG_NAMES]
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown guardrail: {', '.join(sorted(unknown))}")
-    if guardrails.get("ban") is False and getattr(session, "guardrail_ban_active", False) is True:
-        raise HTTPException(status_code=409, detail="A BAN that has fired stays in force for the rest of the session")
+    fixed = [name for name in guardrails if name not in DYNAMIC]
+    if fixed:
+        raise HTTPException(status_code=409, detail=f"{', '.join(sorted(fixed))} cannot be changed during a session; change it in Settings > GuardRails for the next session")
     for name, active in guardrails.items():
         set_guardrail_active(session, name, active)
     sim_svc._upsert_session_to_db(session)
