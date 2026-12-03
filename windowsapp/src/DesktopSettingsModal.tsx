@@ -5,11 +5,13 @@ import ScriptsCatalogue from '../../shared/admin/ScriptsCatalogue'
 import KotakLoginDialog from './KotakLoginDialog'
 import RealSessionList, { type RealBookRequest } from '../../shared/RealSessionList'
 import HistorySharingSettings, { type HistorySharingState } from '../../shared/analysis/HistorySharingSettings'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { GuardrailFields, guardrailFields } from './GuardrailSettings'
+import { SettingRow, SettingsCard, SettingsPage, Switch } from './settingsUi'
 import {
   sharedSettingsSections,
   sectionSettings,
+  settingsGroups,
   type SettingsField
 } from './settingsFields'
 
@@ -81,6 +83,9 @@ const optionLabels: Record<string, string> = {
   limit_order: 'Place limit order',
   options: 'Options',
   underlying: 'Underlying',
+  milestones: 'Milestones',
+  one_by_one: 'One by one',
+  all: 'All',
   off: 'Off',
   popup: 'Popup',
   button: 'Button',
@@ -99,7 +104,8 @@ const tokenLabels: Record<string, string> = {
   fyers_refresh: 'Fyers refresh token'
 }
 
-function SettingControl({
+/** The control for one setting (no label): a switch, a select, a number (shown scaled) or a text box. The `aria-label` is the field label. */
+function SettingInput({
   field,
   value,
   onChange,
@@ -111,67 +117,76 @@ function SettingControl({
   disabled?: boolean
 }) {
   if (field.type === 'boolean')
+    return <Switch label={field.label} checked={Boolean(value)} disabled={disabled} onChange={onChange} />
+  if (field.type === 'select')
     return (
-      <label title={field.help}>
-        <span>
-          <input
-            aria-label={field.label}
-            type="checkbox"
-            disabled={disabled}
-            checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-          />{' '}
-          {field.label}
-        </span>
-      </label>
+      <select
+        aria-label={field.label}
+        value={String(value ?? '')}
+        disabled={disabled}
+        onChange={(e) =>
+          onChange(
+            field.key === 'strategy_interval_secs' ||
+              field.key === 'candle_alert_interval_min'
+              ? Number(e.target.value)
+              : e.target.value
+          )
+        }
+      >
+        {field.options?.map((option) => (
+          <option key={option} value={option}>
+            {optionLabels[option] ?? option}
+          </option>
+        ))}
+      </select>
     )
+  if (field.type === 'number')
+    return (
+      <input
+        aria-label={field.label}
+        type="number"
+        required
+        disabled={disabled}
+        min={field.min}
+        max={field.max}
+        step={field.step}
+        value={value === '' ? '' : Number(value) * (field.scale ?? 1)}
+        onChange={(e) =>
+          onChange(
+            e.target.value === ''
+              ? ''
+              : Number(e.target.value) / (field.scale ?? 1)
+          )
+        }
+      />
+    )
+  return <input aria-label={field.label} disabled={disabled} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+}
+
+/** A switch's long explanation in brackets, "Label (what it does)", becomes a muted hint under a short label. */
+function splitLabel(field: SettingsField): { label: string; hint?: string } {
+  const match = field.type === 'boolean' ? /^(.*?) \((.{14,})\)$/.exec(field.label) : null
+  return match ? { label: match[1], hint: match[2][0].toUpperCase() + match[2].slice(1) } : { label: field.label }
+}
+
+function SettingControl({
+  field,
+  value,
+  onChange,
+  disabled = false,
+  displayLabel
+}: {
+  field: SettingsField
+  value: unknown
+  onChange: (value: unknown) => void
+  disabled?: boolean
+  displayLabel?: string
+}) {
+  const { label, hint } = splitLabel(field)
   return (
-    <label>
-      {field.label}
-      {field.type === 'select' ? (
-        <select
-          aria-label={field.label}
-          value={String(value ?? '')}
-          onChange={(e) =>
-            onChange(
-              field.key === 'strategy_interval_secs' ||
-                field.key === 'candle_alert_interval_min'
-                ? Number(e.target.value)
-                : e.target.value
-            )
-          }
-        >
-          {field.options?.map((option) => (
-            <option key={option} value={option}>
-              {optionLabels[option] ?? option}
-            </option>
-          ))}
-        </select>
-      ) : field.type === 'number' ? (
-        <input
-          aria-label={field.label}
-          type="number"
-          required
-          min={field.min}
-          max={field.max}
-          step={field.step}
-          value={value === '' ? '' : Number(value) * (field.scale ?? 1)}
-          onChange={(e) =>
-            onChange(
-              e.target.value === ''
-                ? ''
-                : Number(e.target.value) / (field.scale ?? 1)
-            )
-          }
-        />
-      ) : (
-        <input
-          aria-label={field.label}
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </label>
+    <SettingRow label={displayLabel ?? label} hint={hint} title={field.help}>
+      <SettingInput field={field} value={value} onChange={onChange} disabled={disabled} />
+    </SettingRow>
   )
 }
 
@@ -402,6 +417,29 @@ export function DesktopSettingsModal({
     'Profile'
   ]
   const preferenceTab = tab !== 'Admin' && tab !== 'Scripts' && tab !== 'Profile'
+  const sharedGroups = settingsGroups(
+    (sharedSettingsSections[tab] ?? []).filter(
+      (field) => field.key !== 'kotak_automated_protection_enabled' || profile?.real_trading_enabled === true
+    )
+  )
+  const setSetting = (field: SettingsField, value: unknown) => {
+    if (field.key === 'kotak_automated_protection_enabled') {
+      void action(async () => {
+        const saved = await onSaveTradingSettings({ [field.key]: value })
+        if (saved[field.key] !== value) throw new Error('Backend did not confirm the Kotak automation switch')
+        setUserDraft((current) => ({ ...current, [field.key]: value }))
+      }, 'Kotak automation setting saved')
+      return
+    }
+    setUserDraft((current) => ({ ...current, [field.key]: value }))
+  }
+  const tabIntro =
+    tab === 'General' ? 'Indicator ratio and automatic option-selection preferences currently apply to the website. Milestones P&L display shows the day as thirds of Max win (set here) and Max loss (the GuardRails capital loss limit) instead of numbers.'
+    : tab === 'Analytics' ? 'These preferences are shared with the website. Features without a desktop interface currently apply there.'
+    : tab === 'Sharing' ? 'Share patterns and fine structures with registered accounts, and manage who can see your real-trading history below.'
+    : tab === 'Strategies' ? 'Applies to new strategies. Strategy candles are independent of chart display intervals; candle interval applies to new sessions.'
+    : tab === 'Trading' ? `Sizing applies to new sessions. Limit gaps apply to new orders and trigger edits; pending orders retain their prices.${profile?.real_trading_enabled ? ' The Kotak automation switch saves immediately and applies during trading. When off, manage SLs manually. Existing broker orders remain active; requests already sent may finish.' : ''}`
+    : undefined
   return (
     <div className="modal-backdrop">
       <section
@@ -441,12 +479,10 @@ export function DesktopSettingsModal({
               className="settings-scroll"
               disabled={loading || loadFailed || saving}
             >
-              <section
-                hidden={tab !== 'Drawing & Display'}
-                className="settings-section"
-              >
-                <strong>Chart display</strong>
-                <div className="picker-fields">
+              <section hidden={tab !== 'Drawing & Display'} className="settings-page">
+               <div className="settings-card">
+                <header className="settings-card-head"><div><h3>Chart display</h3><p>Colours, grid, moving averages and drawing styles of the charts.</p></div></header>
+                <div className="settings-card-body settings-rows">
                   <label>
                     Background
                     <input
@@ -677,7 +713,6 @@ export function DesktopSettingsModal({
                     />
                     {Math.round(draft.drawingFillOpacity * 100)}%
                   </label>
-                </div>
                 <label>
                   <span>
                     <input
@@ -693,13 +728,13 @@ export function DesktopSettingsModal({
                     Show OHLC and indicator information
                   </span>
                 </label>
+                </div>
+               </div>
               </section>
-              <section
-                hidden={tab !== 'Drawing & Display'}
-                className="settings-section"
-              >
-                <strong>Target P&amp;L levels indicator</strong>
-                <div className="picker-fields">
+              <section hidden={tab !== 'Drawing & Display'} className="settings-page">
+               <div className="settings-card">
+                <header className="settings-card-head"><div><h3>Target P&amp;L levels indicator</h3></div></header>
+                <div className="settings-card-body settings-rows">
                   <label title="Comma-separated numbers, e.g. 0,3,6,10,15,18. Percent of session capital when P&L display is Percentage, rupees when Currency. Each line marks the price where exiting the whole position makes the day's net P&L equal that value. Shown only while a position is open.">
                     Target P&amp;L values
                     <input
@@ -715,122 +750,90 @@ export function DesktopSettingsModal({
                     />
                   </label>
                 </div>
+               </div>
               </section>
               {sharedSettingsSections[tab] && (
-                <section className="settings-section">
-                  <strong>{tab}</strong>
-                  {tab === 'General' && (
-                    <p>
-                      Indicator ratio and automatic option-selection preferences
-                      currently apply to the website. Milestones P&L display
-                      shows the day as thirds of Max win (set here) and Max loss
-                      (the GuardRails capital loss limit) instead of numbers.
-                    </p>
+                <SettingsPage intro={tabIntro}>
+                  {sharedGroups.map((group) =>
+                    group.title === 'Order sizing' ? (
+                      <SettingsCard
+                        key={group.title}
+                        title="Order sizing"
+                        hint="Applies to new sessions. The L / M / H presets are the three sizes on the order ticket."
+                      >
+                        {group.fields
+                          .filter((field) => !/_[lmh](_pct)?$/.test(field.key))
+                          .map((field) => (
+                            <SettingControl key={field.key} field={field} displayLabel={field.key === 'desktop_order_size_mode' ? 'Sizing mode' : undefined} value={userDraft[field.key]} disabled={saving || loading || loadFailed} onChange={(value) => setSetting(field, value)} />
+                          ))}
+                        <div className="settings-tier-table">
+                          <span />
+                          {['L', 'M', 'H'].map((size) => <b key={size}>{size}</b>)}
+                          {tierGroups.map(([lowKey, midKey, highKey, label]) => (
+                            <Fragment key={label}>
+                              <span>{label}</span>
+                              {[lowKey, midKey, highKey].map((key) => {
+                                const field = group.fields.find((candidate) => candidate.key === key)
+                                return field ? (
+                                  <SettingInput key={key} field={field} value={userDraft[key]} disabled={saving || loading || loadFailed} onChange={(value) => setSetting(field, value)} />
+                                ) : null
+                              })}
+                            </Fragment>
+                          ))}
+                        </div>
+                      </SettingsCard>
+                    ) : (
+                      <SettingsCard key={group.title} title={group.title}>
+                        {group.fields.map((field) => (
+                          <SettingControl key={field.key} field={field} value={userDraft[field.key]} disabled={saving || loading || loadFailed} onChange={(value) => setSetting(field, value)} />
+                        ))}
+                      </SettingsCard>
+                    )
                   )}
                   {tab === 'Analytics' && (
-                    <p>
-                      These preferences are shared with the website. Features
-                      without a desktop interface currently apply there.
-                    </p>
-                  )}
-                  {tab === 'Sharing' && (
-                    <p>
-                      Share patterns and fine structures with registered accounts, and
-                      manage who can see your real-trading history below.
-                    </p>
-                  )}
-                  {tab === 'Strategies' && (
-                    <p>
-                      Applies to new strategies. Strategy candles are
-                      independent of chart display intervals; candle interval
-                      applies to new sessions.
-                    </p>
-                  )}
-                  {tab === 'Trading' && (
-                    <p>
-                      Sizing applies to new sessions. Limit gaps apply to new
-                      orders and trigger edits; pending orders retain their
-                      prices.
-                      {profile?.real_trading_enabled && <>{' '}
-                      The Kotak automation checkbox saves immediately and applies
-                      during trading. When off, manage SLs manually. Existing
-                      broker orders remain active; requests already sent may finish.
-                      </>}
-                    </p>
-                  )}
-                  <div className="picker-fields">
-                    {sharedSettingsSections[tab].filter(field => field.key !== 'kotak_automated_protection_enabled' || profile?.real_trading_enabled === true).map((field) => (
-                      <SettingControl
-                        key={field.key}
-                        field={field}
-                        value={userDraft[field.key]}
-                        disabled={saving || loading || loadFailed}
-                        onChange={(value) => {
-                          if (field.key === 'kotak_automated_protection_enabled') {
-                            void action(async () => {
-                              const saved = await onSaveTradingSettings({ [field.key]: value })
-                              if (saved[field.key] !== value) throw new Error('Backend did not confirm the Kotak automation switch')
-                              setUserDraft(current => ({ ...current, [field.key]: value }))
-                            }, 'Kotak automation setting saved')
-                            return
-                          }
-                          setUserDraft((current) => ({
-                            ...current,
-                            [field.key]: value
-                          }))
-                        }}
-                      />
-                    ))}
-                  </div>
-                  {tab === 'Analytics' && (
-                    <div className="picker-fields">
-                      {['stepwise', 'sim', 'paper', 'real'].map((kind) => {
-                        const modes = (userDraft.trade_labeling_mode_by_type ??
-                          {}) as Record<string, string>
+                    <SettingsCard title="Trade labelling" hint="How you are asked to label closed trades in each kind of session.">
+                      {([['sim', 'Replay'], ['stepwise', 'Stepwise'], ['paper', 'Paper'], ['real', 'Real']] as const).map(([kind, name]) => {
+                        const modes = (userDraft.trade_labeling_mode_by_type ?? {}) as Record<string, string>
                         return (
                           <SettingControl
                             key={kind}
-                            field={{
-                              key: kind,
-                              label: `${kind} trade labeling`,
-                              type: 'select',
-                              options: ['off', 'popup', 'button']
-                            }}
+                            displayLabel={name}
+                            field={{ key: kind, label: `${kind} trade labeling`, type: 'select', options: ['off', 'popup', 'button'] }}
                             value={modes[kind]}
                             onChange={(value) =>
                               setUserDraft((current) => ({
                                 ...current,
-                                trade_labeling_mode_by_type: {
-                                  ...modes,
-                                  [kind]: value
-                                }
+                                trade_labeling_mode_by_type: { ...modes, [kind]: value }
                               }))
                             }
                           />
                         )
                       })}
-                    </div>
+                    </SettingsCard>
                   )}
                   {tab === 'Analytics' && behaviorApi && (
-                    <section className="settings-section tl-desktop">
-                      <strong>Behavior questions</strong>
-                      <p>Yes/no questions you answer per trade: entry questions when you label an entry, exit questions when you label a closed trade. Archive a question to stop asking it; its past answers stay in your stats.</p>
-                      <BehaviorQuestionsManager api={behaviorApi} />
-                    </section>
+                    <SettingsCard
+                      title="Behavior questions"
+                      hint="Yes/no questions you answer per trade: entry questions when you label an entry, exit questions when you label a closed trade. Archive a question to stop asking it; its past answers stay."
+                    >
+                      <div className="settings-section-pad tl-desktop">
+                        <BehaviorQuestionsManager api={behaviorApi} />
+                      </div>
+                    </SettingsCard>
                   )}
                   {tab === 'General' && (
-                    <>
-                      <section className="settings-section">
-                        <strong>{walletResetContext ?? 'Wallet'}</strong>
-                        <label>
-                          Reset amount (₹)
-                          <input
-                            type="number"
-                            min="0"
-                            value={walletAmount}
-                            onChange={(e) => setWalletAmount(e.target.value)}
-                          />
-                        </label>
+                    <SettingsCard
+                      title={walletResetContext ?? 'Wallet'}
+                      hint={walletResetDisabled ? 'Wallet reset is unavailable during an active session or while the Paper wallet is locked.' : 'Sets the starting amount of this mode and date.'}
+                    >
+                      <SettingRow label="Reset amount (₹)">
+                        <input
+                          aria-label="Reset amount (₹)"
+                          type="number"
+                          min="0"
+                          value={walletAmount}
+                          onChange={(e) => setWalletAmount(e.target.value)}
+                        />
                         <button
                           type="button"
                           disabled={
@@ -839,264 +842,177 @@ export function DesktopSettingsModal({
                             !Number.isFinite(Number(walletAmount)) ||
                             Number(walletAmount) < 0
                           }
-                          onClick={() =>
-                            void action(
-                              () => resetWallet(Number(walletAmount)),
-                              'Wallet reset'
-                            )
-                          }
+                          onClick={() => void action(() => resetWallet(Number(walletAmount)), 'Wallet reset')}
                         >
                           Reset wallet
                         </button>
-                        {walletResetDisabled && (
-                          <p>
-                            Wallet reset is unavailable during an active session
-                            or while the Paper wallet is locked.
-                          </p>
-                        )}
-                      </section>
-                      {profile?.real_trading_enabled && brokerControls}
-                    </>
+                      </SettingRow>
+                    </SettingsCard>
                   )}
-                </section>
+                  {tab === 'General' && profile?.real_trading_enabled && brokerControls}
+                </SettingsPage>
               )}
               {tab === 'GuardRails' && (
                 <GuardrailFields draft={userDraft} onChange={setUserDraft} />
               )}
               {tab === 'Scripts' && profile?.is_admin && <ScriptsCatalogue load={() => accountRequest('admin/scripts', 'GET')} />}
               {tab === 'Admin' && profile?.is_admin && (
-                <section className="settings-section">
-                  <strong>Admin</strong>
+                <SettingsPage intro="Data source changes use the same account-wide policies as the website.">
                   <RealBrokerRestrictionSetting request={(method, body) => accountRequest('admin/real-broker-restrictions', method, body)} />
-                  <p>
-                    Data source changes use the same account-wide policies as
-                    the website.
-                  </p>
-                  <div className="picker-fields">
-                    {[
-                      'icici_session',
-                      'kite_access',
-                      'fyers_access',
-                      'fyers_refresh'
-                    ].map((key) => (
-                      <label key={key}>
-                        {tokenLabels[key]} — {tokens[key] ?? 'Not configured'}
+                  <SettingsCard title="Broker tokens" hint="Paste a new token to replace it; empty fields are left as they are.">
+                    {['icici_session', 'kite_access', 'fyers_access', 'fyers_refresh'].map((key) => (
+                      <SettingRow key={key} label={tokenLabels[key]} hint={tokens[key] ?? 'Not configured'}>
                         <input
+                          aria-label={tokenLabels[key]}
                           type="password"
                           autoComplete="off"
                           value={tokenDraft[key] ?? ''}
-                          onChange={(e) =>
-                            setTokenDraft((current) => ({
-                              ...current,
-                              [key]: e.target.value
-                            }))
-                          }
+                          onChange={(e) => setTokenDraft((current) => ({ ...current, [key]: e.target.value }))}
                         />
-                      </label>
+                      </SettingRow>
                     ))}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={
-                      !Object.values(tokenDraft).some((value) => value.trim())
-                    }
-                    onClick={() =>
-                      void action(async () => {
-                        const values = Object.fromEntries(
-                          Object.entries(tokenDraft)
-                            .filter(([, value]) => value.trim())
-                            .map(([key, value]) => [key, value.trim()])
-                        )
-                        setTokens(
-                          await accountRequest('admin/tokens', 'PUT', values)
-                        )
-                        setTokenDraft({})
-                      }, 'Tokens saved')
-                    }
-                  >
-                    Save broker tokens
-                  </button>
-                  <label>
-                    Live streaming source
-                    <select
-                      value={streamSource}
-                      onChange={(e) => setStreamSource(e.target.value)}
-                    >
-                      {['kite', 'fyers', 'kotak', 'breeze'].map((source) => (
-                        <option key={source}>{source}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void action(async () => {
-                        const value = await accountRequest<{ source: string }>(
-                          'admin/stream-source',
-                          'PUT',
-                          { source: streamSource }
-                        )
-                        setStreamSource(value.source)
-                      }, 'Streaming source saved')
-                    }
-                  >
-                    Save streaming source
-                  </button>
-                  <label>
-                    Paper/real historical source
-                    <select
-                      value={historical.source}
-                      onChange={(e) =>
-                        setHistorical((current) => ({
-                          ...current,
-                          source: e.target.value
-                        }))
-                      }
-                    >
-                      <option value="breeze">ICICI Breeze (1 second)</option>
-                      <option value="kite">Kite (1 minute)</option>
-                      <option value="kotak">Kotak Neo (1 minute)</option>
-                    </select>
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={historical.allow_fallback}
-                      onChange={(e) =>
-                        setHistorical((current) => ({
-                          ...current,
-                          allow_fallback: e.target.checked
-                        }))
-                      }
-                    />{' '}
-                    Allow historical fallback
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void action(
-                        async () =>
-                          setHistorical(
-                            await accountRequest(
-                              'admin/historical-source',
-                              'PUT',
-                              historical
+                    <div className="settings-card-actions">
+                      <button
+                        type="button"
+                        disabled={!Object.values(tokenDraft).some((value) => value.trim())}
+                        onClick={() =>
+                          void action(async () => {
+                            const values = Object.fromEntries(
+                              Object.entries(tokenDraft).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()])
                             )
-                          ),
-                        'Historical source saved'
-                      )
-                    }
-                  >
-                    Save historical source
-                  </button>
-                  <small>Previous days reuse complete Breeze caches first. Today uses the selected provider. Replay and stepwise always use Breeze.</small>
-                  <strong>Real trading access</strong>
-                  <label>
-                    Email
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={!email.trim()}
-                    onClick={() =>
-                      void action(async () => {
-                        await accountRequest(
-                          'admin/real-trading/whitelist',
-                          'POST',
-                          { email }
-                        )
-                        setWhitelist(
-                          await accountRequest(
-                            'admin/real-trading/whitelist',
-                            'GET'
+                            setTokens(await accountRequest('admin/tokens', 'PUT', values))
+                            setTokenDraft({})
+                          }, 'Tokens saved')
+                        }
+                      >
+                        Save broker tokens
+                      </button>
+                    </div>
+                  </SettingsCard>
+                  <SettingsCard title="Live streaming source">
+                    <SettingRow label="Live streaming source">
+                      <select aria-label="Live streaming source" value={streamSource} onChange={(e) => setStreamSource(e.target.value)}>
+                        {['kite', 'fyers', 'kotak', 'breeze'].map((source) => (
+                          <option key={source}>{source}</option>
+                        ))}
+                      </select>
+                    </SettingRow>
+                    <div className="settings-card-actions">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void action(async () => {
+                            const value = await accountRequest<{ source: string }>('admin/stream-source', 'PUT', { source: streamSource })
+                            setStreamSource(value.source)
+                          }, 'Streaming source saved')
+                        }
+                      >
+                        Save streaming source
+                      </button>
+                    </div>
+                  </SettingsCard>
+                  <SettingsCard title="Historical data source" hint="Previous days reuse complete Breeze caches first. Today uses the selected provider. Replay and stepwise always use Breeze.">
+                    <SettingRow label="Paper / real historical source">
+                      <select
+                        aria-label="Paper/real historical source"
+                        value={historical.source}
+                        onChange={(e) => setHistorical((current) => ({ ...current, source: e.target.value }))}
+                      >
+                        <option value="breeze">ICICI Breeze (1 second)</option>
+                        <option value="kite">Kite (1 minute)</option>
+                        <option value="kotak">Kotak Neo (1 minute)</option>
+                      </select>
+                    </SettingRow>
+                    <SettingRow label="Allow historical fallback">
+                      <Switch label="Allow historical fallback" checked={historical.allow_fallback} onChange={(value) => setHistorical((current) => ({ ...current, allow_fallback: value }))} />
+                    </SettingRow>
+                    <div className="settings-card-actions">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void action(
+                            async () => setHistorical(await accountRequest('admin/historical-source', 'PUT', historical)),
+                            'Historical source saved'
                           )
-                        )
-                        setEmail('')
-                      }, 'Real trading access granted')
-                    }
-                  >
-                    Add user
-                  </button>
-                  <ul>
+                        }
+                      >
+                        Save historical source
+                      </button>
+                    </div>
+                  </SettingsCard>
+                  <SettingsCard title="Real trading access" hint="Accounts allowed to use Real trading.">
+                    <SettingRow label="Email">
+                      <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                      <button
+                        type="button"
+                        disabled={!email.trim()}
+                        onClick={() =>
+                          void action(async () => {
+                            await accountRequest('admin/real-trading/whitelist', 'POST', { email })
+                            setWhitelist(await accountRequest('admin/real-trading/whitelist', 'GET'))
+                            setEmail('')
+                          }, 'Real trading access granted')
+                        }
+                      >
+                        Add user
+                      </button>
+                    </SettingRow>
                     {whitelist.map((item) => (
-                      <li key={item.email}>
-                        {item.email}{' '}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void action(async () => {
-                              await accountRequest(
-                                `admin/real-trading/whitelist/${encodeURIComponent(item.email)}`,
-                                'DELETE'
-                              )
-                              setWhitelist((current) =>
-                                current.filter(
-                                  (entry) => entry.email !== item.email
-                                )
-                              )
-                            }, 'Real trading access removed')
-                          }
-                        >
-                          Remove
-                        </button>
-                      </li>
+                      <div className="settings-row" key={item.email}>
+                        <span className="settings-row-text"><span className="settings-row-label">{item.email}</span></span>
+                        <span className="settings-row-control">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void action(async () => {
+                                await accountRequest(`admin/real-trading/whitelist/${encodeURIComponent(item.email)}`, 'DELETE')
+                                setWhitelist((current) => current.filter((entry) => entry.email !== item.email))
+                              }, 'Real trading access removed')
+                            }
+                          >
+                            Remove
+                          </button>
+                        </span>
+                      </div>
                     ))}
-                  </ul>
+                  </SettingsCard>
                   {profile.real_trading_enabled && brokerControls}
-                </section>
+                </SettingsPage>
               )}
-              {tab === 'Sharing' && <div className="settings-section-pad"><HistorySharingSettings request={sharingRequest} /></div>}
+              {tab === 'Sharing' && <SettingsPage><div className="settings-card"><div className="settings-section-pad"><HistorySharingSettings request={sharingRequest} /></div></div></SettingsPage>}
               {tab === 'Profile' && (
-                <section className="settings-section">
-                  <strong>{profile?.email}</strong>
-                  <div className="picker-fields">
-                    {(['old', 'next', 'confirm'] as const).map((key) => (
-                      <label key={key}>
-                        {key === 'old'
-                          ? 'Current password'
-                          : key === 'next'
-                            ? 'New password'
-                            : 'Confirm new password'}
-                        <input
-                          type="password"
-                          autoComplete={
-                            key === 'old' ? 'current-password' : 'new-password'
-                          }
-                          value={passwords[key]}
-                          onChange={(e) =>
-                            setPasswords((current) => ({
-                              ...current,
-                              [key]: e.target.value
-                            }))
-                          }
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={
-                      !passwords.old ||
-                      passwords.next.length < 6 ||
-                      passwords.next !== passwords.confirm
-                    }
-                    onClick={() =>
-                      void action(async () => {
-                        await accountRequest('change-password', 'POST', {
-                          old_password: passwords.old,
-                          new_password: passwords.next
-                        })
-                        setPasswords({ old: '', next: '', confirm: '' })
-                      }, 'Password changed')
-                    }
-                  >
-                    Change password
-                  </button>
-                </section>
+                <SettingsPage>
+                  <SettingsCard title="Account" hint={profile?.email}>
+                    {(['old', 'next', 'confirm'] as const).map((key) => {
+                      const label = key === 'old' ? 'Current password' : key === 'next' ? 'New password' : 'Confirm new password'
+                      return (
+                        <SettingRow key={key} label={label} hint={key === 'next' ? 'At least 6 characters.' : undefined}>
+                          <input
+                            aria-label={label}
+                            type="password"
+                            autoComplete={key === 'old' ? 'current-password' : 'new-password'}
+                            value={passwords[key]}
+                            onChange={(e) => setPasswords((current) => ({ ...current, [key]: e.target.value }))}
+                          />
+                        </SettingRow>
+                      )
+                    })}
+                    <div className="settings-card-actions">
+                      <button
+                        type="button"
+                        disabled={!passwords.old || passwords.next.length < 6 || passwords.next !== passwords.confirm}
+                        onClick={() =>
+                          void action(async () => {
+                            await accountRequest('change-password', 'POST', { old_password: passwords.old, new_password: passwords.next })
+                            setPasswords({ old: '', next: '', confirm: '' })
+                          }, 'Password changed')
+                        }
+                      >
+                        Change password
+                      </button>
+                    </div>
+                  </SettingsCard>
+                </SettingsPage>
               )}
             </fieldset>
           </div>

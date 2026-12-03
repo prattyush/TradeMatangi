@@ -85,6 +85,7 @@ Results of one run on 2026-12-03 (see "How it was checked"). `pass` means the sc
 | `desktop-analysis-workflows.mjs` | Desktop workflows and real KLine hit-testing (StrictMode) | **needs update**: waits for `Trade 1 of 2` (still rendered by `OneByOneLabeling.tsx`), so the screen before it changed; not yet investigated |
 | `desktop-deepdive-check.mjs` | Desktop Deep Dive tab (built app) | **needs update**: fails on the day-cell `B` button (also after rebuilding `windowsapp/dist`) |
 | `desktop-kotak-login-check.mjs` | Desktop Kotak login popup (built app) | pass |
+| `desktop-settings-ui-check.mjs` | Desktop Settings tabs as cards and rows, GuardRails switches and payload | pass |
 | `desktop-live-label-check.mjs` | Desktop in-session behaviour labelling | pass |
 | `desktop-notification-icon-check.mjs` | Desktop notification icon and history | pass |
 | `desktop-practice-check.mjs` | Strategy Practice on the desktop (built app) | pass |

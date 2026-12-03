@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guardrailFields } from './GuardrailSettings'
+import { guardrailFields, guardrailGroups } from './GuardrailSettings'
 
 describe('guardrail settings fields', () => {
   const keys = guardrailFields.map(field => field[0]) as string[]
@@ -35,5 +35,31 @@ describe('guardrail settings fields', () => {
 
   it('keeps every key unique so each setting renders once', () => {
     expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('shows every guardrail field in exactly one card', () => {
+    const shown = guardrailGroups.flatMap(group => [...(group.enableKey ? [group.enableKey] : []), ...group.rows.map(row => row.key)]) as string[]
+    expect([...shown].sort()).toEqual([...keys].sort())
+    expect(new Set(shown).size).toBe(shown.length)
+  })
+
+  it('gives each switchable card a real enable key, and no card keeps long text in its labels', () => {
+    for (const group of guardrailGroups) {
+      if (group.enableKey) expect(group.enableKey.endsWith('_enabled')).toBe(true)
+      for (const row of group.rows) expect(row.label.length).toBeLessThanOrEqual(48)
+    }
+  })
+
+  it('shows the rupee amount only in Value mode and the percentage only otherwise', () => {
+    const rows = guardrailGroups.flatMap(group => group.rows)
+    for (const prefix of ['maxsize', 'maxentry']) {
+      const pct = rows.find(row => row.key === `guardrail_${prefix}_pct`)!
+      const value = rows.find(row => row.key === `guardrail_${prefix}_value`)!
+      const mode = `guardrail_${prefix}_mode`
+      expect(pct.showWhen!({ [mode]: 'percentage' })).toBe(true)
+      expect(pct.showWhen!({ [mode]: 'value' })).toBe(false)
+      expect(value.showWhen!({ [mode]: 'value' })).toBe(true)
+      expect(value.showWhen!({ [mode]: 'percentage' })).toBe(false)
+    }
   })
 })
