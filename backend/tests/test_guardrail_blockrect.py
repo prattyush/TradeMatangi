@@ -247,3 +247,11 @@ class TestOrderRoutes:
         assert resp.status_code != 403
         resp = await _call("POST", "/api/orders", s, limit, headers={"X-Order-Source": "aihelper"})
         assert resp.status_code != 403
+
+    async def test_autostop_is_still_blocked_by_the_box(self):
+        from tests.test_guardrail_timing import _route_session, _call
+        s = _route_session(BAR + 60, guardrail_timing_enabled=True)
+        s.block_rect = {"right": None, "strike": None, "expiry": None, "price_min": 95.0, "price_max": 105.0, "interval_secs": 180,
+                        "drawn_at": 0, "active": True}
+        resp = await _call("POST", "/api/strategies/start", s, {"session_id": "timing-guardrail-session", "strategy_type": "AutoStop", "quantity": 1})
+        assert resp.status_code == 403 and "RECTANGLE" in resp.json()["detail"]

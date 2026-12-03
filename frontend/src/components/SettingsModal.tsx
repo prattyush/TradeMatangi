@@ -2704,7 +2704,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                   </div>
                   <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
                     Orders, stoploss and strategy changes are allowed only from 10 seconds before to 10 seconds after each bar closes,
-                    so there are 20 seconds per bar to act. Cancelling, Flatten / Exit All and AI Helper orders always work, and stoplosses,
+                    so there are 20 seconds per bar to act. Cancelling, Flatten / Exit All, AI Helper orders and starting an AutoStop (it only fires at a bar boundary) always work, and stoplosses,
                     targets and strategies already placed still execute. In Stepwise the pause at a bar end counts as inside the window.
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

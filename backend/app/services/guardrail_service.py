@@ -636,10 +636,13 @@ def check_order_timing(session: "SimulationSession", now_ts: int | None = None) 
     )
 
 
-def enforce_order_timing(session: "SimulationSession") -> None:
+def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = False) -> None:
     """Route-level gate for the manual-action guardrails (Order timing, then the Block Rectangle): raises the 403 the UI shows as
-    'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions."""
-    blocked, reason = check_order_timing(session)
+    'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions.
+
+    `skip_timing` is for arming an AutoStop: it only ever fires at a bar boundary, which is inside the Order timing window by
+    construction, so arming it at any time is allowed. The Block Rectangle still applies to it."""
+    blocked, reason = (False, "") if skip_timing else check_order_timing(session)
     if not blocked:
         blocked, reason = check_block_rect(session)
     if blocked:

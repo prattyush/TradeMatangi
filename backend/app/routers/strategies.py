@@ -38,7 +38,8 @@ def _session_or_404(session_id: str, user_id: str | None = None):
 def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request_user_id)):
     session = _session_or_404(req.session_id, user_id)
     from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    # An AutoStop only fires at a bar boundary, so it may be armed at any time; every other strategy start is held to the window.
+    enforce_order_timing(session, skip_timing=req.strategy_type == StrategyType.AUTO_STOP)
     if getattr(session, 'session_type', 'sim') == 'real':
         from app.services.real_trading_day import state
         status = state(user_id)

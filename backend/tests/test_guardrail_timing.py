@@ -220,7 +220,7 @@ class TestRoutes:
         ("POST", "/api/orders/some-order/convert", {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0}, None),
         ("PATCH", "/api/orders/bulk-update-sl", {"session_id": SESSION, "trigger_price": 95.0}, None),
         ("PATCH", "/api/orders/bulk-convert", {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0}, None),
-        ("POST", "/api/strategies/start", {"session_id": SESSION, "strategy_type": "AutoStop", "quantity": 1}, None),
+        ("POST", "/api/strategies/start", {"session_id": SESSION, "strategy_type": "BreakEven"}, None),
         ("PATCH", "/api/strategies/some-id/price", {"session_id": SESSION, "price": 99.0}, None),
         ("PATCH", "/api/strategies/some-id/size", {"session_id": SESSION, "target_profit_size": "half"}, None),
     ])
@@ -236,3 +236,19 @@ class TestRoutes:
     async def test_cancel_all_strategies_is_never_blocked(self):
         resp = await _call("POST", "/api/strategies/cancel-all", _route_session(BAR + 60), {"session_id": SESSION})
         assert resp.status_code != 403, resp.text
+
+    async def test_autostop_can_be_armed_mid_bar(self):
+        # An AutoStop only fires at a bar boundary, so arming it is never held to the window.
+        resp = await _call("POST", "/api/strategies/start", _route_session(BAR + 60), {"session_id": SESSION, "strategy_type": "AutoStop", "quantity": 1})
+        assert resp.status_code != 403, resp.text
+
+    async def test_other_strategies_are_still_held_to_the_window(self):
+        for kind in ("BreakEven", "TargetProfit", "AggressiveStoploss"):
+            resp = await _call("POST", "/api/strategies/start", _route_session(BAR + 60), {"session_id": SESSION, "strategy_type": kind})
+            assert resp.status_code == 403 and "TIMING" in resp.json()["detail"], kind
+
+    def test_enforce_skip_timing_only_skips_the_window(self):
+        from fastapi import HTTPException
+        gsvc.enforce_order_timing(MockSession(current_time=BAR + 60), skip_timing=True)   # no error
+        with pytest.raises(HTTPException):
+            gsvc.enforce_order_timing(MockSession(current_time=BAR + 60))

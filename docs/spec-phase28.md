@@ -31,7 +31,7 @@ Plan: `docs/spec-phase28.md` sprints below. All of Phase 28 stays on `dev`; the 
 
 Decisions from the owner:
 - The window after the bar close is **10 seconds** ("10 mins" above is a typo): orders are allowed from 10 s before to 10 s after each bar close, 20 s per bar.
-- **Never held back:** Flatten / Exit All, cancel order, cancel strategy, and AIHelper / hotword orders. Targets, stoplosses and strategy exits already placed always execute.
+- **Never held back:** Flatten / Exit All, cancel order, cancel strategy, AIHelper / hotword orders, and (added to the Sprint 3 PR) **starting an AutoStop**, which only fires at a bar boundary so arming it at any time is fine for Order timing (the Block Rectangle still refuses it). Targets, stoplosses and strategy exits already placed always execute.
 - **Everything else manual is held back outside the window**, including a market or limit order that only closes a position (the guardrail exists to stop panic exits too), a stoploss placement or edit, order convert and split, bulk SL / convert, and strategy start, price and size changes.
 - **Stepwise:** the pause at a bar end counts as inside the window; orders are held back only while a bar is running.
 - "Triangle" in Block Rectangle means rectangle.

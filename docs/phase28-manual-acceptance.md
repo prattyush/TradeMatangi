@@ -9,7 +9,7 @@
 6. **Stepwise:** at the pause after a bar, orders are accepted; the Next Bar press runs the next bar and orders are refused until the next pause.
 7. **Paper** (live market hours): the window follows the wall clock, not the replayed history.
 8. Interval 5 min: the window is at xx:x4:50 to xx:x5:10 style 5-minute boundaries.
-9. AI Helper order placed mid-bar goes through.
+9. AI Helper order placed mid-bar goes through. Starting an **AutoStop** mid-bar works (it fires at the bar boundary); starting BreakEven, TargetProfit or any other strategy mid-bar is refused.
 10. Windows app: same checks with the desktop GuardRails & Block form; the refusal shows as a toast.
 11. Real trading: **dev only until tried in replay, paper, then real.**
 
