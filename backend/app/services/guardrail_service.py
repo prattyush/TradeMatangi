@@ -671,23 +671,26 @@ def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = Fa
 
 # ── In-session toggles (Phase 28 Sprint 2) ────────────────────────────────────
 
-# The guardrails that can be switched on or off during a session. The toggle sets the session's own flag, so every check keeps
-# reading `guardrail_<name>_enabled` as before; the saved user settings are never changed and the next session starts from them.
-TOGGLEABLE = ("cooldown", "ban", "maxsize", "maxentry", "mingap", "timing")
+# Every guardrail whose on / off state is reported to the screens, and the DYNAMIC ones that may be switched during a session. Only
+# Order timing is dynamic (owner, 2026-12-03): Cooldown, Ban, Max size, Max per entry and Min gap are set in Settings and stay as they
+# were when the session started, so they cannot be talked out mid-session. The toggle sets the session's own flag, so every check keeps
+# reading `guardrail_<name>_enabled`; the saved user settings are never changed and the next session starts from them.
+FLAG_NAMES = ("cooldown", "ban", "maxsize", "maxentry", "mingap", "timing")
+DYNAMIC = ("timing",)
+TOGGLEABLE = DYNAMIC
 
 
 def guardrail_flags(session: "SimulationSession") -> dict[str, bool]:
-    """Live on / off state of every toggleable guardrail."""
-    return {name: getattr(session, f"guardrail_{name}_enabled", False) is True for name in TOGGLEABLE}
+    """Live on / off state of every guardrail (the dropdown shows the non-dynamic ones locked)."""
+    return {name: getattr(session, f"guardrail_{name}_enabled", False) is True for name in FLAG_NAMES}
 
 
 def set_guardrail_active(session: "SimulationSession", name: str, active: bool) -> dict[str, bool]:
-    """Switch one guardrail on or off for this session. Raises ValueError for an unknown name, and for turning a BAN off once it has
-    fired (the dropdown must not be a way around a ban that is already in force). Returns the live flags."""
-    if name not in TOGGLEABLE:
+    """Switch one dynamic guardrail on or off for this session. Raises ValueError for any other name. Returns the live flags."""
+    if name not in DYNAMIC:
+        if name in FLAG_NAMES:
+            raise ValueError(f"'{name}' cannot be changed during a session; change it in Settings > GuardRails for the next session")
         raise ValueError(f"Unknown guardrail '{name}'")
-    if name == "ban" and not active and getattr(session, "guardrail_ban_active", False) is True:
-        raise ValueError("A BAN that has fired stays in force for the rest of the session")
     setattr(session, f"guardrail_{name}_enabled", bool(active))
     overrides = getattr(session, "guardrail_overrides", None)
     if not isinstance(overrides, dict):
@@ -698,10 +701,11 @@ def set_guardrail_active(session: "SimulationSession", name: str, active: bool) 
 
 
 def apply_overrides(session: "SimulationSession", saved: dict | None) -> None:
-    """Re-apply the toggles saved on the Sessions row after a resume re-read the user's settings."""
+    """Re-apply the dynamic toggles saved on the Sessions row after a resume re-read the user's settings. Overrides saved for a guardrail
+    that is no longer dynamic (sessions from before 2026-12-03) are ignored, so a resume never keeps one switched off."""
     session.guardrail_overrides = {}
     for name, value in (saved or {}).items():
-        if name in TOGGLEABLE:
+        if name in DYNAMIC:
             setattr(session, f"guardrail_{name}_enabled", bool(value))
             session.guardrail_overrides[name] = bool(value)
 

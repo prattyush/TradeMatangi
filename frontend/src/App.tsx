@@ -318,7 +318,6 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [isRealTradingUser, setIsRealTradingUser] = useState(false)
   // Live on / off of the guardrails that can be switched during a session (the header Guardrails menu), read from the backend session.
   const [guardrailFlags, setGuardrailFlags] = useState<Record<string, boolean>>({})
-  const [banFired, setBanFired] = useState(false)
   const [blockRect, setBlockRect] = useState<import('./services/api').BlockRect | null>(null)
   const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
   useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
@@ -332,12 +331,11 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const guardrailEventTick = guardrailPopup?.type
   const guardrailSessionId = sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null
   useEffect(() => {
-    if (!guardrailSessionId) { setGuardrailFlags({}); setBanFired(false); setBlockRect(null); disarmBlockRect(); return }
+    if (!guardrailSessionId) { setGuardrailFlags({}); setBlockRect(null); disarmBlockRect(); return }
     let cancelled = false
     api.getGuardRailStatus(guardrailSessionId).then(status => {
       if (cancelled) return
       setGuardrailFlags(status.active ?? {})
-      setBanFired(status.ban_active)
       setBlockRect(status.block_rect ?? null)
     }).catch(() => { /* the menu keeps its last state; a failed read is not worth a toast */ })
     return () => { cancelled = true }
@@ -2393,7 +2391,6 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
         {(sim.sessionState === 'running' || sim.sessionState === 'paused') && sim.sessionId && (
           <GuardrailMenu
             flags={guardrailFlags}
-            banActive={banFired || guardrailPopup?.type === 'BAN'}
             onToggle={async (name, active) => {
               try { setGuardrailFlags(await api.setSessionGuardrails(sim.sessionId!, { [name]: active })) } catch (e) { flashError(e, 'Guardrails') }
             }}

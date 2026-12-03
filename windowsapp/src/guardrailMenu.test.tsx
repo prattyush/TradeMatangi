@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import GuardrailMenu, { GUARDRAIL_MENU_ITEMS } from '../../shared/GuardrailMenu'
 
 describe('in-session guardrail menu', () => {
-  it('lists exactly the guardrails the backend lets a session toggle', () => {
-    // backend/app/services/guardrail_service.py TOGGLEABLE
+  it('lists every guardrail, and only Order timing is switchable in a session', () => {
+    // backend/app/services/guardrail_service.py FLAG_NAMES and DYNAMIC
     expect(GUARDRAIL_MENU_ITEMS.map(item => item.name)).toEqual(['cooldown', 'ban', 'maxsize', 'maxentry', 'mingap', 'timing'])
+    expect(GUARDRAIL_MENU_ITEMS.filter(item => item.dynamic).map(item => item.name)).toEqual(['timing'])
   })
 
   it('shows how many guardrails are on, and starts closed', () => {

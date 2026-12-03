@@ -28,46 +28,50 @@ class S:
 
 
 class TestService:
-    def test_toggle_sets_the_live_flag_and_records_the_override(self):
+    def test_timing_toggle_sets_the_live_flag_and_records_the_override(self):
         s = S()
         flags = gsvc.set_guardrail_active(s, "timing", True)
         assert s.guardrail_timing_enabled is True and s.guardrail_overrides == {"timing": True}
         assert flags["timing"] is True and flags["mingap"] is False
 
-    def test_toggle_off_again(self):
-        s = S(guardrail_mingap_enabled=True)
-        gsvc.set_guardrail_active(s, "mingap", False)
-        assert s.guardrail_mingap_enabled is False and s.guardrail_overrides == {"mingap": False}
+    def test_timing_toggle_off_again(self):
+        s = S(guardrail_timing_enabled=True)
+        gsvc.set_guardrail_active(s, "timing", False)
+        assert s.guardrail_timing_enabled is False and s.guardrail_overrides == {"timing": False}
+
+    def test_only_order_timing_is_dynamic(self):
+        assert gsvc.DYNAMIC == ("timing",)
+
+    @pytest.mark.parametrize("name", ["cooldown", "ban", "maxsize", "maxentry", "mingap"])
+    def test_the_other_guardrails_cannot_be_changed_in_a_session(self, name):
+        s = S(guardrail_cooldown_enabled=True, guardrail_ban_enabled=True, guardrail_maxsize_enabled=True,
+              guardrail_maxentry_enabled=True, guardrail_mingap_enabled=True)
+        with pytest.raises(ValueError, match="cannot be changed"):
+            gsvc.set_guardrail_active(s, name, False)
+        assert getattr(s, f"guardrail_{name}_enabled") is True and s.guardrail_overrides == {}
 
     def test_unknown_name_is_refused(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unknown"):
             gsvc.set_guardrail_active(S(), "block", True)
 
-    def test_a_fired_ban_cannot_be_turned_off(self):
-        s = S(guardrail_ban_enabled=True, guardrail_ban_active=True)
-        with pytest.raises(ValueError, match="BAN"):
-            gsvc.set_guardrail_active(s, "ban", False)
-        assert s.guardrail_ban_enabled is True
+    def test_resume_reapplies_the_saved_timing_override_over_the_saved_settings(self):
+        s = S(guardrail_timing_enabled=True)
+        gsvc.apply_overrides(s, {"timing": False, "bogus": True})
+        assert s.guardrail_timing_enabled is False and s.guardrail_overrides == {"timing": False}
 
-    def test_ban_can_be_turned_off_before_it_fires_and_on_again(self):
-        s = S(guardrail_ban_enabled=True)
-        gsvc.set_guardrail_active(s, "ban", False)
-        gsvc.set_guardrail_active(s, "ban", True)
-        assert s.guardrail_ban_enabled is True
-
-    def test_resume_reapplies_saved_overrides_over_the_saved_settings(self):
-        s = S(guardrail_timing_enabled=True, guardrail_mingap_enabled=False)
-        gsvc.apply_overrides(s, {"timing": False, "mingap": True, "bogus": True})
-        assert s.guardrail_timing_enabled is False and s.guardrail_mingap_enabled is True
-        assert s.guardrail_overrides == {"timing": False, "mingap": True}
+    def test_resume_ignores_overrides_saved_for_guardrails_that_are_no_longer_dynamic(self):
+        # Sessions from before 2026-12-03 could have Ban / Min gap switched off; a resume must not keep that.
+        s = S(guardrail_ban_enabled=True, guardrail_mingap_enabled=True)
+        gsvc.apply_overrides(s, {"ban": False, "mingap": False})
+        assert s.guardrail_ban_enabled is True and s.guardrail_mingap_enabled is True and s.guardrail_overrides == {}
 
     def test_resume_without_overrides_keeps_settings(self):
         s = S(guardrail_timing_enabled=True)
         gsvc.apply_overrides(s, None)
         assert s.guardrail_timing_enabled is True and s.guardrail_overrides == {}
 
-    def test_flags_report_every_toggleable_guardrail(self):
-        assert set(gsvc.guardrail_flags(S())) == set(gsvc.TOGGLEABLE)
+    def test_flags_still_report_every_guardrail(self):
+        assert set(gsvc.guardrail_flags(S())) == set(gsvc.FLAG_NAMES)
 
 
 class TestRoute:
@@ -79,9 +83,9 @@ class TestRoute:
 
     def test_toggle_and_persist(self):
         s = S()
-        resp, upsert = self._put(s, {"session_id": "tog-1", "guardrails": {"timing": True, "maxsize": True}})
+        resp, upsert = self._put(s, {"session_id": "tog-1", "guardrails": {"timing": True}})
         assert resp.status_code == 200
-        assert resp.json()["active"]["timing"] is True and s.guardrail_maxsize_enabled is True
+        assert resp.json()["active"]["timing"] is True and s.guardrail_timing_enabled is True
         upsert.assert_called_once()
 
     def test_unknown_name_applies_nothing(self):
@@ -90,10 +94,17 @@ class TestRoute:
         assert resp.status_code == 400 and s.guardrail_timing_enabled is False
         upsert.assert_not_called()
 
-    def test_fired_ban_cannot_be_disabled(self):
-        s = S(guardrail_ban_enabled=True, guardrail_ban_active=True)
-        resp, _ = self._put(s, {"session_id": "tog-1", "guardrails": {"ban": False}})
-        assert resp.status_code == 409 and s.guardrail_ban_enabled is True
+    def test_a_non_dynamic_guardrail_is_refused_and_nothing_is_applied(self):
+        s = S(guardrail_ban_enabled=True, guardrail_maxsize_enabled=True)
+        resp, upsert = self._put(s, {"session_id": "tog-1", "guardrails": {"timing": True, "ban": False}})
+        assert resp.status_code == 409 and "cannot be changed" in resp.json()["detail"]
+        assert s.guardrail_ban_enabled is True and s.guardrail_timing_enabled is False
+        upsert.assert_not_called()
+
+    def test_switching_a_non_dynamic_guardrail_on_is_refused_too(self):
+        s = S()
+        resp, _ = self._put(s, {"session_id": "tog-1", "guardrails": {"mingap": True}})
+        assert resp.status_code == 409 and s.guardrail_mingap_enabled is False
 
     def test_other_users_session_is_404(self):
         s = S(user_id="someone-else")

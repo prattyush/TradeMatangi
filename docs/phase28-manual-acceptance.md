@@ -18,8 +18,8 @@
 1. Start a replay session. The header shows **Guardrails (n) ▾** next to BLOCK (website) or the Block button (Windows app).
 2. Tick **Order timing**: it applies at once; place an order mid-bar and it is refused. Untick it: a confirmation appears; **Turn off** lets the order through, **Keep on** leaves it.
 3. Open Settings: the saved Order timing setting is unchanged. Start a new session: it starts from the saved settings, not the toggles.
-4. Toggle Min gap on, stop the session's tab or refresh, resume the session: the toggle is still on.
-5. Trigger a BAN (or set a tiny capital loss limit): the **Ban** row is locked and cannot be switched off.
+4. Toggle Order timing on, refresh the page (or reopen the Windows app), resume the session: the toggle is still on.
+5. (Changed 2026-12-03) Only Order timing is dynamic. Open the dropdown: Cooldown, Ban, Max size, Max per entry and Min gap show their state with a **locked** tag and their boxes cannot be ticked or unticked; hovering one says to change it in Settings > GuardRails for the next session. Change one of them in Settings and start a new session: it applies there.
 6. Paper and Real: the same menu works; **dev only until tried in replay, paper, then real.**
 
 ## C. Block Rectangle (Sprint 3)
