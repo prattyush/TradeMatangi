@@ -52,6 +52,10 @@ bash scripts/build-android-phone.sh   # debug APK (needs JDK 21 and ~/Android/Sd
 ```
 Docs: `docs/architecture-phone.md`, `docs/spec-phase24-android-plan.md`. The phone app lives on one branch with one PR into `dev`.
 
+### Scripts
+
+`scripts/` holds the start/stop scripts, maintenance tools (`backup-ddb.py`, `reset-sessions.py`, `cleanup-real-session.py`), data builders, broker probes and the `.mjs` browser checks. `docs/scripts-review.md` says what each one does and whether it is still valid (reviewed 2026-12-03). Maintenance scripts use the backend's own database settings (`DYNAMODB_LOCAL_ENDPOINT`; port 8001 is the throwaway test database, 8000 is the real data copy).
+
 ### TypeScript check
 
 ```bash

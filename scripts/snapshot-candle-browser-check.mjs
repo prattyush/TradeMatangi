@@ -15,7 +15,7 @@ await build({stdin:{contents:`
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{init}from'klinecharts';
 import Viewer from '${root}/shared/analysis/EventSnapshotViewer';
 import Chart from '${root}/windowsapp/src/AnalysisChart';import{AnalysisProvider}from'${root}/shared/analysis/environment';
-import '${root}/windowsapp/src/desktopAnalysis.css';
+import '${root}/shared/analysis/kline/desktopAnalysis.css';
 const start=Date.parse('2026-10-09T09:15:00Z')/1000;
 window.start=start;window.reads=[];
 const rows=Array.from({length:50},(_,i)=>({time:start+i*180,open:100,high:200,low:80,close:140}));

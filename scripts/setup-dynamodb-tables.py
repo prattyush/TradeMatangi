@@ -1,27 +1,25 @@
 #!/usr/bin/env python3
 """
-Create all DynamoDB Local tables for TradeMatangi.
+Create the core DynamoDB tables for TradeMatangi.
 Run once after starting DynamoDB Local:
     python scripts/setup-dynamodb-tables.py
+
+The database is the backend's own (app.services.db): USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT (default http://localhost:8000)
+and DYNAMODB_REGION apply, so for the throwaway test database use
+    DYNAMODB_LOCAL_ENDPOINT=http://localhost:8001 python scripts/setup-dynamodb-tables.py
+The target is printed first. Some tables are not here on purpose: the backend creates them the first time it needs them
+(BrokerProtectionRecovery, BrokerTokens, DesktopRefreshTokens, RealTradingWhitelist, SessionGroups, UserSettings, WalletLedgers).
 """
-import configparser
-import boto3
+import os
+import sys
 from botocore.exceptions import ClientError
 
-ENDPOINT_URL = "http://localhost:8000"
-REGION = "us-east-1"
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "backend"))
+os.environ.setdefault("DATA_DIR", os.path.join(ROOT, "data"))
+from app.services.db import get_dynamodb_client
 
-config = configparser.ConfigParser()
-config.read("data/accesskeys.ini")
-aws_cfg = config["aws"]
-
-dynamodb = boto3.client(
-    "dynamodb",
-    endpoint_url=ENDPOINT_URL,
-    region_name=REGION,
-    aws_access_key_id=aws_cfg.get("aws_access_key_id", "fakeKey"),
-    aws_secret_access_key=aws_cfg.get("aws_secret_access_key", "fakeSecret"),
-)
+dynamodb = get_dynamodb_client()
 
 TABLES = [
     {
@@ -596,6 +594,6 @@ def create_tables():
 
 
 if __name__ == "__main__":
-    print("Setting up DynamoDB Local tables...")
+    print(f"Setting up tables on {dynamodb.meta.endpoint_url or 'AWS'} ({dynamodb.meta.region_name}) ...")
     create_tables()
     print("Done.")
