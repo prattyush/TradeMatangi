@@ -31,3 +31,17 @@
 6. Stepwise with a 3-min bar and a 3-min chart: the block lifts at the pause when the bar closes outside the box.
 7. Refresh the page or resume the session while a box is active: the block is still on.
 8. Both chart types (Lightweight and KLine) and the Windows app: the same flow. **Dev only until tried in replay, paper, then real.**
+
+## D. Label before restart guardrail (Sprint 4)
+1. Settings > GuardRails > LABEL BEFORE RESTART: tick Replay, save. Run a replay with two closed trades, stop it **without labelling**. Start another Replay: refused with a toast that names the session ("GUARDRAIL:LABELS ..."). The same in the Windows app.
+2. Label both trades in Analysis > Label Trades. Start a Replay again: it works.
+3. A Stepwise or Paper start is unaffected while only Replay is ticked; tick Stepwise and the same rule applies to Stepwise sessions only (a Replay with unlabelled trades does not block a Stepwise start).
+4. A session with only an open position, a session still running or paused, a Strategy Practice run, and anything created before you ticked the box never block. Resuming an unlabelled session works.
+5. Real trading is never blocked and its unlabelled trades never count.
+6. Untick and tick again: older sessions no longer count (the box remembers when it was switched on).
+
+## E. Restart script (Sprint 5)
+1. `python scripts/reset-sessions.py --email you@example.com --type sim --from 2026-11-01 --to 2026-11-30` lists the sessions and counts and deletes nothing.
+2. Stop the backend, add `--backend-stopped`, confirm: a backup file is written, the sessions disappear from Analysis, the simulation wallet for those days is rebuilt, other types, other dates, swing and real sessions are untouched.
+3. `python scripts/backup-ddb.py restore <backup> --backend-stopped` brings them back.
+

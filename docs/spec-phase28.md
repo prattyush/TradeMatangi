@@ -23,6 +23,15 @@ Feel free to decide the UI. Just that these guardrails can be enabled and disabl
 
 It is a guardrail with requires, users draw a rectangle on the chart, the condition is that the price should be inside the triangle when drawn. Once the drawing is complete, it would block any order placement, until the price crosses the boundaries of the rectangle, but only at the end of bar. So, if the high of the bar crosses the boundary but the close doesn't, it will remain blocked.
 
+
+### Restart script (owner's requirement, 2026-12-03)
+
+Can you make a script, given the user name and the type (simulated, stepwise, paper), that deletes all entries between a start and an end date. Basically, it is a way to restart.
+
+### Label before restart guardrail (owner's requirement, 2026-12-03)
+
+Introduce a new guardrail which does not allow starting another session of the type if any trading session does not have all its trades labelled. In the settings, the user will have an option to select simulated, stepwise or paper. Real trading sessions are exempted.
+
 ---
 
 ## Decisions and status (2026-12-03)
@@ -66,3 +75,18 @@ Decisions from the owner: it refuses **the same actions as Order timing** (place
 - **Code:** `guardrail_service` (Block Rectangle section), `routers/guardrails.py`, `shared/charts/blockRectArm.ts` (arming; reported from `KLineChart.tsx` `onDrawEnd` and the Lightweight controller `finish`), `shared/GuardrailMenu.tsx`.
 - **Tests:** `backend/tests/test_guardrail_blockrect.py` (27), `windowsapp/src/blockRectArm.test.ts` (5).
 - **Not built:** the drawn rectangle is not recoloured red while active (the Guardrails button turns red and lists the limits instead); deleting the drawn rectangle from the chart does not clear the block (use *Remove block*).
+
+### Sprint 4 — Label before restart guardrail (planned; built on branch `feat/guardrail-label-gate`)
+Decisions from the owner (2026-12-03):
+- **Settings:** `guardrail_labels_sim`, `guardrail_labels_stepwise`, `guardrail_labels_paper` (tick boxes in Settings > GuardRails and the desktop GuardRails & Block form, default off). Real is never gated and never counted.
+- **What blocks:** starting a new session of a ticked type is refused (403 `GUARDRAIL:LABELS: ...`, naming the sessions) while an earlier **finished session of the same type** has a **closed round trip without a label**. Open positions, sessions without trades, sessions still running or paused, practice runs, shared and swing sessions never block. Resuming a session is not a new start.
+- **How far back:** only sessions created **after the type was switched on**. The server stores `guardrail_labels_<type>_since` (epoch ms) when the box goes off to on and clears it when it goes off, so old history never locks the owner out.
+- **Label rule:** the same as the day score's `pending_labels`: a closed cycle with no label. Code: `label_gate_service`, enforced at `routers/simulation.py` start, `desktop_replay` start and the desktop paper start.
+- A storage read failure lets the start through (logged): an outage must not lock trading.
+
+### Sprint 5 — Restart script (planned; built on branch `feat/reset-sessions-script`)
+Decisions from the owner (2026-12-03):
+- `scripts/reset-sessions.py --email|--user-id --type sim|stepwise|paper (repeatable) --from DATE --to DATE`; the dates are **market dates**, inclusive. `real` is refused.
+- Read-only listing by default; deleting needs `--backend-stopped` and a typed confirmation; a verified backup is written first (`--no-backup` for admins), using `ddb_maintenance`.
+- Deletes the sessions with their trades, orders, strategies, labels, behaviour marks, snapshots, video links, what-ifs and AI records; rebuilds the shared simulation wallet for the affected days, clears the paper wallet entry and the stored day scores of days left with no session. Notes, TODOs, drawings, Deep Dive marks and Patterns are kept.
+- The user is given by `--email` (resolved through `Users.EmailIndex`, like `cleanup-real-session.py`) or `--user-id`; there is no unique user name to look up.
