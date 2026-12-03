@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Restart: delete a user's Replay, Stepwise or Paper sessions between two market dates, with a verified backup.
+
+Lists first (read-only). Deleting needs --backend-stopped and a typed confirmation. Real sessions are never touched. Stop all backend
+instances before deletion and restoration. Configuration and AWS credentials are those of the backend. See docs/ddb-maintenance.md.
+"""
+import argparse
+from collections import Counter
+from datetime import date
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+from app.services import ddb_maintenance as maintenance
+
+
+def iso(value):
+    return date.fromisoformat(value).isoformat()
+
+
+def describe(client, selected):
+    print(f"\n{len(selected)} session(s) will be deleted:")
+    print("  Date | Type | Symbol | Trades | Labels | Session ID")
+    for raw in selected:
+        row = maintenance.native(raw)
+        sid = row["session_id"]
+        trades = len(maintenance.query(client, "Trades", "session_id", sid))
+        labels = len(maintenance.query(client, "TradeLabels", "session_id", sid)) if "TradeLabels" in maintenance.tables(client) else 0
+        practice = " [practice]" if row.get("practice") else ""
+        print(f"  {row.get('date')} | {row.get('session_type', 'sim')} | {row.get('symbol')}{practice} | {trades} | {labels} | {sid}")
+
+
+def rebuild_sim_wallets(user_id, days):
+    """Replay and Stepwise share one funds ledger per day: rebuild it from the sessions that remain (the sim days left with others)."""
+    from app.services import wallet_service
+    for day in sorted(days):
+        try:
+            wallet_service.recalculate_sim_ledger_for_date(user_id, day)
+            print(f"Rebuilt the Replay / Stepwise funds of {day} from the remaining sessions.")
+        except Exception as error:  # the deletion is already verified; say what is left to do
+            print(f"Could not rebuild the funds of {day} ({error}); set them in Settings > Wallet after the backend starts.", file=sys.stderr)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    identity = parser.add_mutually_exclusive_group(required=True)
+    identity.add_argument("--email", help="Account email; resolved through Users.EmailIndex")
+    identity.add_argument("--user-id", help="Internal UUID (alternative to --email)")
+    parser.add_argument("--type", dest="types", action="append", required=True, choices=maintenance.RESTART_TYPES,
+                        help="Session type to delete: sim (Replay), stepwise or paper; repeat for several. Real is never allowed.")
+    parser.add_argument("--from", dest="start", required=True, type=iso, help="First market date, YYYY-MM-DD (inclusive)")
+    parser.add_argument("--to", dest="end", required=True, type=iso, help="Last market date, YYYY-MM-DD (inclusive)")
+    parser.add_argument("--skip-practice", action="store_true", help="Keep Strategy Practice runs")
+    parser.add_argument("--backend-stopped", action="store_true", help="Confirm every backend instance using this DB is stopped; needed to delete")
+    parser.add_argument("--no-backup", action="store_true", help="Admin only: skip the verified backup (no rollback). Requires --backend-stopped.")
+    parser.add_argument("--backup-dir", type=Path, default=ROOT / "data" / "backups")
+    args = parser.parse_args(argv)
+    if args.start > args.end:
+        parser.error("--from must not be after --to")
+    from app.services.db import get_dynamodb_client
+    client = get_dynamodb_client()
+    print(f"Database: {maintenance.target(client)}")
+    user_id = maintenance.user_id_for_email(client, args.email) if args.email is not None else args.user_id
+    print(f"Account: {args.email.strip().lower() if args.email else user_id} | User ID: {user_id}")
+    types = sorted(set(args.types))
+    print(f"Types: {', '.join(types)} | market dates {args.start} to {args.end}")
+    selected = maintenance.list_sessions_between(client, user_id, types, args.start, args.end, args.skip_practice)
+    if not selected:
+        print("No matching sessions.")
+        return 0
+    describe(client, selected)
+    all_rows = maintenance.query_index(client, "Sessions", "UserIdIndex", "user_id", user_id)
+    def progress(message):
+        print(message, flush=True)
+    changes, sim_dates = maintenance.restart_inventory(client, user_id, selected, all_rows, progress=progress)
+    print(f"Records to delete or change: {dict(Counter(c['table'] for c in changes))}")
+    print("Kept: day notes, TODOs, drawings, Deep Dive marks, Patterns, other types, other dates, swing and Real sessions.")
+    if not args.backend_stopped:
+        print("Read-only listing. Stop all backend instances and add --backend-stopped to enable deletion.")
+        return 0
+    expected = f"reset {len(selected)}"
+    if input(f"\nType '{expected}' to back up and delete these sessions, or press Enter to exit: ").strip() != expected:
+        print("Nothing deleted.")
+        return 0
+    if args.no_backup:
+        maintenance.delete_inventory(client, changes, progress=progress)
+        print("Sessions deleted (no backup taken).")
+    else:
+        path = maintenance.save_backup(client, changes, args.backup_dir, "reset-sessions")
+        print(f"Verified backup: {path}", flush=True)
+        try:
+            maintenance.delete_inventory(client, changes, maintenance.load_backup(path), progress=progress)
+            if maintenance.list_sessions_between(client, user_id, types, args.start, args.end, args.skip_practice):
+                raise RuntimeError("Sessions remain after the reset")
+        except Exception:
+            print(f"Reset incomplete. Keep backend stopped. Restore using:\npython scripts/backup-ddb.py restore {path} --backend-stopped", file=sys.stderr)
+            raise
+        print("Sessions deleted and verified.")
+        print(f"Backup retained: {path}")
+    rebuild_sim_wallets(user_id, sim_dates)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)

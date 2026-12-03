@@ -84,7 +84,7 @@ Decisions from the owner (2026-12-03):
 - **Label rule:** the same as the day score's `pending_labels`: a closed cycle with no label. Code: `label_gate_service`, enforced at `routers/simulation.py` start, `desktop_replay` start and the desktop paper start.
 - A storage read failure lets the start through (logged): an outage must not lock trading.
 
-### Sprint 5 — Restart script (planned; built on branch `feat/reset-sessions-script`)
+### Sprint 5 — Restart script (built on branch `feat/reset-sessions-script`)
 Decisions from the owner (2026-12-03):
 - `scripts/reset-sessions.py --email|--user-id --type sim|stepwise|paper (repeatable) --from DATE --to DATE`; the dates are **market dates**, inclusive. `real` is refused.
 - Read-only listing by default; deleting needs `--backend-stopped` and a typed confirmation; a verified backup is written first (`--no-backup` for admins), using `ddb_maintenance`.
@@ -92,3 +92,5 @@ Decisions from the owner (2026-12-03):
 - The user is given by `--email` (resolved through `Users.EmailIndex`, like `cleanup-real-session.py`) or `--user-id`; there is no unique user name to look up.
 - **Built:** `backend/app/services/label_gate_service.py`; the check runs in `routers/simulation._enforce_labels_before_start`, called at the top of `start_with_paper_claim` (sim and stepwise) and before the paper claim when the paper context is new (an existing paper session is a resume); `desktop_trading` start and resume reach it through the same function. Website Settings > GuardRails has a LABEL BEFORE RESTART section and the desktop form three tick boxes; the refusal shows as a "Label Trades First" toast on the website. Tests: `backend/tests/test_guardrail_labels.py` (25), `windowsapp/src/guardrailSettings.test.ts`.
 - **Not covered:** a session left running (not stopped) never counts, so stop a run to have it checked; with several server processes only the process holding a session knows it is running.
+- **Built:** `scripts/reset-sessions.py` with `ddb_maintenance.list_sessions_between`, `restart_extras` and `restart_inventory` (wallet and day-score changes are part of the backup, so a restore brings them back; `session_inventory` no longer scans `WalletLedgers` for non-Real sessions). Usage and what is kept: `docs/ddb-maintenance.md`. Tests: `backend/tests/test_reset_sessions_script.py` (17, Moto).
+- **Not covered:** the legacy `Wallet` table is left alone; the confirmation is typed (`reset N`), there is no interactive picker.

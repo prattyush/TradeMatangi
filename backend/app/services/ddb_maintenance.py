@@ -240,7 +240,7 @@ def session_inventory(client, selected, progress=None):
         notify(f"  {name}: {len(rows)} record(s)")
         for item in rows:
             add(name, item)
-    if "WalletLedgers" in available:
+    if "WalletLedgers" in available and row.get("session_type") == "real":  # the real-session slot rows only exist for Real
         notify("Reading WalletLedgers for the session (full scan) ...")
         for item in scan_equal(client, "WalletLedgers", "session_id", sid):
             data = native(item)
@@ -320,3 +320,100 @@ def delete_inventory(client, changes, backup=None, progress=None):
                                + ("; restore the backup before restarting" if backup is not None
                                   else "; no backup exists to restore from"))
     notify("Deletion verified.")
+
+
+# ── Restart (Phase 28, Sprint 5): delete a user's Replay / Stepwise / Paper sessions between two market dates ──
+
+RESTART_TYPES = ("sim", "stepwise", "paper")
+WALLET_KIND = {"sim": "sim", "stepwise": "sim", "paper": "paper"}  # Replay and Stepwise share one dated ledger, Paper has its own
+
+
+def list_sessions_between(client, user, types, start, end, skip_practice=False):
+    """The user's own intraday sessions of ``types`` whose market date lies in [start, end] (ISO dates, inclusive), oldest first.
+    Real, swing, real preparation records and broker projections are never listed."""
+    if set(types) - set(RESTART_TYPES):
+        raise ValueError("Only Replay (sim), Stepwise and Paper sessions can be restarted; Real is never touched")
+    rows = query_index(client, "Sessions", "UserIdIndex", "user_id", user)
+    keep = []
+    for raw in rows:
+        r = native(raw)
+        if (r.get("session_type", "sim") in types and start <= str(r.get("date", "")) <= end
+                and r.get("trading_style", "intraday") == "intraday"
+                and r.get("record_type") not in ("real_preparation", "swing_portfolio")
+                and not str(r["session_id"]).startswith("broker-day:")
+                and not (skip_practice and r.get("practice"))):
+            keep.append(raw)
+    return sorted(keep, key=lambda r: (native(r).get("date", ""), str(native(r).get("created_at", "")), native(r)["session_id"]))
+
+
+def query_prefix(client, table, hash_name, hash_value, sort_name, prefix):
+    return pages(client, "query", TableName=table, ConsistentRead=True,
+                 KeyConditionExpression="#h = :h AND begins_with(#s, :p)",
+                 ExpressionAttributeNames={"#h": hash_name, "#s": sort_name},
+                 ExpressionAttributeValues={":h": {"S": hash_value}, ":p": {"S": prefix}})
+
+
+def restart_extras(client, user, selected, all_rows):
+    """Wallet and day-score changes that go with deleting ``selected`` sessions, as inventory changes (so they are backed up and
+    restored with the rest). Returns (changes, sim_dates): ``sim_dates`` are days whose shared Replay / Stepwise wallet still has
+    other sessions and must be rebuilt from them after the deletion (``wallet_service.recalculate_sim_ledger_for_date``).
+
+    - Wallet: for each (ledger, day) with no session left on it, the balance goes back to the day's opening balance
+      (``initial_balance``); a Paper day also loses its claim and fill-receipt rows (``paper:<day>:...``), which point at the deleted
+      sessions. A day that still has other sessions on the same ledger is left for the rebuild.
+    - Day scores: the stored rows of a (day, type) left with no session are removed (they would show a score for nothing).
+    Notes, TODOs, drawings, Deep Dive marks and Patterns are the user's own and are not touched."""
+    available = set(tables(client))
+    gone = {native(r)["session_id"] for r in selected}
+    kept = [native(r) for r in all_rows if native(r)["session_id"] not in gone
+            and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in RESTART_TYPES]
+    pairs = {(native(r).get("session_type", "sim"), native(r)["date"]) for r in selected}
+    changes, sim_dates = [], set()
+    if "WalletLedgers" in available:
+        schema = client.describe_table(TableName="WalletLedgers")["Table"]
+        for kind, day in sorted({(WALLET_KIND[t], d) for t, d in pairs}):
+            ledger = f"{kind}:{day}"
+            remaining = any(WALLET_KIND[r.get("session_type", "sim")] == kind and r["date"] == day
+                            and (r.get("wallet_ledger_id") or ledger) == ledger for r in kept)
+            item = get(client, "WalletLedgers", schema, {"user_id": {"S": user}, "ledger_id": {"S": ledger}})
+            if remaining:
+                if kind == "sim":
+                    sim_dates.add(day)
+                    if item:
+                        changes.append({"table": "WalletLedgers", "before": item, "after": item})  # backed up; rebuilt after the delete
+                continue
+            if item and native(item).get("initial_balance") is not None:
+                after = {**item, "current_balance": item["initial_balance"]}
+                if after != item:
+                    changes.append({"table": "WalletLedgers", "before": item, "after": after})
+            if kind == "paper":
+                for extra in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", ledger + ":"):
+                    changes.append({"table": "WalletLedgers", "before": extra, "after": None})
+    if "DayScores" in available:
+        for kind, day in sorted(pairs):
+            if any(r.get("session_type", "sim") == kind and r["date"] == day for r in kept):
+                continue
+            for item in query_prefix(client, "DayScores", "user_id", user, "date", f"{day}#{kind}"):
+                sort_key = native(item)["date"]
+                if sort_key == f"{day}#{kind}" or sort_key.startswith(f"{day}#{kind}#"):
+                    changes.append({"table": "DayScores", "before": item, "after": None})
+    return changes, sim_dates
+
+
+def restart_inventory(client, user, selected, all_rows, progress=None):
+    """Everything to delete or change for the selected sessions: their records, the wallet and day-score effects, session roots last."""
+    notify = progress or (lambda message: None)
+    changes = []
+    for number, row in enumerate(selected, 1):
+        notify(f"Session {number} of {len(selected)}: {native(row)['session_id']}")
+        changes.extend(session_inventory(client, row, progress=None))
+    extras, sim_dates = restart_extras(client, user, selected, all_rows)
+    changes.extend(extras)
+    seen, unique = set(), []
+    for change in changes:  # a record found twice is applied once
+        schema_key = (change["table"], json.dumps(change["before"], sort_keys=True))
+        if schema_key not in seen:
+            seen.add(schema_key)
+            unique.append(change)
+    return sorted(unique, key=lambda c: c["table"] == "Sessions"), sim_dates
+
