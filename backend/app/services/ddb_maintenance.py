@@ -417,3 +417,47 @@ def restart_inventory(client, user, selected, all_rows, progress=None):
             unique.append(change)
     return sorted(unique, key=lambda c: c["table"] == "Sessions"), sim_dates
 
+
+# ── Replay / Stepwise wallet chain (Phase 28, Sprint 5b) ──
+
+def sim_chain_changes(client, user, start=None, end=None):
+    """Re-chain a user's dated Replay / Stepwise ledgers so each day opens at the previous day's close.
+
+    A new day is seeded once, from the previous day's balance at that moment (``practice_wallets.read``). Deleting or resetting
+    sessions later leaves the days after it holding the old, larger or smaller balance. Walking the days in date order, a day that
+    was not set by hand (no ``reset_at``) gets the previous day's current balance as its ``initial_balance``, and its
+    ``current_balance`` moves by the same amount (the day's own trades are additive, so they are kept). A day set by hand keeps its
+    own starting amount. ``start`` / ``end`` (market dates) limit which days change; earlier days only supply the carry.
+
+    Returns (changes, rows): ``changes`` are WalletLedgers inventory changes (before / after, backed up and restorable) and ``rows``
+    describes every day for printing: (date, initial_before, initial_after, current_before, current_after, by_hand)."""
+    from decimal import Decimal
+    if "WalletLedgers" not in tables(client):
+        return [], []
+    ledgers = []
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", "sim:"):
+        row = native(raw)
+        day = row["ledger_id"][4:]
+        if len(day) == 10 and row["ledger_id"].count(":") == 1 and "current_balance" in row:
+            ledgers.append((day, raw, row))
+    ledgers.sort(key=lambda entry: entry[0])
+    changes, rows, carry = [], [], None
+    cents = Decimal("0.01")
+    for day, raw, row in ledgers:
+        initial = Decimal(str(row.get("initial_balance", row["current_balance"])))
+        current = Decimal(str(row["current_balance"]))
+        by_hand = bool(row.get("reset_at"))
+        in_range = (start is None or day >= start) and (end is None or day <= end)
+        new_initial = initial
+        if in_range and not by_hand and carry is not None:
+            new_initial = carry
+        new_current = (current + new_initial - initial).quantize(cents)
+        new_initial = new_initial.quantize(cents)
+        if new_initial != initial or new_current != current:
+            plain = lambda amount: format(amount.normalize(), "f")  # DynamoDB stores 12500, not 12500.00
+            after = {**raw, "initial_balance": {"N": plain(new_initial)}, "current_balance": {"N": plain(new_current)}}
+            changes.append({"table": "WalletLedgers", "before": raw, "after": after})
+        rows.append((day, initial, new_initial, current, new_current, by_hand))
+        carry = new_current
+    return changes, rows
+
