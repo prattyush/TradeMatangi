@@ -230,6 +230,26 @@
    "status": "current"
   },
   {
+   "file": "desktop-settings-ui-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop settings ui check",
+   "summary": "Desktop Settings tabs as cards and rows, GuardRails switches and payload. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-settings-ui-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
    "file": "desktop-strategy-menu-check.mjs",
    "category": "Browser acceptance checks",
    "title": "desktop strategy menu check",

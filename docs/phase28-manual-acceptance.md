@@ -75,3 +75,8 @@
 ## E5. Fresh start with no sessions left (Sprint 5d)
 1. With no Replay or Stepwise sessions after the date, `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from <date> --to <last date> --fresh-wallets` lists the wallets it would remove (read-only).
 2. Stop the backend, add `--backend-stopped`, type `fresh N`: a backup is written and the wallets after `<date>` are gone. `backup-ddb.py restore <backup> --backend-stopped` brings them back and reports "Restore complete and verified".
+
+## E6. Desktop Settings look (Sprint 8; needs a Windows rebuild)
+1. Open Settings > GuardRails: one card per guardrail, readable labels, hints under the titles. Switch Cooldown off: its fields grey out; switch it on again. In Max size, change "Limit as" between Percentage and Fixed amount: only the matching amount shows.
+2. Change a few values (a switch, a number, a mode), press Save settings, reopen Settings: they are kept, and a new session obeys them (for example the Block duration).
+3. Click through General, Trading, Analytics, Strategies, Desktop Options, Sharing, Drawing & Display, Admin, Scripts and Profile: nothing overlaps or runs off the window, also in a narrow window; Reset wallet, Connect Kotak Neo and Change password still work.
