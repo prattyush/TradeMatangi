@@ -45,7 +45,7 @@ import {
 import { orderLineLabel, orderPrice } from "./orderLineLabel";
 import { TradingOverlayRegistry } from "./tradingOverlays";
 import { drawingTools, indicatorLabel, indicatorUnavailable, overlayIndicators } from "./catalogue";
-import { drawingExtendData, newDrawingFields, NO_PRICE_TAG, overlayName, textExtendData } from "./klineDrawingModel";
+import { drawingExtendData, newDrawingFields, NO_AXIS_TAGS, overlayName, textExtendData } from "./klineDrawingModel";
 import { registerFibSegmentOverlay } from "./klineFibSegment";
 import { registerTextOverlay } from "./klineText";
 import { registerRiskRewardOverlay } from "./klineRiskReward";
@@ -1496,7 +1496,7 @@ export function KLineChart({
     const id = chartRef.current?.createOverlay({
       id: record.drawing_id,
       name: overlayName(record.drawing.tool),
-      ...NO_PRICE_TAG,
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       extendData: drawingExtendData(record.drawing, settings),
       onDoubleClick: (event: any) => editText(event.overlay.id),
@@ -1809,7 +1809,7 @@ export function KLineChart({
     );
     const id = chartRef.current?.createOverlay({
       name,
-      ...NO_PRICE_TAG,
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       extendData: nextTool === "Text" ? { text: "", color: lineColor } : drawingExtendData({ tool: nextTool }, settings),
       onDoubleClick: (event: any) => editText(event.overlay.id),
