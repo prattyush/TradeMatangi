@@ -14,6 +14,7 @@ from fastapi import Depends
 from app.models.schemas import (
     TriggerBlockRequest,
     SessionGuardrailToggleRequest,
+    BlockRectRequest,
     GuardRailStatusResponse,
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
@@ -64,6 +65,50 @@ def set_session_guardrails(req: SessionGuardrailToggleRequest, user_id: str = De
     return {"active": toggle_session_guardrails(session, req.guardrails)}
 
 
+def draw_block_rect(session, req: BlockRectRequest) -> dict:
+    """Start the Block Rectangle on a session (shared by the website and desktop routes)."""
+    from app.routers.trading import _get_price_for_right
+    from app.services.guardrail_service import set_block_rect
+    if getattr(session, "guardrail_ban_active", False) is True:
+        raise HTTPException(status_code=409, detail="BAN guardrail is already active")
+    if session.current_time is None:
+        raise HTTPException(status_code=400, detail="Simulation has not started yet")
+    price = _get_price_for_right(session, req.right)
+    try:
+        rect = set_block_rect(
+            session, right=req.right, strike=req.strike, expiry=req.expiry, price_min=req.price_min, price_max=req.price_max,
+            interval_secs=req.interval_secs, current_price=price if isinstance(price, (int, float)) else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sim_svc._upsert_session_to_db(session)
+    return rect
+
+
+def remove_block_rect(session) -> None:
+    from app.services.guardrail_service import clear_block_rect
+    clear_block_rect(session)
+    sim_svc._upsert_session_to_db(session)
+
+
+@router.put("/block-rect")
+def put_block_rect(req: BlockRectRequest, user_id: str = Depends(get_request_user_id)):
+    """Draw the block box for the running session (replaces the previous one)."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"block_rect": draw_block_rect(session, req)}
+
+
+@router.delete("/block-rect")
+def delete_block_rect(session_id: str, user_id: str = Depends(get_request_user_id)):
+    """Clear the block box: the user can always take their own box away."""
+    session = sim_svc.get_session(session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    remove_block_rect(session)
+    return {"block_rect": None}
+
+
 @router.get("/status")
 def get_status(session_id: str):
     """Return current guardrail state for a session."""
@@ -82,6 +127,7 @@ def get_status(session_id: str):
     from app.services.guardrail_service import guardrail_flags
     return GuardRailStatusResponse(
         active=guardrail_flags(session),
+        block_rect=getattr(session, "block_rect", None) if isinstance(getattr(session, "block_rect", None), dict) else None,
         block_active=block_active,
         block_until_bar=session.guardrail_block_until_bar,
         ban_active=session.guardrail_ban_active,

@@ -18,11 +18,18 @@ interface Props {
   /** Called with the new state; switching a guardrail ON applies at once, switching one OFF asks first. */
   onToggle: (name: string, active: boolean) => void | Promise<void>
   disabled?: boolean
+  /** The Block Rectangle box drawn this session (`active` false once a bar has closed outside it). */
+  blockRect?: { price_min: number; price_max: number; right?: string | null; active?: boolean } | null
+  /** "Draw block rectangle" was pressed and the next rectangle drawn on a chart becomes the box. */
+  blockRectArmed?: boolean
+  onDrawBlockRect?: () => void
+  onCancelBlockRect?: () => void
+  onClearBlockRect?: () => void | Promise<void>
 }
 
 /** A header dropdown of tick boxes for turning guardrails on or off during a trading session (Phase 28). Shared by the website and the
  * Windows app; it only reports the toggle, the host sends it to the backend and passes the confirmed flags back. */
-export default function GuardrailMenu({ flags, banActive = false, onToggle, disabled = false }: Props) {
+export default function GuardrailMenu({ flags, banActive = false, onToggle, disabled = false, blockRect = null, blockRectArmed = false, onDrawBlockRect, onCancelBlockRect, onClearBlockRect }: Props) {
   const [open, setOpen] = useState(false)
   const [confirmOff, setConfirmOff] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -42,7 +49,8 @@ export default function GuardrailMenu({ flags, banActive = false, onToggle, disa
     setBusy(true)
     try { await onToggle(name, active) } finally { setBusy(false); setConfirmOff(null) }
   }
-  const onCount = GUARDRAIL_MENU_ITEMS.filter(item => flags[item.name]).length
+  const boxActive = Boolean(blockRect && blockRect.active !== false)
+  const onCount = GUARDRAIL_MENU_ITEMS.filter(item => flags[item.name]).length + (boxActive ? 1 : 0)
 
   return (
     <div ref={root} style={{ position: 'relative', display: 'inline-block' }} data-testid="guardrail-menu">
@@ -50,7 +58,7 @@ export default function GuardrailMenu({ flags, banActive = false, onToggle, disa
         type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
         title="Turn guardrails on or off for this session"
         onClick={() => setOpen(value => !value)}
-        style={{ background: '#161b22', border: '1px solid #30363d', color: '#e6edf3', borderRadius: 6, padding: '4px 10px', fontSize: 12, cursor: disabled ? 'default' : 'pointer', fontWeight: 600 }}
+        style={{ background: boxActive ? '#3d1f1f' : '#161b22', border: `1px solid ${boxActive ? '#f85149' : '#30363d'}`, color: '#e6edf3', borderRadius: 6, padding: '4px 10px', fontSize: 12, cursor: disabled ? 'default' : 'pointer', fontWeight: 600 }}
       >
         Guardrails ({onCount}) ▾
       </button>
@@ -82,6 +90,28 @@ export default function GuardrailMenu({ flags, banActive = false, onToggle, disa
               </div>
             )
           })}
+          {onDrawBlockRect && (
+            <div style={{ borderTop: '1px solid #21262d', marginTop: 4, padding: '6px 8px', fontSize: 12 }} data-testid="guardrail-block-rect">
+              <div style={{ color: '#e6edf3', marginBottom: 4 }}>Block rectangle</div>
+              {boxActive && blockRect ? (
+                <>
+                  <div style={{ color: '#f85149', fontSize: 11, marginBottom: 4 }}>
+                    Orders blocked until a bar closes above {blockRect.price_max.toFixed(2)} or below {blockRect.price_min.toFixed(2)}{blockRect.right ? ` (${blockRect.right} chart)` : ''}
+                  </div>
+                  <button type="button" onClick={() => void onClearBlockRect?.()} style={{ fontSize: 11, cursor: 'pointer' }}>Remove block</button>
+                </>
+              ) : blockRectArmed ? (
+                <>
+                  <div style={{ color: '#f0883e', fontSize: 11, marginBottom: 4 }}>Pick the Rectangle tool and draw the box on a chart, around the current price.</div>
+                  <button type="button" onClick={() => onCancelBlockRect?.()} style={{ fontSize: 11, cursor: 'pointer' }}>Cancel</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => { onDrawBlockRect(); setOpen(false) }} style={{ fontSize: 11, cursor: 'pointer' }} data-testid="guardrail-draw-block-rect">
+                  Draw block rectangle
+                </button>
+              )}
+            </div>
+          )}
           <div style={{ borderTop: '1px solid #21262d', marginTop: 4, padding: '5px 8px 2px', fontSize: 10, color: '#8b949e' }}>
             Applies to this session only. Your saved settings are not changed.
           </div>

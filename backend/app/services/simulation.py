@@ -320,6 +320,9 @@ class SimulationSession:
     guardrail_timing_enabled: bool = False     # manual orders only 10 s before to 10 s after a bar close
     guardrail_timing_interval_min: int = 3
     guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
+    # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
+    block_rect: dict | None = None
+    _blockrect_tracker: dict = field(default_factory=dict, init=False, repr=False)
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 
@@ -445,6 +448,9 @@ def _upsert_session_to_db(session: SimulationSession, *, strict: bool = False) -
             item["guardrail_limit_snapshot"] = dict(session.guardrail_limit_snapshot)
         if getattr(session, "guardrail_overrides", None):
             item["guardrail_overrides"] = {str(k): bool(v) for k, v in session.guardrail_overrides.items()}
+        rect = getattr(session, "block_rect", None)
+        if isinstance(rect, dict):
+            item["block_rect"] = {k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in rect.items() if v is not None}
         if session.session_type == "real" and getattr(session, "real_day_allocation_pct", None) is not None:
             item["real_day_allocation_pct"] = Decimal(str(session.real_day_allocation_pct))
         if desktop_origin == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -835,6 +841,8 @@ def rebuild_session_from_db(
         initialize_guardrails(session, user_id)
         from app.services.guardrail_service import apply_overrides
         apply_overrides(session, db_record.get("guardrail_overrides"))
+        from app.services.guardrail_service import restore_block_rect
+        restore_block_rect(session, db_record.get("block_rect"))
     # Restore restrictions before any resume write. Otherwise the initial
     # session upsert would replace a saved BAN/cooldown with default values.
     if db_record.get("desktop_origin") == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -1362,6 +1370,10 @@ def _emit_tick_and_check_orders(
     except Exception as exc:
         logger.warning("strategy eval error for session %s: %s", session.session_id, exc)
 
+    # Block Rectangle: watch the drawn chart's bar closes (a no-op unless a box is active)
+    from app.services.guardrail_service import on_block_rect_tick
+    on_block_rect_tick(session, tick, tick_right)
+
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:
         try:
@@ -1460,6 +1472,8 @@ async def _run_session(session: SimulationSession) -> None:
                         bar_o_ds = bar_h_ds = bar_l_ds = bar_c_ds = None
                         bar_o_ce = bar_h_ce = bar_l_ce = bar_c_ce = None
                         bar_o_pe = bar_h_pe = bar_l_pe = bar_c_pe = None
+                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1570,6 +1584,8 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_so = bar_h_so = bar_l_so = bar_c_so = None
+                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1629,6 +1645,8 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_eq = bar_h_eq = bar_l_eq = bar_c_eq = None
+                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -2698,6 +2716,9 @@ async def _emit_tick_and_check_orders_real(
                 fill_events.append({"type": "strategy_completed", "strategy_id": sid, "right": strat.right})
     except Exception as exc:
         logger.warning("strategy eval error for real session %s: %s", session.session_id, exc)
+
+    from app.services.guardrail_service import on_block_rect_tick
+    on_block_rect_tick(session, tick, tick_right)
 
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:

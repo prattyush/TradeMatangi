@@ -15,7 +15,7 @@ import { browserSwingSubscribe } from "../../shared/swingStream";
 import { nativeSwingSubscribe } from "./swingStream";
 import { recordFeedReceipt, startPerformanceDiagnostics } from '../../frontend/src/services/performanceDiagnostics'
 import NotificationCenter, { NotificationIcon, type HistoryRequest } from "../../shared/NotificationCenter"
-import { flashError, flashGuardrail, setNotificationAccount } from "../../shared/notifications"
+import { flashError, flashGuardrail, flashMessage, setNotificationAccount } from "../../shared/notifications"
 import KotakLoginDialog from './KotakLoginDialog'
 import {updateDayScreens,pinnedSwingPortfolio} from './swingScreens'
 import SwingWindow from './SwingWindow'
@@ -35,6 +35,7 @@ import { strategySettingsPayload, settingsWalletContext } from './settingsFields
 import { accountSettingsRequest } from './desktopSettingsRequest'
 import { parseGuardrailError } from './guardrailFeedback'
 import GuardrailMenu from '../../shared/GuardrailMenu'
+import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import { DesktopSettingsModal, type ChartSettings } from './DesktopSettingsModal'
 import { ToolbarIcon } from './ToolbarIcon'
 import { ToolbarActionButton } from './ToolbarActionButton'
@@ -995,6 +996,14 @@ function ScreenController(props: ScreenControllerProps) {
     setGuardrailPopupState(next)
   }, [])
   const [blockPending, setBlockPending] = useState(false)
+  // The Block Rectangle box: read from each snapshot, cleared at once when the backend reports a bar closed outside it.
+  type BlockRectInfo = NonNullable<NonNullable<DesktopTradingSnapshot['guardrails']>['block_rect']>
+  const [blockRect, setBlockRect] = useState<BlockRectInfo | null>(null)
+  const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
+  useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
+  const snapshotBlockRect = JSON.stringify(trading?.guardrails?.block_rect ?? null)
+  const blockRectSession = trading?.session.session_id
+  useEffect(() => { setBlockRect(JSON.parse(snapshotBlockRect)); if (!blockRectSession) disarmBlockRect() }, [snapshotBlockRect, blockRectSession])
   const guardrailSeen = useRef('')
   useEffect(() => {
     const state = trading?.guardrails
@@ -2249,6 +2258,7 @@ function ScreenController(props: ScreenControllerProps) {
       for (const event of events) {
         if (Number(event.event_id) <= previousCursor) continue
         if (event.type === 'guardrail_activated') setGuardrailPopup({ type: String(event.guardrail_type), reason: String(event.reason) })
+        if (event.type === 'block_rect_lifted') { setBlockRect(null); flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails') }
         if (event.type === 'strategy_rejected') setStrategyError(`AutoStop rejected: ${String(event.reason)}`)
         if (event.type === 'broker_error') reportTradingError(String(event.message ?? 'Broker request failed'))
         if (event.type === 'real_session_status') { setRealClosing(Boolean(event.closing)); if (event.message) setTradingNotice(String(event.message)) }
@@ -2677,6 +2687,25 @@ function ScreenController(props: ScreenControllerProps) {
       setTrading(result.snapshot)
     } catch (error) { reportTradingError(error) }
   }
+  const drawBlockRect = () => {
+    if (!trading) return
+    const sessionId = trading.session.session_id
+    armBlockRect(async drawn => {
+      try {
+        const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${sessionId}/guardrails/block-rect`, 'PUT', { ...blockRectTarget(drawn.instrument), ...blockRectBounds(drawn.points), interval_secs: drawn.intervalSecs })
+        setTrading(result.snapshot)
+        flashMessage('Block rectangle on: orders are blocked until a bar closes outside the box.', 'warning', 'Guardrails')
+      } catch (error) { reportTradingError(error) }
+    })
+    flashMessage('Block rectangle: pick the Rectangle tool and draw the box on a chart, around the current price.', 'info', 'Guardrails')
+  }
+  const clearBlockRect = async () => {
+    if (!trading) return
+    try {
+      const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${trading.session.session_id}/guardrails/block-rect`, 'DELETE')
+      setTrading(result.snapshot)
+    } catch (error) { reportTradingError(error) }
+  }
   const flattenTrading = async () => {
     if (!trading) return
     if (trading.settings.desktop_confirm_flatten && !window.confirm('Flatten all open positions now?')) return
@@ -2955,7 +2984,7 @@ function ScreenController(props: ScreenControllerProps) {
       {isTradingMode(mode) && !companion && <><span className={`trading-pill session-indicator ${sharedTradingSession ? 'good' : ''}`} title={sharedTradingSession ? 'Shared session' : 'This screen session'} aria-label={sharedTradingSession ? 'Shared session' : 'This screen session'}>{trading ? (sharedTradingSession ? '⇄' : '▣') : '◌'}</span><button className="trading-pill good wallet-button" title={mode === "Real" ? `Broker funds${trading?.broker_funds_updated_at ? " as of " + new Date(trading.broker_funds_updated_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : " — refresh for latest"}` : "Practice wallet"} onClick={() => { setWalletAmount(String(Math.round(trading?.wallet_balance ?? preStartWallet ?? 0))); if (!walletOpen) void loadPreStartWallet(isLiveTradingMode(mode) ? paperMarketDate() : runDate).catch(reportTradingError); setWalletOpen(value => !value) }} aria-label={`Wallet ${preStartWallet === null && !trading ? "—" : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString("en-IN")}`}`}><ToolbarIcon name="Wallet" /> {preStartWallet === null && !trading ? '—' : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString('en-IN')}`}</button>{trading && <>{(() => {
         const milestone = trading.settings.desktop_pnl_display_mode === 'milestones' ? pnlMilestone(trading.pnl.day, trading.session.session_capital, trading.settings.guardrail_ban_capital_pct ?? DEFAULT_MAX_LOSS_PCT, trading.settings.pnl_max_win_pct ?? DEFAULT_MAX_WIN_PCT) : null
         return <span className={`trading-pill ${milestone ? milestone.tone === 'win' ? 'good' : milestone.tone === 'loss' ? 'bad' : '' : trading.pnl.day >= 0 ? 'good' : 'bad'}`}>P&L {milestone ? milestone.text : trading.settings.desktop_pnl_display_mode === 'percent' ? `${trading.pnl.day_pct.toFixed(2)}%` : `₹${Math.round(trading.pnl.day).toLocaleString('en-IN')}`}</span>
-      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button><GuardrailMenu flags={trading.guardrails?.active ?? {}} banActive={Boolean(trading.guardrails?.ban_active)} onToggle={toggleGuardrail} /></>}</>}
+      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button><GuardrailMenu flags={trading.guardrails?.active ?? {}} banActive={Boolean(trading.guardrails?.ban_active)} onToggle={toggleGuardrail} blockRect={blockRect} blockRectArmed={blockRectArmed} onDrawBlockRect={drawBlockRect} onCancelBlockRect={disarmBlockRect} onClearBlockRect={clearBlockRect} /></>}</>}
       {isTradingMode(mode) && <button disabled={!trading || trading.session.state === 'ended'} onClick={() => setOrderWindowOpen(true)}>Order</button>}
       {isHistoricalTradingMode(mode) && trading && trading.session.state !== 'ended' && (!replay || replay.state === 'stopped') && <span className="run-controls"><ToolbarActionButton icon="Refresh" disabled={historicalStarting} onClick={() => void startRun()}>Recover charts</ToolbarActionButton><ToolbarActionButton icon={sharedTradingSession ? 'Detach' : 'Stop'} disabled={historicalStarting} onClick={() => { void (async () => { if (!sharedTradingSession) await desktopTradingRequest(`${trading.session.session_id}/stop`, 'POST'); setTrading(null); setSharedTradingSession(false); setOrderWindowOpen(false) })().catch(reportTradingError) }}>{sharedTradingSession ? 'Detach session' : 'Stop session'}</ToolbarActionButton></span>}
       {isHistoricalTradingMode(mode) && !companion && (() => {

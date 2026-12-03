@@ -790,11 +790,22 @@ class GuardRailStatusResponse(ContractModel):
     consecutive_losses: int
     settings: GuardRailSettingsResponse
     active: dict[str, bool] = Field(default_factory=dict)  # live on / off of every toggleable guardrail (Phase 28)
+    block_rect: dict | None = None                         # the Block Rectangle box, when one was drawn this session
 
 
 class SessionGuardrailToggleRequest(ContractModel):
     session_id: str = ""
     guardrails: dict[str, bool] = Field(min_length=1)
+
+
+class BlockRectRequest(ContractModel):
+    session_id: str = ""
+    right: Literal["CE", "PE"] | None = None   # None = the underlying chart
+    strike: float | None = None
+    expiry: str | None = None
+    price_min: float = Field(gt=0)
+    price_max: float = Field(gt=0)
+    interval_secs: int = Field(ge=60, le=3600)
 
 
 class TriggerBlockRequest(ContractModel):

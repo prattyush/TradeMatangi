@@ -1,3 +1,4 @@
+import { reportBlockRect } from "./blockRectArm";
 import { bindChartMenu, ChartMenuButton, useChartMenuGesture, type MenuPoint } from "./ChartMenuGesture";
 import { DEFAULT_MAX_LOSS_PCT, DEFAULT_MAX_WIN_PCT, pnlMilestone } from "../pnlMilestone";
 import { beginChartActivity } from "./chartActivity";
@@ -1869,6 +1870,12 @@ export function KLineChart({
         }
         if (points.length && typeof event.overlay.id === "string")
           void saveNewDrawing(event.overlay.id, drawing);
+        if (nextTool === "rect")
+          reportBlockRect({
+            instrument,
+            points,
+            intervalSecs: (interval === "1D" ? 1440 : Number(interval.replace("m", ""))) * 60,
+          });
         onDrawingComplete(commandId, nextTool);
         if (drawingModeRef.current === "repeat")
           window.setTimeout(() => addDrawing(nextTool, commandId), 0);

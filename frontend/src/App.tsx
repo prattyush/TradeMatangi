@@ -53,6 +53,7 @@ import WalletWidget from './components/WalletWidget'
 import SessionSwitcher from './components/SessionSwitcher'
 import GuardRailPopup from './components/GuardRailPopup'
 import GuardrailMenu from '../../shared/GuardrailMenu'
+import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import SettingsModal, { loadFundsRatios, loadTargetDeviationPct, loadBrokeragePerOrder, loadStrategyIntervalSecs, loadAutostopTriggerType, loadAutostopDeviationPct, loadHistoricalDays, loadBreakevenMode, loadTargetProfitBufferTicks, loadAggrSlOnlyInProfit, loadAutoStartEventSnapshots, loadStepwiseLabelingPopupEnabled, loadLabelingModeByType, loadTradingRocRatioMode, FundsRatios, SizingMode, RiskRatios, QuantityTiers, GuardRailSettingsLocal, loadSizingMode, loadRiskRatios, loadQuantityTiers, loadDefaultSlPct } from './components/SettingsModal'
 import { StrategyResponse, StartStrategyRequest, OpenOptionContract, BrokerOrder } from './services/api'
 import LoginScreen from './components/LoginScreen'
@@ -315,6 +316,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   // Live on / off of the guardrails that can be switched during a session (the header Guardrails menu), read from the backend session.
   const [guardrailFlags, setGuardrailFlags] = useState<Record<string, boolean>>({})
   const [banFired, setBanFired] = useState(false)
+  const [blockRect, setBlockRect] = useState<import('./services/api').BlockRect | null>(null)
+  const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
+  useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
   const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null>(null)
   // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
   const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null) => {
@@ -325,12 +329,13 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const guardrailEventTick = guardrailPopup?.type
   const guardrailSessionId = sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null
   useEffect(() => {
-    if (!guardrailSessionId) { setGuardrailFlags({}); setBanFired(false); return }
+    if (!guardrailSessionId) { setGuardrailFlags({}); setBanFired(false); setBlockRect(null); disarmBlockRect(); return }
     let cancelled = false
     api.getGuardRailStatus(guardrailSessionId).then(status => {
       if (cancelled) return
       setGuardrailFlags(status.active ?? {})
       setBanFired(status.ban_active)
+      setBlockRect(status.block_rect ?? null)
     }).catch(() => { /* the menu keeps its last state; a failed read is not worth a toast */ })
     return () => { cancelled = true }
   }, [guardrailSessionId, guardrailEventTick])
@@ -1519,6 +1524,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       setGuardrailPopup(null)
     } else if (!isActiveSessionEvent && event.type !== 'bar_paused') {
       return
+    } else if (event.type === 'block_rect_lifted') {
+      setBlockRect(null)
+      flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails')
     } else if (event.type === 'guardrail_activated') {
       const grType = (event.guardrail_type as string ?? 'BLOCK').toUpperCase() as 'BLOCK' | 'COOLDOWN' | 'BAN'
       const grReason = (event.reason as string) ?? 'Trading paused by guardrail'
@@ -2385,6 +2393,22 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
             banActive={banFired || guardrailPopup?.type === 'BAN'}
             onToggle={async (name, active) => {
               try { setGuardrailFlags(await api.setSessionGuardrails(sim.sessionId!, { [name]: active })) } catch (e) { flashError(e, 'Guardrails') }
+            }}
+            blockRect={blockRect}
+            blockRectArmed={blockRectArmed}
+            onDrawBlockRect={() => {
+              const sessionId = sim.sessionId!
+              armBlockRect(async drawn => {
+                try {
+                  setBlockRect(await api.setBlockRect(sessionId, { ...blockRectTarget(drawn.instrument), ...blockRectBounds(drawn.points), interval_secs: drawn.intervalSecs }))
+                  flashMessage('Block rectangle on: orders are blocked until a bar closes outside the box.', 'warning', 'Guardrails')
+                } catch (e) { flashError(e, 'Guardrails') }
+              })
+              flashMessage('Block rectangle: pick the Rectangle tool and draw the box on a chart, around the current price.', 'info', 'Guardrails')
+            }}
+            onCancelBlockRect={disarmBlockRect}
+            onClearBlockRect={async () => {
+              try { await api.clearBlockRect(sim.sessionId!); setBlockRect(null) } catch (e) { flashError(e, 'Guardrails') }
             }}
           />
         )}

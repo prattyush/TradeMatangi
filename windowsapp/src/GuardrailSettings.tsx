@@ -20,7 +20,7 @@ export const guardrailFields = [
   ['guardrail_maxentry_value', 'Max per entry value (₹)', 0, undefined, 0.1],
   ['guardrail_mingap_enabled', 'Enable minimum gap between entries (resets when every position is closed; exits are never held back)'],
   ['guardrail_mingap_minutes', 'Minutes between entries', 1, 390, 1],
-  ['guardrail_timing_enabled', 'Enable order timing (orders, stoploss and strategy changes only 10 s before to 10 s after a bar close; cancels, Flatten and AI Helper are never held back)'],
+  ['guardrail_timing_enabled', 'Enable order timing (orders, stoploss and strategy changes only 10 s before to 10 s after a bar close; cancels, Flatten, AI Helper and starting an AutoStop are never held back)'],
   ['guardrail_timing_interval_min', 'Order timing candle interval (3 or 5 minutes)', 3, 5, 2],
 ] as const
 
