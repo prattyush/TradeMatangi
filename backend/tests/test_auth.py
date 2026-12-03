@@ -21,7 +21,7 @@ def _hashed(password: str) -> str:
 class TestRegister:
     def test_success(self):
         with patch("app.services.user_service._find_by_email", return_value=None), \
-             patch("app.services.user_service.register_user", wraps=None) as mock_reg:
+             patch("app.routers.auth.register_user") as mock_reg:  # patched where the router uses it, so no DB write
             mock_reg.return_value = {"user_id": "new-uuid-001", "email": "new@example.com"}
             resp = client.post("/api/auth/register", json={"email": "new@example.com", "password": "pass123"})
         assert resp.status_code == 200
