@@ -28,6 +28,13 @@ def _require_admin(user_id: str = Depends(get_request_user_id)) -> str:
 from app.services.futures_risk import RiskSettings
 
 
+@router.get("/scripts")
+async def get_scripts_catalogue(user_id: str = Depends(_require_admin)):
+    """The scripts catalogue (read only; the page never runs a script)."""
+    from app.services.scripts_catalogue import load_catalogue
+    return load_catalogue()
+
+
 @router.get("/futures-risk")
 async def get_futures_risk(user_id: str = Depends(_require_admin)):
     import asyncio

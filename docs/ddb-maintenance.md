@@ -133,3 +133,7 @@ python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy
 - Other accounts' rows are not touched, so a name another account shares with you stays as it is for them.
 - Safe to repeat (the second run finds nothing). If a run stops half way the script prints the restore command: `python scripts/backup-ddb.py restore <backup> --backend-stopped` (rows the rename created are removed again).
 - Deep Dive statistics are cached in the backend for a few minutes: restart it or wait.
+
+## All scripts
+
+`docs/scripts-review.md` lists every script in `scripts/` with its status, and an admin sees the same list (with example commands) under Settings > Scripts on the website, the webapp and the Windows app. The page never runs a script: run them from a terminal, and stop the backend first for anything that deletes or restores.

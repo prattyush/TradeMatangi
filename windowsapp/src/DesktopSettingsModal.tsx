@@ -1,6 +1,7 @@
 import BehaviorQuestionsManager from '../../shared/analysis/behavior/BehaviorQuestionsManager'
 import type { BehaviorApi } from '../../shared/analysis/behavior/types'
 import RealBrokerRestrictionSetting from '../../shared/RealBrokerRestrictionSetting'
+import ScriptsCatalogue from '../../shared/admin/ScriptsCatalogue'
 import KotakLoginDialog from './KotakLoginDialog'
 import RealSessionList, { type RealBookRequest } from '../../shared/RealSessionList'
 import HistorySharingSettings, { type HistorySharingState } from '../../shared/analysis/HistorySharingSettings'
@@ -397,10 +398,10 @@ export function DesktopSettingsModal({
     ...Object.keys(sharedSettingsSections),
     'GuardRails',
     'Drawing & Display',
-    ...(profile?.is_admin ? ['Admin'] : []),
+    ...(profile?.is_admin ? ['Admin', 'Scripts'] : []),
     'Profile'
   ]
-  const preferenceTab = tab !== 'Admin' && tab !== 'Profile'
+  const preferenceTab = tab !== 'Admin' && tab !== 'Scripts' && tab !== 'Profile'
   return (
     <div className="modal-backdrop">
       <section
@@ -862,6 +863,7 @@ export function DesktopSettingsModal({
               {tab === 'GuardRails' && (
                 <GuardrailFields draft={userDraft} onChange={setUserDraft} />
               )}
+              {tab === 'Scripts' && profile?.is_admin && <ScriptsCatalogue load={() => accountRequest('admin/scripts', 'GET')} />}
               {tab === 'Admin' && profile?.is_admin && (
                 <section className="settings-section">
                   <strong>Admin</strong>

@@ -136,6 +136,11 @@ async def allocate_real_link(session_id: str, req: AllocationRequest, user_id: s
 from app.services.real_broker_policy import Policy as RealBrokerPolicy
 
 
+@router.get('/admin/scripts')
+async def scripts_catalogue(user_id: str = Depends(require_admin)):
+    return await admin.get_scripts_catalogue(user_id)
+
+
 @router.get('/admin/real-broker-restrictions')
 async def get_real_broker_restrictions(user_id: str = Depends(require_admin)):
     return await admin.get_real_broker_restrictions(user_id)

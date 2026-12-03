@@ -102,7 +102,7 @@ Decisions from the owner (2026-12-03):
 - **Built:** `scripts/reset-sessions.py` with `ddb_maintenance.list_sessions_between`, `restart_extras` and `restart_inventory` (wallet and day-score changes are part of the backup, so a restore brings them back; `session_inventory` no longer scans `WalletLedgers` for non-Real sessions). Usage and what is kept: `docs/ddb-maintenance.md`. Tests: `backend/tests/test_reset_sessions_script.py` (17, Moto).
 - **Not covered:** the legacy `Wallet` table is left alone; the confirmation is typed (`reset N`), there is no interactive picker.
 
-### Sprint 6 — Scripts review and the admin Scripts page (planned; branches `feat/scripts-review`, `feat/admin-scripts-page`)
+### Sprint 6 — Scripts review and the admin Scripts page (built; PRs: review #961, Scripts page `feat/admin-scripts-page`; the owner's acceptance is section F of `docs/phase28-manual-acceptance.md`)
 Decisions from the owner (2026-12-03):
 - **Read only.** The page lists scripts, never runs one. Each entry has a tooltip summary, details, what it needs (backend stopped, venv, a built app), a safety badge (read-only, writes, destructive), example commands to copy and links to the docs. Scripts stay on the command prompt.
 - **Admin only, on every client.** Website and webapp (Settings > Scripts tab, shown when `is_admin`) and the **Windows app** (Settings > Scripts, same shared component and the same data). Backend: `GET /api/admin/scripts` and `GET /api/desktop/v1/settings/admin/scripts`, both behind the admin check (403 otherwise). The desktop settings request has no path allow-list in Rust, so no Rust change.

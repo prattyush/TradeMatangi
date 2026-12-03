@@ -10,6 +10,7 @@ import { measureRequest } from './performanceDiagnostics'
 import { legacyBrowserSettings, cacheSharedSettings } from './sharedSettings'
 import { BACKEND_URL, AI_HELPER_URL } from '../config'
 import { createDeepDiveClient } from '../../../shared/deepdive/client'
+import type { Catalogue } from '../../../shared/admin/ScriptsCatalogue'
 import { createTradedClient } from '../../../shared/traded/client'
 import { createPracticeClient } from '../../../shared/practice/client'
 import type { StatsAllEntry } from '../../../shared/deepdive/types'
@@ -1708,6 +1709,12 @@ const api = {
     })
     if (!response.ok) throw new ApiError('Could not load/save Real broker restrictions', response.status)
     return response.json()
+  },
+
+  async getAdminScripts(): Promise<Catalogue> {
+    const res = await fetch(`${BACKEND_URL}/api/admin/scripts`, { headers: _authHeaders() })
+    if (!res.ok) throw new ApiError('Could not load the scripts catalogue', res.status)
+    return res.json()
   },
 
   async getAdminTokens(): Promise<AdminTokensResponse> {
