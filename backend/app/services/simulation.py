@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from app.models.schemas import SimulationState
 from app.services.data_loader import iter_ticks
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.config import FIXED_USER_ID
 
 logger = logging.getLogger(__name__)
@@ -541,8 +542,8 @@ def create_session(
 ) -> SimulationSession:
     from app.services import wallet_service
     session_id = session_id or str(uuid.uuid4())
-    ledger_id = wallet_ledger_id or f"sim:{date}"
-    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else "sim")
+    ledger_id = wallet_ledger_id or f"{'stepwise' if session_type == 'stepwise' else 'sim'}:{date}"
+    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else _ledger_kind_of(ledger_id))
     session_capital = (starting_capital if starting_capital is not None else
                        wallet_service.get_ledger_balance(user_id, date, ledger_id, ledger_kind))
     session = SimulationSession(
@@ -730,7 +731,7 @@ def rebuild_session_from_db(
     effective_pe = strike_pe if strike_pe is not None else (strike_number(db_pe_raw) if db_pe_raw is not None else strike)
 
     ledger_id = db_record.get("wallet_ledger_id") or (f"real:{date}" if session_type == "real" else f"sim:{date}")
-    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else "sim")
+    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else _ledger_kind_of(ledger_id))
     restored_capital = starting_capital
     if session_type in ("paper", "real"):
         # Cash changes with positions/P&L; the saved session baseline does not.
@@ -988,7 +989,7 @@ def _auto_close_positions_if_eod(
                 expiry=expiry,
                 user_id=session.user_id,
                 wallet_ledger_id=session.wallet_ledger_id or None,
-                wallet_ledger_kind="paper" if session.session_type == "paper" else "sim",
+                wallet_ledger_kind="paper" if session.session_type == "paper" else _ledger_kind_of(session.wallet_ledger_id),
             )
             logger.info(
                 "Auto-close: placed %s order for %s %s qty=%d at %.2f (session=%s)",

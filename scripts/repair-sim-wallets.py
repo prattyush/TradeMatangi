@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repair the Replay / Stepwise wallet chain: each day opens at the previous day's close.
+"""Repair the Replay (or, with --kind stepwise, Stepwise) wallet chain: each day opens at the previous day's close.
 
 A new simulation day is seeded once from the previous day's balance. After sessions are deleted or a day is reset, the days after it
 keep the old seed. This lists every day (read-only by default) with the balance it has and the one it should have, and with --apply
@@ -9,7 +9,7 @@ trades are kept: its closing balance moves by the same amount as its opening bal
   python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-28     # list the days that would change (read-only)
   python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-28 --apply --backend-stopped   # then type: repair N
 
-Pick --from as the first day after your last remaining Replay / Stepwise session (or the first restarted day). Older days are left alone.
+Use --kind stepwise for the Stepwise wallets (Replay is the default). Pick --from as the first day after your last remaining session of that kind (or the first restarted day). Older days are left alone.
 
 Stop all backend instances before --apply. Configuration and AWS credentials are those of the backend. See docs/ddb-maintenance.md.
 """
@@ -50,6 +50,7 @@ def main(argv=None):
     identity.add_argument("--user-id", help="Internal UUID (alternative to --email)")
     parser.add_argument("--from", dest="start", required=True, type=iso, help="First market date that may change, YYYY-MM-DD (earlier days are never changed; they only supply the carry)")
     parser.add_argument("--to", dest="end", type=iso, help="Last market date that may change (default: every day after --from)")
+    parser.add_argument("--kind", choices=("sim", "stepwise"), default="sim", help="Which wallet: sim = Replay (default) or stepwise")
     parser.add_argument("--apply", action="store_true", help="Write the changes (needs --backend-stopped); the default only lists")
     parser.add_argument("--backend-stopped", action="store_true", help="Confirm every backend instance using this DB is stopped")
     parser.add_argument("--no-backup", action="store_true", help="Admin only: skip the verified backup (no rollback). Requires --backend-stopped.")
@@ -62,9 +63,9 @@ def main(argv=None):
     print(f"Database: {maintenance.target(client)}")
     user_id = maintenance.user_id_for_email(client, args.email) if args.email is not None else args.user_id
     print(f"Account: {args.email.strip().lower() if args.email else user_id} | User ID: {user_id}")
-    changes, rows = maintenance.sim_chain_changes(client, user_id, args.start, args.end)
+    changes, rows = maintenance.sim_chain_changes(client, user_id, args.start, args.end, kind=args.kind)
     if not rows:
-        print("No Replay / Stepwise wallets.")
+        print(f"No {'Stepwise' if args.kind == 'stepwise' else 'Replay'} wallets.")
         return 0
     print_days(rows, args.start, args.end)
     print(f"\n{len(changes)} of {len(rows)} day(s) would change (marked *).")

@@ -64,3 +64,10 @@
 2. Stop the backend, add `--backend-stopped`, type `reset N`: sessions and later wallets are gone, two backups are written.
 3. Start the backend, open `<date>` in simulation, set the capital in Settings > Wallet. Trade the day, move to the next date: it opens at the closing balance of the day before. Skip a date and move on: it opens at the last traded day's close.
 4. Paper and Real wallets and sessions are unchanged.
+
+## E4. Separate Replay and Stepwise wallets (Sprint 7)
+1. Website, Replay: Settings > Wallet shows `REPLAY WALLET — <date>`; set 100,000 and start a Replay session, trade, stop. Switch the Stepwise button on: the wallet beside the controls and Settings > Wallet now show `STEPWISE WALLET` with its own amount (150,000 if it has none).
+2. Start a Stepwise session on the same date, trade, stop: the Stepwise wallet changes and the Replay wallet does not (switch Stepwise off to check).
+3. Move to the next date in each mode: it opens at the previous day's closing balance of the same mode only.
+4. Windows app: Replay and Stepwise show `Replay wallet` and `Stepwise wallet`, each separate; a running Stepwise session locks only the Stepwise wallet reset.
+5. A Stepwise session started before this change still resumes and trades on the Replay wallet.

@@ -159,3 +159,7 @@ To start the simulation again from a date with a new capital and let profit and 
 3. Start the backend, choose the `--from` date, and set the capital in Settings > Wallet (no session running). Each later date is created again, seeded from the day before, the first time you open it.
 
 The wallet on `--from` is kept. Restore with `backup-ddb.py restore <backup> --backend-stopped` (the wallet backup first, then the session backup). Paper wallets are not affected.
+
+## Replay and Stepwise wallets are separate (Sprint 7)
+
+Replay uses `sim:<date>` and Stepwise `stepwise:<date>`. The scripts above work per kind: `reset-sessions.py --type sim` handles the Replay wallets, `--type stepwise` the Stepwise ones, and `--fresh-wallets` removes only the wallets of the types you list. `repair-sim-wallets.py` takes `--kind sim` (default) or `--kind stepwise`. Stepwise sessions created before the split have no saved wallet id and sit on `sim:<date>`; deleting them rebuilds and re-chains the Replay wallet, not the Stepwise one.

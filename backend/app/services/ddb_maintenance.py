@@ -325,7 +325,23 @@ def delete_inventory(client, changes, backup=None, progress=None):
 # ── Restart (Phase 28, Sprint 5): delete a user's Replay / Stepwise / Paper sessions between two market dates ──
 
 RESTART_TYPES = ("sim", "stepwise", "paper")
-WALLET_KIND = {"sim": "sim", "stepwise": "sim", "paper": "paper"}  # Replay and Stepwise share one dated ledger, Paper has its own
+PRACTICE_WALLETS = ("sim", "stepwise")  # Replay and Stepwise each have their own dated ledger (sim:<date>, stepwise:<date>), Paper has paper:<date>
+
+
+def session_ledger(row):
+    """The dated ledger a session's cash flows hit. A Stepwise session saved before it had its own wallet has no ledger id and used
+    the Replay one (``sim:<date>``)."""
+    if not isinstance(row.get("session_id"), str):  # a DynamoDB-typed item; rows already read with native() pass through
+        row = native(row)
+    day = row["date"]
+    if row.get("session_type", "sim") == "paper":
+        return f"paper:{day}"
+    saved = row.get("wallet_ledger_id") or ""
+    return saved if saved.split(":", 1)[0] in PRACTICE_WALLETS else f"sim:{day}"
+
+
+def ledger_kind(ledger):
+    return ledger.split(":", 1)[0]
 
 
 def list_sessions_between(client, user, types, start, end, skip_practice=False):
@@ -356,7 +372,8 @@ def query_prefix(client, table, hash_name, hash_value, sort_name, prefix):
 def restart_extras(client, user, selected, all_rows):
     """Wallet and day-score changes that go with deleting ``selected`` sessions, as inventory changes (so they are backed up and
     restored with the rest). Returns (changes, sim_dates): ``sim_dates`` are days whose shared Replay / Stepwise wallet still has
-    other sessions and must be rebuilt from them after the deletion (``wallet_service.recalculate_sim_ledger_for_date``).
+    other sessions and must be rebuilt from them after the deletion (``wallet_service.recalculate_sim_ledger_for_date``), as
+    ``(kind, day)`` pairs with kind ``sim`` (Replay) or ``stepwise``.
 
     - Wallet: for each (ledger, day) with no session left on it, the balance goes back to the day's opening balance
       (``initial_balance``); a Paper day also loses its claim and fill-receipt rows (``paper:<day>:...``), which point at the deleted
@@ -371,14 +388,13 @@ def restart_extras(client, user, selected, all_rows):
     changes, sim_dates = [], set()
     if "WalletLedgers" in available:
         schema = client.describe_table(TableName="WalletLedgers")["Table"]
-        for kind, day in sorted({(WALLET_KIND[t], d) for t, d in pairs}):
-            ledger = f"{kind}:{day}"
-            remaining = any(WALLET_KIND[r.get("session_type", "sim")] == kind and r["date"] == day
-                            and (r.get("wallet_ledger_id") or ledger) == ledger for r in kept)
+        for ledger in sorted({session_ledger(r) for r in selected}):
+            kind, day = ledger.split(":", 1)
+            remaining = any(session_ledger(r) == ledger for r in kept)
             item = get(client, "WalletLedgers", schema, {"user_id": {"S": user}, "ledger_id": {"S": ledger}})
             if remaining:
-                if kind == "sim":
-                    sim_dates.add(day)
+                if kind in PRACTICE_WALLETS:
+                    sim_dates.add((kind, day))
                     if item:
                         changes.append({"table": "WalletLedgers", "before": item, "after": item})  # backed up; rebuilt after the delete
                 continue
@@ -420,8 +436,8 @@ def restart_inventory(client, user, selected, all_rows, progress=None):
 
 # ── Replay / Stepwise wallet chain (Phase 28, Sprint 5b) ──
 
-def sim_chain_changes(client, user, start=None, end=None, drop=()):
-    """Re-chain a user's dated Replay / Stepwise ledgers so each day opens at the previous day's close.
+def sim_chain_changes(client, user, start=None, end=None, drop=(), kind="sim"):
+    """Re-chain a user's dated Replay (``kind="sim"``) or Stepwise (``kind="stepwise"``) ledgers so each day opens at the previous day's close.
 
     A new day is seeded once, from the previous day's balance at that moment (``practice_wallets.read``). Deleting or resetting
     sessions later leaves the days after it holding the old, larger or smaller balance. Walking the days in date order, a day that
@@ -438,9 +454,10 @@ def sim_chain_changes(client, user, start=None, end=None, drop=()):
     if "WalletLedgers" not in tables(client):
         return [], []
     ledgers = []
-    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", "sim:"):
+    prefix = f"{kind}:"
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", prefix):
         row = native(raw)
-        day = row["ledger_id"][4:]
+        day = row["ledger_id"][len(prefix):]
         if len(day) == 10 and row["ledger_id"].count(":") == 1 and "current_balance" in row:
             ledgers.append((day, raw, row))
     ledgers.sort(key=lambda entry: entry[0])
@@ -469,23 +486,24 @@ def sim_chain_changes(client, user, start=None, end=None, drop=()):
     return changes, rows
 
 
-def sim_wallet_days(client, user):
-    """Market dates that have a Replay / Stepwise wallet (``sim:<date>``) for the user, ascending."""
+def sim_wallet_days(client, user, kind="sim"):
+    """Market dates that have a Replay (``sim:<date>``) or Stepwise (``stepwise:<date>``) wallet for the user, ascending."""
     if "WalletLedgers" not in tables(client):
         return []
-    days = []
-    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", "sim:"):
+    days, prefix = [], f"{kind}:"
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", prefix):
         ledger_id = native(raw)["ledger_id"]
-        if ledger_id.count(":") == 1 and len(ledger_id) == 14:
-            days.append(ledger_id[4:])
+        if ledger_id.count(":") == 1 and len(ledger_id) == len(prefix) + 10:
+            days.append(ledger_id[len(prefix):])
     return sorted(days)
 
 
-def fresh_wallet_days(client, user, start, all_rows, selected):
-    """Wallets a fresh restart removes: the user's Replay / Stepwise wallets after ``start`` on days that keep no Replay / Stepwise
-    session once ``selected`` are deleted. The wallet on ``start`` itself (where the new capital is set) is kept."""
+def fresh_wallet_days(client, user, start, all_rows, selected, kind="sim"):
+    """Wallets a fresh restart removes: the user's Replay (or Stepwise) wallets after ``start`` on days that keep no session on that
+    ledger once ``selected`` are deleted. The wallet on ``start`` itself (where the new capital is set) is kept."""
     gone = {native(r)["session_id"] for r in selected}
     kept_days = {native(r)["date"] for r in all_rows if native(r)["session_id"] not in gone
-                 and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in ("sim", "stepwise")}
-    return sorted(day for day in sim_wallet_days(client, user) if day > start and day not in kept_days)
+                 and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in ("sim", "stepwise")
+                 and ledger_kind(session_ledger(r)) == kind}
+    return sorted(day for day in sim_wallet_days(client, user, kind) if day > start and day not in kept_days)
 

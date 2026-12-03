@@ -403,6 +403,8 @@ interface Props {
   isRealTradingUser?: boolean
   sessionActive?: boolean
   onWalletReset: () => void
+  /** 'stepwise' when the Stepwise start switch is on (Replay and Stepwise have separate wallets); omitted for Replay / today. */
+  walletMode?: 'stepwise'
   onAttachRealSession?: (id: string) => Promise<void>
   onSizingModeChange: (mode: SizingMode, fundsRatios: FundsRatios, riskRatios: RiskRatios, defaultSlPct: number, quantityTiers: QuantityTiers) => void
   onTargetDeviationChange: (pct: number) => void  // fraction e.g. 0.01
@@ -418,7 +420,7 @@ interface Props {
   onTradingIndicatorSettingsChange?: (ratioMode: RocRatioMode) => void
 }
 
-export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onAutoStartRecordingChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
+export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, walletMode, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onAutoStartRecordingChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
   const renderer = useWebsiteChartRenderer()
   const analysisRenderer = useAnalysisChartRenderer()
   const [open, setOpen] = useState(false)
@@ -451,11 +453,11 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    api.getWallet(date, undefined, undefined, true).then(wallet => {
+    api.getWallet(date, undefined, walletMode, true).then(wallet => {
       if (!cancelled) { setWalletKind(wallet.ledger_kind ?? null); setWalletResetLocked(wallet.reset_allowed === false); setWalletResetReason(wallet.reset_reason ?? null) }
     }).catch(error => { if (!cancelled) { setWalletResetLocked(true); setWalletResetReason(error instanceof Error ? error.message : 'Could not read wallet status') } })
     return () => { cancelled = true }
-  }, [open, date, sessionActive])
+  }, [open, date, sessionActive, walletMode])
   const [status, setStatus] = useState<string | null>(null)
   useFlashError(status && !/saved|success|connected|added|updated|deleted|^Streaming source set to:|^Reset to /i.test(status) ? status : null, 'Settings')
 
@@ -1218,7 +1220,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     const targetDate = date
     setWalletResetBusy(true)
     try {
-      await api.resetWallet(targetDate, amount)
+      await api.resetWallet(targetDate, amount, walletMode)
       if (walletDate.current !== targetDate) return
       setStatus(amount ? `Reset to ₹${amount.toLocaleString('en-IN')}` : 'Reset to ₹1,50,000')
       onWalletReset()
@@ -1545,7 +1547,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
 
             {/* Wallet */}
             <div style={{ borderTop: '1px solid #21262d', paddingTop: 16 }}>
-              <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>{walletKind === 'paper' ? 'PAPER WALLET' : walletKind === 'sim' ? 'REPLAY / STEPWISE WALLET' : 'WALLET'} — {date}</div>
+              <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>{walletKind === 'paper' ? 'PAPER WALLET' : walletKind === 'sim' ? 'REPLAY WALLET' : walletKind === 'stepwise' ? 'STEPWISE WALLET' : 'WALLET'} — {date}</div>
               <div style={{ opacity: sessionActive ? 0.4 : 1, pointerEvents: sessionActive ? 'none' : 'auto' }}>
                 <button
                   onClick={() => reset()}

@@ -45,7 +45,7 @@ import { snapStartTime } from '../../shared/practice/model'
 import ChartStructures from './pages/ChartStructures'
 import type { ChartVisibleRange, PaneType } from './components/Chart'
 import ChartContextMenu, { ContextMenuAction } from './components/ChartContextMenu'
-import SessionControls, { OptionsReadyConfig } from './components/SessionControls'
+import SessionControls, { OptionsReadyConfig, START_STEPWISE_KEY, todayIST } from './components/SessionControls'
 import TradePanel from './components/TradePanel'
 import TradeHistory from './components/TradeHistory'
 import OrderPanel from './components/OrderPanel'
@@ -220,6 +220,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const sim = useSimulation()
   const websiteChartRenderer = useWebsiteChartRenderer()
   const [showSwing, setShowSwing] = useState(false)
+  // The Replay / Stepwise start switch: the wallet shown (and reset in Settings) before a session starts is that mode's own wallet.
+  const [startStepwise, setStartStepwise] = useState(() => localStorage.getItem(START_STEPWISE_KEY) === 'true')
+  const walletMode: 'stepwise' | undefined = sim.sessionId ? (sim.sessionType === 'stepwise' ? 'stepwise' : undefined) : (startStepwise && sim.date !== todayIST() ? 'stepwise' : undefined)
   const [showSwingKotakLogin,setShowSwingKotakLogin]=useState(false),[swingBrokerRevision,setSwingBrokerRevision]=useState(0)
   const swingRequest = useCallback<SwingRequest>(async <T,>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: Record<string, unknown>) => {
     const response = await fetch(`${BACKEND_URL}/api/swing/portfolios${path ? '/' + path : ''}`, {
@@ -2434,7 +2437,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
             BLOCK
           </button>
         )}
-        <WalletWidget date={sim.date} sessionId={sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null} refreshKey={sim.walletRefreshKey} onWalletSnapshot={sim.applyWalletSnapshot} />
+        <WalletWidget date={sim.date} mode={walletMode} sessionId={sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null} refreshKey={sim.walletRefreshKey} onWalletSnapshot={sim.applyWalletSnapshot} />
         <NavIconButton icon="analysis" onClick={() => setShowAnalysis(true)} label="Trade Analysis" />
         <NavIconButton icon="patterns" active={showPatternLibrary} onClick={() => setShowPatternLibrary(p => !p)}
           label="Pattern Library — annotate and study trade setups" />
@@ -2596,6 +2599,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           isRealTradingUser={isRealTradingUser}
           sessionActive={sim.sessionState === 'running' || sim.sessionState === 'paused'}
           onWalletReset={sim.incrementWalletRefreshKey}
+          walletMode={walletMode}
           onAttachRealSession={async id => { await sim.attachToActiveSession(id, true) }}
           onSizingModeChange={(mode, fr, rr, slPct, qt) => {
             setSizingMode(mode)
@@ -2663,6 +2667,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       {/* Session Controls — layout/pane controls injected inline via extraControls */}
       <div style={{ display: sessionControlsVisible ? 'block' : 'none' }}>
       <SessionControls
+        onStepwiseModeChange={setStartStepwise}
         key={addingSession ? `add:${addSessionSymbol}` : `active:${sim.sessionId ?? 'idle'}:${sim.symbol}`}
         sessionState={addingSession ? 'idle' : sim.sessionState}
         activeSessionType={addingSession ? undefined : sim.sessionType}

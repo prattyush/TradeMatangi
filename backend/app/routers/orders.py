@@ -31,7 +31,8 @@ def _ledger_kind(session) -> str:
         return "paper"
     if session.session_type == "real":
         return "real"
-    return "sim"
+    from app.services.practice_wallets import ledger_kind_of
+    return ledger_kind_of(getattr(session, "wallet_ledger_id", ""))
 
 
 def _wallet_balance_for_session(session) -> float:

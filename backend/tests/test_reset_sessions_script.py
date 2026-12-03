@@ -186,7 +186,7 @@ class TestWalletAndScores:
         put(db, "WalletLedgers", user_id=USER, ledger_id="sim:2026-11-10", date="2026-11-10", initial_balance=Decimal(100000), current_balance=Decimal(120000))
         rebuild = run(db, tmp_path, "--type", "sim", "--from", "2026-11-10", "--to", "2026-11-10")
         assert self.ledger(db, "sim:2026-11-10")["current_balance"] == 120000
-        assert rebuild.call_args.args == (USER, {"2026-11-10"})
+        assert rebuild.call_args.args == (USER, {("sim", "2026-11-10")})
         assert exists(db, "Sessions", "session_id", "step")
 
     def test_day_scores_of_the_deleted_type_go_and_the_others_stay(self, db, tmp_path):

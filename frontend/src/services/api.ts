@@ -1529,7 +1529,7 @@ const api = {
     return res.json()
   },
 
-  async getWallet(date: string, sessionId?: string | null, mode?: 'paper' | 'sim', includeResetStatus = false): Promise<WalletResponse> {
+  async getWallet(date: string, sessionId?: string | null, mode?: 'paper' | 'sim' | 'stepwise', includeResetStatus = false): Promise<WalletResponse> {
     const qs = new URLSearchParams({ date })
     if (sessionId) qs.set('session_id', sessionId)
     if (mode) qs.set('mode', mode)
@@ -1552,7 +1552,7 @@ const api = {
     return res.json()
   },
 
-  async resetWallet(date: string, amount?: number, mode?: 'paper' | 'sim'): Promise<WalletResponse> {
+  async resetWallet(date: string, amount?: number, mode?: 'paper' | 'sim' | 'stepwise'): Promise<WalletResponse> {
     const res = await fetch(`${BACKEND_URL}/api/wallet/reset?${new URLSearchParams({ date, ...(mode ? { mode } : {}) })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ..._authHeaders() },
