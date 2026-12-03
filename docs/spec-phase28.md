@@ -45,5 +45,13 @@ Decisions from the owner:
 - Settings UI: website Settings > GuardRails (ORDER TIMING) and the desktop GuardRails & Block form.
 - Tests: `backend/tests/test_guardrail_timing.py` (46), `windowsapp/src/guardrailSettings.test.ts`, `guardrailFeedback.test.ts`. Not built yet: the "orders open in N s" countdown hint.
 
-### Sprint 2 — Dynamic guardrails (in-session toggles): not started
+### Sprint 2 — Dynamic guardrails (in-session toggles) (built on branch `feat/guardrail-dynamic-toggles`, on top of Sprint 1)
+- A **Guardrails (n) ▾** dropdown with tick boxes in the trading header while a session runs or is paused (website and webapp: next to BLOCK; Windows app: next to the Block button). Rows: Cooldown, Ban, Max size, Max per entry, Min gap, Order timing. Switching one **on** applies at once; switching one **off** asks "Turn off X?" first.
+- Applies to **this session only**: the toggle sets the session's own `guardrail_<name>_enabled` flag (so no check site changed) and records it in `session.guardrail_overrides`; the saved user settings are never touched and the next session starts from them.
+- A **BAN that has fired cannot be switched off** (the row is locked, the backend answers 409). A BAN may be switched on or off before it fires.
+- Resume: overrides are saved on the Sessions row (`guardrail_overrides`, all session types) and re-applied after the user's settings are re-read (`apply_overrides`).
+- API: `PUT /api/guardrails/session` `{session_id, guardrails: {name: bool}}` (own sessions only; an unknown name changes nothing, 400); desktop `PUT /api/desktop/v1/trading/{sid}/guardrails/active`. `GET /api/guardrails/status` and the desktop snapshot carry `active`.
+- Code: `guardrail_service.TOGGLEABLE / set_guardrail_active / apply_overrides / guardrail_flags`, `routers/guardrails.toggle_session_guardrails`, `shared/GuardrailMenu.tsx`.
+- Tests: `backend/tests/test_guardrail_toggles.py` (14), `windowsapp/src/guardrailMenu.test.tsx` (3).
+- Dropped from Sprint 1: the "orders open in N s" countdown. The refusal already says "opens in Ns". Still not built: a Playwright spec for the settings tab and the dropdown.
 ### Sprint 3 — Block Rectangle: not started

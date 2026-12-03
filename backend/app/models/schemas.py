@@ -789,6 +789,12 @@ class GuardRailStatusResponse(ContractModel):
     cooldown_enabled: bool
     consecutive_losses: int
     settings: GuardRailSettingsResponse
+    active: dict[str, bool] = Field(default_factory=dict)  # live on / off of every toggleable guardrail (Phase 28)
+
+
+class SessionGuardrailToggleRequest(ContractModel):
+    session_id: str = ""
+    guardrails: dict[str, bool] = Field(min_length=1)
 
 
 class TriggerBlockRequest(ContractModel):

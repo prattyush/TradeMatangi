@@ -642,3 +642,40 @@ def enforce_order_timing(session: "SimulationSession") -> None:
     if blocked:
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+
+
+# ── In-session toggles (Phase 28 Sprint 2) ────────────────────────────────────
+
+# The guardrails that can be switched on or off during a session. The toggle sets the session's own flag, so every check keeps
+# reading `guardrail_<name>_enabled` as before; the saved user settings are never changed and the next session starts from them.
+TOGGLEABLE = ("cooldown", "ban", "maxsize", "maxentry", "mingap", "timing")
+
+
+def guardrail_flags(session: "SimulationSession") -> dict[str, bool]:
+    """Live on / off state of every toggleable guardrail."""
+    return {name: getattr(session, f"guardrail_{name}_enabled", False) is True for name in TOGGLEABLE}
+
+
+def set_guardrail_active(session: "SimulationSession", name: str, active: bool) -> dict[str, bool]:
+    """Switch one guardrail on or off for this session. Raises ValueError for an unknown name, and for turning a BAN off once it has
+    fired (the dropdown must not be a way around a ban that is already in force). Returns the live flags."""
+    if name not in TOGGLEABLE:
+        raise ValueError(f"Unknown guardrail '{name}'")
+    if name == "ban" and not active and getattr(session, "guardrail_ban_active", False) is True:
+        raise ValueError("A BAN that has fired stays in force for the rest of the session")
+    setattr(session, f"guardrail_{name}_enabled", bool(active))
+    overrides = getattr(session, "guardrail_overrides", None)
+    if not isinstance(overrides, dict):
+        overrides = {}
+        session.guardrail_overrides = overrides
+    overrides[name] = bool(active)
+    return guardrail_flags(session)
+
+
+def apply_overrides(session: "SimulationSession", saved: dict | None) -> None:
+    """Re-apply the toggles saved on the Sessions row after a resume re-read the user's settings."""
+    session.guardrail_overrides = {}
+    for name, value in (saved or {}).items():
+        if name in TOGGLEABLE:
+            setattr(session, f"guardrail_{name}_enabled", bool(value))
+            session.guardrail_overrides[name] = bool(value)
