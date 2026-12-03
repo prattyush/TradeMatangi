@@ -420,7 +420,7 @@ def restart_inventory(client, user, selected, all_rows, progress=None):
 
 # ── Replay / Stepwise wallet chain (Phase 28, Sprint 5b) ──
 
-def sim_chain_changes(client, user, start=None, end=None):
+def sim_chain_changes(client, user, start=None, end=None, drop=()):
     """Re-chain a user's dated Replay / Stepwise ledgers so each day opens at the previous day's close.
 
     A new day is seeded once, from the previous day's balance at that moment (``practice_wallets.read``). Deleting or resetting
@@ -430,7 +430,10 @@ def sim_chain_changes(client, user, start=None, end=None):
     own starting amount. ``start`` / ``end`` (market dates) limit which days change; earlier days only supply the carry.
 
     Returns (changes, rows): ``changes`` are WalletLedgers inventory changes (before / after, backed up and restorable) and ``rows``
-    describes every day for printing: (date, initial_before, initial_after, current_before, current_after, by_hand)."""
+    describes every day for printing: (date, initial_before, initial_after, current_before, current_after, by_hand).
+
+    ``drop`` is a set of market dates whose ledger is removed instead (a fresh restart: the day is created again, seeded from the day
+    before, when it is next opened); such a day is reported with ``None`` after-values and does not touch the carry."""
     from decimal import Decimal
     if "WalletLedgers" not in tables(client):
         return [], []
@@ -447,6 +450,10 @@ def sim_chain_changes(client, user, start=None, end=None):
         initial = Decimal(str(row.get("initial_balance", row["current_balance"])))
         current = Decimal(str(row["current_balance"]))
         by_hand = bool(row.get("reset_at"))
+        if day in drop:
+            changes.append({"table": "WalletLedgers", "before": raw, "after": None})
+            rows.append((day, initial, None, current, None, by_hand))
+            continue
         in_range = (start is None or day >= start) and (end is None or day <= end)
         new_initial = initial
         if in_range and not by_hand and carry is not None:
@@ -460,4 +467,25 @@ def sim_chain_changes(client, user, start=None, end=None):
         rows.append((day, initial, new_initial, current, new_current, by_hand))
         carry = new_current
     return changes, rows
+
+
+def sim_wallet_days(client, user):
+    """Market dates that have a Replay / Stepwise wallet (``sim:<date>``) for the user, ascending."""
+    if "WalletLedgers" not in tables(client):
+        return []
+    days = []
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", "sim:"):
+        ledger_id = native(raw)["ledger_id"]
+        if ledger_id.count(":") == 1 and len(ledger_id) == 14:
+            days.append(ledger_id[4:])
+    return sorted(days)
+
+
+def fresh_wallet_days(client, user, start, all_rows, selected):
+    """Wallets a fresh restart removes: the user's Replay / Stepwise wallets after ``start`` on days that keep no Replay / Stepwise
+    session once ``selected`` are deleted. The wallet on ``start`` itself (where the new capital is set) is kept."""
+    gone = {native(r)["session_id"] for r in selected}
+    kept_days = {native(r)["date"] for r in all_rows if native(r)["session_id"] not in gone
+                 and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in ("sim", "stepwise")}
+    return sorted(day for day in sim_wallet_days(client, user) if day > start and day not in kept_days)
 

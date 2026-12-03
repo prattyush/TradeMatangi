@@ -3,7 +3,8 @@
 
 Lists first (read-only). Deleting needs --backend-stopped and a typed confirmation. Real sessions are never touched. For Replay and
 Stepwise it then re-chains the wallets of the days from the first deleted day on (each day opens at the previous day's close), with a
-second backup; the same repair is available alone as scripts/repair-sim-wallets.py. Stop all backend
+second backup; the same repair is available alone as scripts/repair-sim-wallets.py. With --fresh-wallets it instead removes the Replay /
+Stepwise wallets after --from (days that keep no session), so every later date is created again from the day before as you reach it. Stop all backend
 instances before deletion and restoration. Configuration and AWS credentials are those of the backend. See docs/ddb-maintenance.md.
 """
 import argparse
@@ -44,17 +45,19 @@ def rebuild_sim_wallets(user_id, days):
             print(f"Could not rebuild the funds of {day} ({error}); set them in Settings > Wallet after the backend starts.", file=sys.stderr)
 
 
-def repair_wallet_chain(client, user_id, start, args):
+def repair_wallet_chain(client, user_id, start, args, drop=()):
     """After Replay / Stepwise sessions are gone, the days after them still hold balances that include the deleted profit and loss.
     Re-chain the days from ``start`` on (each opens at the previous day's close; a day set by hand keeps its amount), with its own backup."""
-    changes, rows = maintenance.sim_chain_changes(client, user_id, start)
+    changes, rows = maintenance.sim_chain_changes(client, user_id, start, drop=set(drop))
     if not changes:
         print("Replay / Stepwise wallets: the chain is already consistent.")
         return
     print(f"\nReplay / Stepwise wallets: {len(changes)} day(s) from {start} on still hold balances from the deleted sessions:")
     print("  Date        | Opening now -> new | Closing now -> new")
     for day, initial, new_initial, current, new_current, _ in rows:
-        if new_initial != initial or new_current != current:
+        if new_initial is None:
+            print(f"  {day} | {initial:,.2f} -> (removed; created again when the day is opened) | {current:,.2f}")
+        elif new_initial != initial or new_current != current:
             print(f"  {day} | {initial:,.2f} -> {new_initial:,.2f} | {current:,.2f} -> {new_current:,.2f}")
     if args.no_backup:
         maintenance.delete_inventory(client, changes)
@@ -80,6 +83,10 @@ def main(argv=None):
     parser.add_argument("--from", dest="start", required=True, type=iso, help="First market date, YYYY-MM-DD (inclusive)")
     parser.add_argument("--to", dest="end", required=True, type=iso, help="Last market date, YYYY-MM-DD (inclusive)")
     parser.add_argument("--skip-practice", action="store_true", help="Keep Strategy Practice runs")
+    parser.add_argument("--fresh-wallets", action="store_true",
+                        help="Replay / Stepwise only: also remove every Replay / Stepwise wallet after --from (days that keep no session), "
+                             "including ones set by hand, so each later date is created again, seeded from the day before, when you open it. "
+                             "The wallet on --from is kept: set the new capital on it in Settings afterwards.")
     parser.add_argument("--backend-stopped", action="store_true", help="Confirm every backend instance using this DB is stopped; needed to delete")
     parser.add_argument("--no-backup", action="store_true", help="Admin only: skip the verified backup (no rollback). Requires --backend-stopped.")
     parser.add_argument("--backup-dir", type=Path, default=ROOT / "data" / "backups")
@@ -92,6 +99,8 @@ def main(argv=None):
     user_id = maintenance.user_id_for_email(client, args.email) if args.email is not None else args.user_id
     print(f"Account: {args.email.strip().lower() if args.email else user_id} | User ID: {user_id}")
     types = sorted(set(args.types))
+    if args.fresh_wallets and not set(types) & {"sim", "stepwise"}:
+        parser.error("--fresh-wallets is for Replay / Stepwise: add --type sim and/or --type stepwise")
     print(f"Types: {', '.join(types)} | market dates {args.start} to {args.end}")
     selected = maintenance.list_sessions_between(client, user_id, types, args.start, args.end, args.skip_practice)
     if not selected:
@@ -103,6 +112,10 @@ def main(argv=None):
         print(message, flush=True)
     changes, sim_dates = maintenance.restart_inventory(client, user_id, selected, all_rows, progress=progress)
     print(f"Records to delete or change: {dict(Counter(c['table'] for c in changes))}")
+    fresh_days = maintenance.fresh_wallet_days(client, user_id, args.start, all_rows, selected) if args.fresh_wallets else []
+    if args.fresh_wallets:
+        print(f"Fresh wallets: {len(fresh_days)} Replay / Stepwise wallet(s) after {args.start} will be removed (the one on {args.start} is kept):")
+        print("  " + (", ".join(fresh_days) if fresh_days else "none"))
     print("Kept: day notes, TODOs, drawings, Deep Dive marks, Patterns, other types, other dates, swing and Real sessions.")
     if not args.backend_stopped:
         print("Read-only listing. Stop all backend instances and add --backend-stopped to enable deletion.")
@@ -129,7 +142,9 @@ def main(argv=None):
     rebuild_sim_wallets(user_id, sim_dates)
     if set(types) & {"sim", "stepwise"}:
         first_day = min(maintenance.native(row)["date"] for row in selected if maintenance.native(row).get("session_type", "sim") in ("sim", "stepwise"))
-        repair_wallet_chain(client, user_id, first_day, args)
+        repair_wallet_chain(client, user_id, min(first_day, args.start) if args.fresh_wallets else first_day, args, drop=fresh_days)
+        if args.fresh_wallets:
+            print(f"Now set the new capital on {args.start} in Settings > Wallet (no session running); later dates start from it as you reach them.")
     return 0
 
 

@@ -152,3 +152,62 @@ class TestRestartRepairsTheChain:
         run(db, tmp_path, "--type", "paper", "--from", "2026-11-10", "--to", "2026-11-10")
         assert balances(db)["2026-11-13"] == (14000, 14000)
         assert not list(tmp_path.glob("*reset-sessions-wallets.json"))
+
+
+class TestFreshWallets:
+    """--fresh-wallets: delete the sessions from a date and remove the later Replay / Stepwise wallets so they are seeded again."""
+
+    def account(self, db):
+        session(db, "a", date="2026-06-09")
+        session(db, "b", date="2026-06-20", kind="stepwise")
+        session(db, "keep", date="2026-07-15")  # after --to: stays
+        ledger(db, "2026-05-06", 150000, 150000)
+        ledger(db, "2026-06-01", 10000, 10000, by_hand=True)
+        ledger(db, "2026-06-09", 10000, 12000, by_hand=True)
+        ledger(db, "2026-06-10", 150000, 150000)
+        ledger(db, "2026-06-20", 12000, 13000)
+        ledger(db, "2026-07-15", 13000, 14000)
+        ledger(db, "2026-07-16", 14000, 14000)
+        put(db, "WalletLedgers", user_id=USER, ledger_id="paper:2026-06-20", date="2026-06-20", initial_balance=Decimal(1), current_balance=Decimal(2))
+
+    def test_later_wallets_without_sessions_go_the_start_day_and_kept_days_stay(self, db, tmp_path):
+        self.account(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="reset 2")
+        days = balances(db)
+        assert set(days) == {"2026-05-06", "2026-06-01", "2026-07-15"}  # 07-16 has no session either, so it goes too
+        assert days["2026-06-01"] == (10000, 10000)  # the start day keeps its capital
+        # the day that still has a session is re-chained from the start day, and its own trade profit (+1,000) is kept
+        assert days["2026-07-15"] == (10000, 11000)
+        assert m.get(db, "WalletLedgers", db.describe_table(TableName="WalletLedgers")["Table"], {"user_id": {"S": USER}, "ledger_id": {"S": "paper:2026-06-20"}})
+        assert exists_session(db, "keep") and not exists_session(db, "a")
+
+    def test_it_lists_the_wallets_before_asking(self, db, tmp_path, capsys):
+        self.account(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="", stopped=False)
+        out = capsys.readouterr().out
+        assert "4 Replay / Stepwise wallet(s) after 2026-06-01 will be removed" in out
+        assert "2026-06-09, 2026-06-10, 2026-06-20, 2026-07-16" in out
+        assert len(balances(db)) == 7 and "2026-07-15" not in out.split("will be removed")[1].split("\n")[1]
+
+    def test_restore_brings_the_wallets_back(self, db, tmp_path):
+        self.account(db)
+        before = balances(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="reset 2")
+        backup = sorted(tmp_path.glob("*reset-sessions-wallets.json"))
+        assert len(backup) == 1
+        m.restore(db, m.load_backup(backup[0]))
+        assert set(balances(db)) == set(before)  # the removed wallets are back
+
+    def test_without_the_flag_the_wallets_stay(self, db, tmp_path):
+        self.account(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", answer="reset 2")
+        assert {"2026-06-10", "2026-06-20"} <= set(balances(db))
+
+    def test_it_is_for_replay_and_stepwise_only(self, db, tmp_path):
+        session(db, "p", date="2026-06-09", kind="paper")
+        with pytest.raises(SystemExit):
+            run(db, tmp_path, "--type", "paper", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets")
+
+
+def exists_session(db, sid):
+    return bool(m.query(db, "Sessions", "session_id", sid))

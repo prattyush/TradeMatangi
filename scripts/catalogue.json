@@ -1256,7 +1256,7 @@
    "category": "Database and backups",
    "title": "Restart: delete Replay, Stepwise or Paper sessions between two dates",
    "summary": "Deletes a user's Replay, Stepwise or Paper sessions between two market dates (Real is never touched), with a verified backup.",
-   "details": "Lists first (date, type, symbol, trades, labels, id per session; read-only). Deleting needs --backend-stopped and a typed confirmation. Also resets the wallet balance of each emptied day to its opening balance, removes Paper claim and fill-receipt rows, rebuilds the shared Replay/Stepwise ledger of days that still have sessions, removes the day scores, and then re-chains the Replay/Stepwise wallets of the days from the first deleted day on (each opens at the previous day's close; a second backup, see repair-sim-wallets.py). Notes, TODOs, drawings, Deep Dive marks and Patterns are kept. --skip-practice leaves Strategy Practice runs alone.",
+   "details": "Lists first (date, type, symbol, trades, labels, id per session; read-only). Deleting needs --backend-stopped and a typed confirmation. Also resets the wallet balance of each emptied day to its opening balance, removes Paper claim and fill-receipt rows, rebuilds the shared Replay/Stepwise ledger of days that still have sessions, removes the day scores, and then re-chains the Replay/Stepwise wallets of the days from the first deleted day on (each opens at the previous day's close; a second backup, see repair-sim-wallets.py). Notes, TODOs, drawings, Deep Dive marks and Patterns are kept. --skip-practice leaves Strategy Practice runs alone. --fresh-wallets (Replay / Stepwise only) is a fresh start from --from: it also removes every Replay / Stepwise wallet after --from on days that keep no session, including ones set by hand, so each later date is created again, seeded from the day before, when you open it; the wallet on --from is kept, so set the new capital on it in Settings afterwards. The list shows the wallets it will remove before you confirm.",
    "safety": "destructive",
    "needs": [
     "venv",
@@ -1264,7 +1264,9 @@
    ],
    "examples": [
     "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-11-01 --to 2026-11-30   # list only",
-    "python scripts/reset-sessions.py --email you@example.com --type paper --from 2026-11-01 --to 2026-11-30 --backend-stopped   # then type: reset N"
+    "python scripts/reset-sessions.py --email you@example.com --type paper --from 2026-11-01 --to 2026-11-30 --backend-stopped   # then type: reset N",
+    "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets   # list: sessions and the wallets that would be removed",
+    "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets --backend-stopped   # then type: reset N"
    ],
    "docs": [
     "docs/ddb-maintenance.md",
