@@ -75,7 +75,7 @@ export function createAnalysisApi(request: AnalysisRequest) {
 
   const remember = (cycle: PerformanceCycle) => { cycles.set(`${cycle.session_id}:${cycle.cycle_id}`, cycle); while (cycles.size > 200) cycles.delete(cycles.keys().next().value!) }
   const api: AnalysisApi = {
-    getAnalysisSessions: opts => { invalidate(); return call('getAnalysisSessions', 'sessions', {symbol: opts?.symbol, start_date: opts?.startDate, end_date: opts?.endDate, include_shared: true, instrument_type: opts?.instrumentType, session_type: opts?.sessionType,trading_style:opts?.tradingStyle,portfolio_id:opts?.portfolioId}) },
+    getAnalysisSessions: opts => { invalidate(); return call('getAnalysisSessions', 'sessions', {symbol: opts?.symbol, start_date: opts?.startDate, end_date: opts?.endDate, include_shared: true, instrument_type: opts?.instrumentType, session_type: opts?.sessionType,trading_style:opts?.tradingStyle,portfolio_id:opts?.portfolioId,created_from:opts?.createdFrom,created_to:opts?.createdTo}) },
     getSessionDetail: id => {
       const cached = sessions.get(id)
       if (cached && cached.expires > Date.now()) return cached.value
