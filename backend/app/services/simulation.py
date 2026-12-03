@@ -317,8 +317,9 @@ class SimulationSession:
     guardrail_maxentry_value: float = 0.0
     guardrail_mingap_enabled: bool = False     # minimum minutes between entries
     guardrail_mingap_minutes: int = 5
-    guardrail_timing_enabled: bool = False     # manual orders only 10 s before to 10 s after a bar close
+    guardrail_timing_enabled: bool = False     # manual orders only N s before to N s after a bar close (N = 10 to 30)
     guardrail_timing_interval_min: int = 3
+    guardrail_timing_window_secs: int = 10     # seconds either side of the bar close
     guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
     # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
     block_rect: dict | None = None

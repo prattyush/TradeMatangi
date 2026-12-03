@@ -902,6 +902,7 @@ export interface GuardRailSettings {
   guardrail_mingap_minutes?: number
   guardrail_timing_enabled?: boolean
   guardrail_timing_interval_min?: 3 | 5
+  guardrail_timing_window_secs?: 10 | 15 | 20 | 25 | 30
 }
 
 export interface GuardRailStatusResponse {

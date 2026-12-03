@@ -48,6 +48,7 @@ DEFAULT_SETTINGS: dict = {
     "guardrail_mingap_minutes": 5,
     "guardrail_timing_enabled": False,
     "guardrail_timing_interval_min": 3,
+    "guardrail_timing_window_secs": 10,
     "funds_ratio_l_pct": 0.03,
     "funds_ratio_m_pct": 0.06,
     "funds_ratio_h_pct": 0.12,

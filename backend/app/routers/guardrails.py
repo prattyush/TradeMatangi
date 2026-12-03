@@ -156,6 +156,7 @@ def get_status(session_id: str):
             guardrail_mingap_minutes=getattr(session, "guardrail_mingap_minutes", 5),
             guardrail_timing_enabled=getattr(session, "guardrail_timing_enabled", False),
             guardrail_timing_interval_min=getattr(session, "guardrail_timing_interval_min", 3),
+            guardrail_timing_window_secs=getattr(session, "guardrail_timing_window_secs", 10),
         ),
     )
 
@@ -188,6 +189,7 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
         guardrail_mingap_minutes=s.get("guardrail_mingap_minutes", 5),
         guardrail_timing_enabled=s.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=s.get("guardrail_timing_interval_min", 3),
+        guardrail_timing_window_secs=s.get("guardrail_timing_window_secs", 10),
     )
 
 
@@ -220,4 +222,5 @@ def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(
         guardrail_mingap_minutes=updated.get("guardrail_mingap_minutes", 5),
         guardrail_timing_enabled=updated.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=updated.get("guardrail_timing_interval_min", 3),
+        guardrail_timing_window_secs=updated.get("guardrail_timing_window_secs", 10),
     )
