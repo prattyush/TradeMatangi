@@ -137,3 +137,15 @@ python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy
 ## All scripts
 
 `docs/scripts-review.md` lists every script in `scripts/` with its status, and an admin sees the same list (with example commands) under Settings > Scripts on the website, the webapp and the Windows app. The page never runs a script: run them from a terminal, and stop the backend first for anything that deletes or restores.
+
+## Repair the Replay / Stepwise wallet chain (Sprint 5b)
+
+A new Replay or Stepwise day is seeded once, from the previous day's balance at that moment. If sessions are deleted (or a day is reset) afterwards, the days after it keep a balance that still includes the old profit and loss.
+
+`python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-15` lists every day from that date with the balance it has and the one it should have (read-only). Add `--apply --backend-stopped` and type `repair N` to write: a verified backup first, then the changes, then a check.
+
+- Days are walked in date order. A day that was not set by hand opens at the previous day's closing balance, and its closing balance moves by the same amount, so its own trades stay.
+- A day you set by hand (Settings > Wallet reset) keeps its amount.
+- `--from` is required: days before it are never changed, they only supply the carry. Use the first day after your last remaining Replay or Stepwise session. `--to` stops earlier.
+- Undo with `python scripts/backup-ddb.py restore <backup> --backend-stopped`.
+- `reset-sessions.py` now runs this repair itself after deleting Replay or Stepwise sessions (from the first deleted day, with a second backup), so a restart leaves a consistent chain. Paper wallets are not affected.

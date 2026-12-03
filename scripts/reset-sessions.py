@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Restart: delete a user's Replay, Stepwise or Paper sessions between two market dates, with a verified backup.
 
-Lists first (read-only). Deleting needs --backend-stopped and a typed confirmation. Real sessions are never touched. Stop all backend
+Lists first (read-only). Deleting needs --backend-stopped and a typed confirmation. Real sessions are never touched. For Replay and
+Stepwise it then re-chains the wallets of the days from the first deleted day on (each day opens at the previous day's close), with a
+second backup; the same repair is available alone as scripts/repair-sim-wallets.py. Stop all backend
 instances before deletion and restoration. Configuration and AWS credentials are those of the backend. See docs/ddb-maintenance.md.
 """
 import argparse
@@ -40,6 +42,32 @@ def rebuild_sim_wallets(user_id, days):
             print(f"Rebuilt the Replay / Stepwise funds of {day} from the remaining sessions.")
         except Exception as error:  # the deletion is already verified; say what is left to do
             print(f"Could not rebuild the funds of {day} ({error}); set them in Settings > Wallet after the backend starts.", file=sys.stderr)
+
+
+def repair_wallet_chain(client, user_id, start, args):
+    """After Replay / Stepwise sessions are gone, the days after them still hold balances that include the deleted profit and loss.
+    Re-chain the days from ``start`` on (each opens at the previous day's close; a day set by hand keeps its amount), with its own backup."""
+    changes, rows = maintenance.sim_chain_changes(client, user_id, start)
+    if not changes:
+        print("Replay / Stepwise wallets: the chain is already consistent.")
+        return
+    print(f"\nReplay / Stepwise wallets: {len(changes)} day(s) from {start} on still hold balances from the deleted sessions:")
+    print("  Date        | Opening now -> new | Closing now -> new")
+    for day, initial, new_initial, current, new_current, _ in rows:
+        if new_initial != initial or new_current != current:
+            print(f"  {day} | {initial:,.2f} -> {new_initial:,.2f} | {current:,.2f} -> {new_current:,.2f}")
+    if args.no_backup:
+        maintenance.delete_inventory(client, changes)
+        print("Wallets re-chained (no backup taken).")
+        return
+    path = maintenance.save_backup(client, changes, args.backup_dir, "reset-sessions-wallets")
+    print(f"Verified backup: {path}", flush=True)
+    try:
+        maintenance.delete_inventory(client, changes, maintenance.load_backup(path))
+    except Exception:
+        print(f"Wallet re-chaining incomplete. Keep backend stopped. Restore using:\npython scripts/backup-ddb.py restore {path} --backend-stopped", file=sys.stderr)
+        raise
+    print(f"Wallets re-chained and verified. Backup retained: {path}")
 
 
 def main(argv=None):
@@ -99,6 +127,9 @@ def main(argv=None):
         print("Sessions deleted and verified.")
         print(f"Backup retained: {path}")
     rebuild_sim_wallets(user_id, sim_dates)
+    if set(types) & {"sim", "stepwise"}:
+        first_day = min(maintenance.native(row)["date"] for row in selected if maintenance.native(row).get("session_type", "sim") in ("sim", "stepwise"))
+        repair_wallet_chain(client, user_id, first_day, args)
     return 0
 
 

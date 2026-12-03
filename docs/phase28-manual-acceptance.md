@@ -52,3 +52,9 @@
 4. Windows app (after a rebuild): Settings as a normal user has no **Scripts** tab; as an admin there is one, with the same list and details as the website.
 5. `GET /api/admin/scripts` and `GET /api/desktop/v1/settings/admin/scripts` return 403 for a normal user.
 6. Skim `docs/scripts-review.md`: the 11 browser checks marked **needs update** are the follow-up list.
+
+## E2. Wallet chain (Sprint 5b)
+1. `python scripts/repair-sim-wallets.py --email you@example.com --from <first day after your last remaining Replay or Stepwise session>` lists the days whose balance would change (marked `*`) and changes nothing.
+2. After checking the list, stop the backend and add `--apply --backend-stopped`, type `repair N`: a backup is written, the Wallet widget on those dates shows the new balances (a day you set by hand keeps its amount), and a second listing shows no `*`.
+3. Open the next new Replay date: it opens at the closing balance of the day before it. Restore with `backup-ddb.py restore` undoes step 2.
+4. A later `reset-sessions.py` over Replay or Stepwise dates ends with a "Replay / Stepwise wallets" section that lists and re-chains the days after the deleted sessions.
