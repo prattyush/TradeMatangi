@@ -22,6 +22,11 @@ describe('guardrail settings fields', () => {
     expect(interval.slice(2)).toEqual([3, 5, 2])
   })
 
+  it('offers the order timing window as a 10 to 30 second choice in 5 second steps', () => {
+    const window = guardrailFields.find(field => field[0] === 'guardrail_timing_window_secs') as readonly unknown[]
+    expect(window.slice(2)).toEqual([10, 30, 5])
+  })
+
   it('keeps every key unique so each setting renders once', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })

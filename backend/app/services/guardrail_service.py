@@ -103,6 +103,7 @@ def initialize_guardrails(session: "SimulationSession", user_id: str) -> None:
     session.guardrail_mingap_minutes = int(settings.get("guardrail_mingap_minutes", 5))
     session.guardrail_timing_enabled = bool(settings.get("guardrail_timing_enabled", False))
     session.guardrail_timing_interval_min = int(settings.get("guardrail_timing_interval_min", 3))
+    session.guardrail_timing_window_secs = _clean_window_secs(settings.get("guardrail_timing_window_secs", TIMING_WINDOW_SECS))
     session.guardrail_block_until_bar = 0
     session.guardrail_ban_active = False
     session.guardrail_consecutive_losses = 0
@@ -585,9 +586,25 @@ def check_min_gap(
     return False, ""
 
 
-# ── Order timing (manual actions only 10 s before to 10 s after a bar close) ──
+# ── Order timing (manual actions only N s before to N s after a bar close; N is a setting, 10 to 30 s) ──
 
-TIMING_WINDOW_SECS = 10
+TIMING_WINDOW_SECS = 10   # the default
+TIMING_WINDOW_MIN, TIMING_WINDOW_MAX = 10, 30
+
+
+def _clean_window_secs(value) -> int:
+    """A usable window: a whole number of seconds kept inside 10 to 30 (anything unreadable falls back to 10)."""
+    try:
+        secs = int(value)
+    except (TypeError, ValueError):
+        return TIMING_WINDOW_SECS
+    return max(TIMING_WINDOW_MIN, min(TIMING_WINDOW_MAX, secs))
+
+
+def timing_window_secs(session: "SimulationSession") -> int:
+    """Seconds either side of a bar close that manual orders are allowed (the session's snapshot of the setting)."""
+    value = getattr(session, "guardrail_timing_window_secs", TIMING_WINDOW_SECS)
+    return _clean_window_secs(value) if isinstance(value, int) and not isinstance(value, bool) else TIMING_WINDOW_SECS
 
 
 def _timing_clock(session: "SimulationSession") -> int | None:
@@ -611,14 +628,15 @@ def timing_window_status(session: "SimulationSession", now_ts: int | None = None
     if ts is None:
         return True, 0  # no clock yet (session not started): never block on a missing clock
     interval = max(1, int(session.guardrail_timing_interval_min)) * 60
+    window = timing_window_secs(session)
     r = ts % interval
-    if r >= interval - TIMING_WINDOW_SECS or r < TIMING_WINDOW_SECS:
+    if r >= interval - window or r < window:
         return True, 0
-    return False, (interval - TIMING_WINDOW_SECS) - r
+    return False, (interval - window) - r
 
 
 def check_order_timing(session: "SimulationSession", now_ts: int | None = None) -> tuple[bool, str]:
-    """Refuse a manual order, modification or strategy change outside the 20 s around a bar close. Placed targets, stoplosses and
+    """Refuse a manual order, modification or strategy change outside the window around a bar close (10 s either side by default). Placed targets, stoplosses and
     strategy exits never come through here, and neither do cancels, Flatten / Exit All or AIHelper requests (``X-Order-Source``).
     Returns (blocked, reason)."""
     if getattr(session, "guardrail_timing_enabled", False) is not True:
@@ -630,8 +648,9 @@ def check_order_timing(session: "SimulationSession", now_ts: int | None = None) 
     if allowed:
         return False, ""
     minutes = int(session.guardrail_timing_interval_min)
+    window = timing_window_secs(session)
     return True, (
-        f"TIMING: orders only {TIMING_WINDOW_SECS}s before to {TIMING_WINDOW_SECS}s after a {minutes}-min bar close "
+        f"TIMING: orders only {window}s before to {window}s after a {minutes}-min bar close "
         f"(opens in {wait}s)"
     )
 

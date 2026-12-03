@@ -754,6 +754,7 @@ class GuardRailSettingsResponse(ContractModel):
     guardrail_mingap_minutes: int = 5
     guardrail_timing_enabled: bool = False
     guardrail_timing_interval_min: int = 3
+    guardrail_timing_window_secs: int = 10
 
 
 class GuardRailSettingsUpdateRequest(ContractModel):
@@ -780,6 +781,7 @@ class GuardRailSettingsUpdateRequest(ContractModel):
     guardrail_mingap_minutes: int | None = Field(default=None, ge=1, le=390)
     guardrail_timing_enabled: bool | None = None
     guardrail_timing_interval_min: Literal[3, 5] | None = None
+    guardrail_timing_window_secs: Literal[10, 15, 20, 25, 30] | None = None
 
 
 class GuardRailStatusResponse(ContractModel):

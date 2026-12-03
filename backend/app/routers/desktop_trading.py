@@ -2062,6 +2062,7 @@ def _guardrail_snapshot(session):
     return {"blocked": blocked, "reason": reason, "active": guardrail_flags(session),
             "block_rect": rect if isinstance(rect, dict) else None,
             "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
+                       "window_secs": int(getattr(session, "guardrail_timing_window_secs", 10)),
                        "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
             "ban_active": session.guardrail_ban_active,

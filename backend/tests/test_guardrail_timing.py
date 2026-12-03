@@ -28,6 +28,7 @@ class MockSession:
     stepwise: bool = False
     guardrail_timing_enabled: bool = True
     guardrail_timing_interval_min: int = 3
+    guardrail_timing_window_secs: int = 10
     step_event: object = None
     queue: object = field(default_factory=lambda: MagicMock())
 
@@ -51,6 +52,38 @@ class TestWindow:
     def test_five_minute_boundaries(self, offset, expected_blocked):
         sess = MockSession(current_time=BAR5 + offset, guardrail_timing_interval_min=5)
         assert gsvc.check_order_timing(sess)[0] is expected_blocked
+
+    @pytest.mark.parametrize("window", [10, 15, 20, 25, 30])
+    def test_window_setting_widens_both_sides(self, window):
+        """N seconds before and N seconds after the bar close, for every option the dropdown offers."""
+        def blocked(offset):
+            return blocked_at(offset, guardrail_timing_window_secs=window)
+        assert blocked(window - 1) is False and blocked(window) is True            # after the close
+        assert blocked(180 - window - 1) is True and blocked(180 - window) is False  # before the next close
+
+    def test_one_minute_total_with_the_widest_window(self):
+        open_seconds = sum(not blocked_at(o, guardrail_timing_window_secs=30) for o in range(180))
+        assert open_seconds == 60
+        assert sum(not blocked_at(o) for o in range(180)) == 20   # the default is still 20 s
+
+    def test_five_minute_bar_with_a_wider_window(self):
+        sess = MockSession(current_time=BAR5 + 29, guardrail_timing_interval_min=5, guardrail_timing_window_secs=30)
+        assert gsvc.check_order_timing(sess)[0] is False
+        sess.current_time = BAR5 + 30
+        assert gsvc.check_order_timing(sess)[0] is True
+        sess.current_time = BAR5 + 270
+        assert gsvc.check_order_timing(sess)[0] is False
+
+    def test_reason_and_wait_use_the_window(self):
+        blocked, reason = gsvc.check_order_timing(MockSession(current_time=BAR + 100, guardrail_timing_window_secs=30))
+        assert blocked and "30s before to 30s after" in reason and "opens in 50s" in reason
+        assert gsvc.timing_window_status(MockSession(guardrail_timing_window_secs=20), BAR + 100) == (False, 60)
+
+    def test_unreadable_window_falls_back_to_ten(self):
+        assert gsvc.timing_window_secs(MockSession(guardrail_timing_window_secs="x")) == 10
+        assert gsvc.timing_window_secs(MagicMock()) == 10
+        assert gsvc.timing_window_secs(MockSession(guardrail_timing_window_secs=99)) == 30
+        assert gsvc.timing_window_secs(MockSession(guardrail_timing_window_secs=1)) == 10
 
     def test_reason_reports_seconds_until_open(self):
         blocked, reason = gsvc.check_order_timing(MockSession(current_time=BAR + 100))
@@ -115,20 +148,31 @@ class TestSettings:
             gsvc.initialize_guardrails(sess, "u")
         assert sess.guardrail_timing_enabled is True and sess.guardrail_timing_interval_min == 5
 
+    def test_initialize_copies_the_window_and_clamps_it(self):
+        for stored, expected in ((30, 30), (15, 15), (99, 30), ("junk", 10)):
+            sess = MockSession()
+            with patch("app.services.user_settings_service.get_settings", return_value={"guardrail_timing_window_secs": stored}):
+                gsvc.initialize_guardrails(sess, "u")
+            assert sess.guardrail_timing_window_secs == expected
+
     def test_defaults_are_off_three_minutes(self):
         sess = MockSession()
         with patch("app.services.user_settings_service.get_settings", return_value={}):
             gsvc.initialize_guardrails(sess, "u")
         assert sess.guardrail_timing_enabled is False and sess.guardrail_timing_interval_min == 3
+        assert sess.guardrail_timing_window_secs == 10
 
     def test_settings_api_round_trip_and_validation(self):
         from fastapi.testclient import TestClient
         headers = {"X-User-Id": "00000000-0000-0000-0000-000000000001"}
         client = TestClient(app)
-        stored = {"guardrail_timing_enabled": True, "guardrail_timing_interval_min": 5}
+        stored = {"guardrail_timing_enabled": True, "guardrail_timing_interval_min": 5, "guardrail_timing_window_secs": 30}
         with patch("app.routers.guardrails.settings_svc.update_settings", return_value=stored):
             data = client.post("/api/guardrails/settings", json=stored, headers=headers).json()
         assert data["guardrail_timing_enabled"] is True and data["guardrail_timing_interval_min"] == 5
+        assert data["guardrail_timing_window_secs"] == 30
+        assert client.post("/api/guardrails/settings", json={"guardrail_timing_window_secs": 12}, headers=headers).status_code == 422
+        assert client.post("/api/guardrails/settings", json={"guardrail_timing_window_secs": 35}, headers=headers).status_code == 422
         assert client.post("/api/guardrails/settings", json={"guardrail_timing_interval_min": 4}, headers=headers).status_code == 422
 
 

@@ -35,6 +35,7 @@ Decisions from the owner:
 - **Everything else manual is held back outside the window**, including a market or limit order that only closes a position (the guardrail exists to stop panic exits too), a stoploss placement or edit, order convert and split, bulk SL / convert, and strategy start, price and size changes.
 - **Stepwise:** the pause at a bar end counts as inside the window; orders are held back only while a bar is running.
 - "Triangle" in Block Rectangle means rectangle.
+- **Window setting (added after Sprint 3):** the 10 s either side is the default of a setting, `guardrail_timing_window_secs`, 10, 15, 20, 25 or 30 (one value for both sides, so 20 to 60 s in all). The owner found 20 s too short to change orders or place targets. Settings > GuardRails > ORDER TIMING (website) and the GuardRails & Block form (desktop) have the dropdown; the session snapshots it at create like the other timing settings; the refusal text and "opens in Ns" use it; `guardrail_service.timing_window_secs` falls back to 10 for anything unreadable and clamps to 10 to 30. The desktop snapshot `timing` carries `window_secs`. Tests: `test_guardrail_timing.py` (window parametrized over the five choices, one minute in all, settings round trip and validation).
 
 ### Sprint 1 — Order timing (built on `dev` branch `feat/guardrail-order-timing`)
 - Settings `guardrail_timing_enabled` (default off) and `guardrail_timing_interval_min` (3 or 5, default 3), snapshotted on the session at create like the other guardrails.
