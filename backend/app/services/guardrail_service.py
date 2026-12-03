@@ -637,8 +637,11 @@ def check_order_timing(session: "SimulationSession", now_ts: int | None = None) 
 
 
 def enforce_order_timing(session: "SimulationSession") -> None:
-    """Route-level gate: raises the 403 the UI shows as 'Trading Paused'. Call it from manual routes only."""
+    """Route-level gate for the manual-action guardrails (Order timing, then the Block Rectangle): raises the 403 the UI shows as
+    'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions."""
     blocked, reason = check_order_timing(session)
+    if not blocked:
+        blocked, reason = check_block_rect(session)
     if blocked:
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
@@ -679,3 +682,132 @@ def apply_overrides(session: "SimulationSession", saved: dict | None) -> None:
         if name in TOGGLEABLE:
             setattr(session, f"guardrail_{name}_enabled", bool(value))
             session.guardrail_overrides[name] = bool(value)
+
+
+# ── Block Rectangle (Phase 28 Sprint 3) ───────────────────────────────────────
+#
+# The user draws a box on a chart (underlying, CE or PE) while the price is inside it. From then on manual orders are refused (the same
+# routes and exemptions as Order timing) until a bar on that chart CLOSES above the top or below the bottom. A bar whose high or low
+# pokes out but whose close stays inside does not lift it. The box lives on the session, so it works the same on every host.
+
+def _rect_active(session: "SimulationSession") -> dict | None:
+    rect = getattr(session, "block_rect", None)
+    return rect if isinstance(rect, dict) and rect.get("active") is True else None
+
+
+def check_block_rect(session: "SimulationSession") -> tuple[bool, str]:
+    """Refuse a manual order, edit or strategy change while the block box is active. AIHelper requests are exempt like Order timing."""
+    rect = _rect_active(session)
+    if rect is None:
+        return False, ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return False, ""
+    return True, (
+        f"RECTANGLE: orders are blocked until a bar closes above {rect['price_max']:.2f} or below {rect['price_min']:.2f}"
+        f"{' on the ' + rect['right'] if rect.get('right') else ''} chart"
+    )
+
+
+def set_block_rect(session: "SimulationSession", *, right: str | None, strike, expiry: str | None, price_min: float, price_max: float,
+                   interval_secs: int, current_price: float | None) -> dict:
+    """Start (or replace) the block box. Raises ValueError when the box is empty or the price is not inside it right now."""
+    if right not in (None, "CE", "PE"):
+        raise ValueError("right must be CE, PE or empty")
+    if not (price_max > price_min > 0):
+        raise ValueError("The box needs a top above its bottom")
+    if interval_secs < 60 or interval_secs % 60:
+        raise ValueError("The chart interval must be whole minutes")
+    if current_price is not None and current_price > 0 and not (price_min <= current_price <= price_max):
+        raise ValueError(f"The price ({current_price:.2f}) must be inside the box when it is drawn")
+    session.block_rect = {
+        "right": right, "strike": strike, "expiry": expiry, "price_min": float(price_min), "price_max": float(price_max),
+        "interval_secs": int(interval_secs), "drawn_at": int(session.current_time) if session.current_time else 0, "active": True,
+    }
+    session._blockrect_tracker = {}
+    return session.block_rect
+
+
+def clear_block_rect(session: "SimulationSession") -> None:
+    session.block_rect = None
+    session._blockrect_tracker = {}
+
+
+def restore_block_rect(session: "SimulationSession", saved: dict | None) -> None:
+    """Re-apply the box saved on the Sessions row after a resume. A box that already lifted is not restored."""
+    session._blockrect_tracker = {}
+    session.block_rect = None
+    if not isinstance(saved, dict) or saved.get("active") is not True:
+        return
+    try:
+        session.block_rect = {
+            "right": saved.get("right"), "strike": saved.get("strike"), "expiry": saved.get("expiry"),
+            "price_min": float(saved["price_min"]), "price_max": float(saved["price_max"]),
+            "interval_secs": int(saved["interval_secs"]), "drawn_at": int(saved.get("drawn_at") or 0), "active": True,
+        }
+    except (KeyError, TypeError, ValueError):
+        session.block_rect = None
+
+
+def _lift_block_rect(session: "SimulationSession", close: float, slot: int) -> None:
+    rect = session.block_rect
+    if not isinstance(rect, dict):
+        return
+    rect["active"] = False
+    session._blockrect_tracker = {}
+    logger.info("Block rectangle lifted on session %s: bar %s closed at %.2f outside %.2f-%.2f",
+                session.session_id, slot, close, rect["price_min"], rect["price_max"])
+    try:
+        session.queue.put_nowait(json.dumps({"type": "block_rect_lifted", "close": close, "bar_time": slot}))
+    except Exception:
+        pass
+    from app.services.simulation import _upsert_session_to_db
+    try:
+        _upsert_session_to_db(session)
+    except Exception:
+        logger.warning("Could not save the lifted block rectangle for session %s", session.session_id)
+
+
+def _closed_bar_outside(session: "SimulationSession", close: float, slot: int) -> None:
+    rect = _rect_active(session)
+    if rect is not None and (close > rect["price_max"] or close < rect["price_min"]):
+        _lift_block_rect(session, close, slot)
+
+
+def on_block_rect_tick(session: "SimulationSession", tick: dict, tick_right: str | None) -> None:
+    """Follow the drawn chart's bars tick by tick; when a new bar starts, the previous bar has closed and its close decides."""
+    rect = _rect_active(session)
+    if rect is None or tick_right != rect.get("right"):
+        return
+    if tick_right and rect.get("strike") is not None and tick.get("strike") is not None:
+        from app.services.instrument_identity import strike_number
+        if strike_number(tick["strike"]) != strike_number(rect["strike"]):
+            return
+    try:
+        interval = int(rect["interval_secs"])
+        slot = (int(tick["time"]) // interval) * interval
+        price = float(tick["close"])
+    except (KeyError, TypeError, ValueError):
+        return
+    tracker = session._blockrect_tracker
+    if "slot" not in tracker:
+        session._blockrect_tracker = {"slot": slot, "close": price}
+    elif slot > tracker["slot"]:
+        closed_slot, closed_close = tracker["slot"], tracker["close"]
+        session._blockrect_tracker = {"slot": slot, "close": price}
+        _closed_bar_outside(session, closed_close, closed_slot)
+    elif slot == tracker["slot"]:
+        tracker["close"] = price
+
+
+def on_block_rect_bar_paused(session: "SimulationSession") -> None:
+    """Stepwise parks at a bar end before the next bar's first tick, so the closed bar is judged here instead of one step later."""
+    rect = _rect_active(session)
+    tracker = session._blockrect_tracker if rect is not None else None
+    if rect is None or not tracker or "slot" not in tracker:
+        return
+    if int(rect["interval_secs"]) != int(getattr(session, "strategy_interval_secs", 0) or 0):
+        return
+    closed_slot, closed_close = tracker["slot"], tracker["close"]
+    session._blockrect_tracker = {}
+    _closed_bar_outside(session, closed_close, closed_slot)

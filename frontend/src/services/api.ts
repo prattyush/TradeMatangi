@@ -913,6 +913,18 @@ export interface GuardRailStatusResponse {
   settings: GuardRailSettings
   /** Live on / off of every guardrail that can be switched during the session (Phase 28). */
   active?: Record<string, boolean>
+  block_rect?: BlockRect | null
+}
+
+/** The Block Rectangle box of a session (Phase 28): `active` turns false once a bar has closed outside it. */
+export interface BlockRect {
+  right: 'CE' | 'PE' | null
+  strike: number | null
+  expiry: string | null
+  price_min: number
+  price_max: number
+  interval_secs: number
+  active: boolean
 }
 
 // ── AI Helper types ─────────────────────────────────────────────────────────
@@ -2160,6 +2172,25 @@ const api = {
       throw new Error(typeof data.detail === 'string' ? data.detail : `Guardrail change failed: ${res.status}`)
     }
     return (await res.json()).active
+  },
+
+  /** Draw the Block Rectangle: refuse orders until a bar on the drawn chart closes outside the box. Replaces the previous box. */
+  async setBlockRect(session_id: string, body: { right: 'CE' | 'PE' | null; strike: number | null; expiry: string | null; price_min: number; price_max: number; interval_secs: number }): Promise<BlockRect> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/block-rect`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, ...body }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Block rectangle failed: ${res.status}`)
+    }
+    return (await res.json()).block_rect
+  },
+
+  async clearBlockRect(session_id: string): Promise<void> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/block-rect?session_id=${encodeURIComponent(session_id)}`, { method: 'DELETE', headers: _authHeaders() })
+    if (!res.ok) throw new Error(`Could not remove the block: ${res.status}`)
   },
 
   async getGuardRailStatus(session_id: string): Promise<GuardRailStatusResponse> {

@@ -33,6 +33,7 @@ from app.models.schemas import (
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
     SessionGuardrailToggleRequest,
+    BlockRectRequest,
     CancelAllStrategiesRequest,
     ConvertOrderRequest,
     Order,
@@ -2057,7 +2058,9 @@ def _guardrail_snapshot(session):
         reason = getattr(session, "guardrail_last_reason", reason)
     timing_enabled = getattr(session, "guardrail_timing_enabled", False) is True
     allowed_now, opens_in = timing_window_status(session) if timing_enabled else (True, 0)
+    rect = getattr(session, "block_rect", None)
     return {"blocked": blocked, "reason": reason, "active": guardrail_flags(session),
+            "block_rect": rect if isinstance(rect, dict) else None,
             "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
                        "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
@@ -2085,6 +2088,22 @@ async def desktop_set_guardrails(session_id: str, req: SessionGuardrailToggleReq
     session = _require_session(session_id, user_id)
     from app.routers.guardrails import toggle_session_guardrails
     toggle_session_guardrails(session, req.guardrails)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.put("/{session_id}/guardrails/block-rect")
+async def desktop_draw_block_rect(session_id: str, req: BlockRectRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import draw_block_rect
+    draw_block_rect(session, req)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.delete("/{session_id}/guardrails/block-rect")
+async def desktop_clear_block_rect(session_id: str, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import remove_block_rect
+    remove_block_rect(session)
     return {"snapshot": _snapshot(session, user_id)}
 
 

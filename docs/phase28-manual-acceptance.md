@@ -20,3 +20,13 @@
 4. Toggle Min gap on, stop the session's tab or refresh, resume the session: the toggle is still on.
 5. Trigger a BAN (or set a tiny capital loss limit): the **Ban** row is locked and cannot be switched off.
 6. Paper and Real: the same menu works; **dev only until tried in replay, paper, then real.**
+
+## C. Block Rectangle (Sprint 3)
+1. In a replay session open **Guardrails** > *Draw block rectangle*. A toast tells you to draw. Pick the Rectangle tool and draw a box around the current price on the CE chart (try the underlying and the PE too). The header button turns red and lists the limits.
+2. Drawing a box that does not contain the current price is refused with a message and no block starts.
+3. Place an order, edit a stoploss and start a strategy: all refused with "Trading Paused · RECTANGLE ...". Cancel, Flatten / Exit All and an AI Helper order still work.
+4. Replay a bar whose **high** goes above the box but whose **close** is inside: still blocked. Replay a bar that **closes** outside: a "Block rectangle lifted" toast appears and orders work again.
+5. Draw another box and press *Remove block*: orders work at once.
+6. Stepwise with a 3-min bar and a 3-min chart: the block lifts at the pause when the bar closes outside the box.
+7. Refresh the page or resume the session while a box is active: the block is still on.
+8. Both chart types (Lightweight and KLine) and the Windows app: the same flow. **Dev only until tried in replay, paper, then real.**

@@ -9,6 +9,7 @@ import type {
 import { attachRectangle, type RectanglePrimitive } from '../../indicators/rectanglePrimitive'
 import { attachText, TEXT_DRAWING_COLOR, textWidth, type TextPrimitive } from '../../indicators/textPrimitive'
 import { announceDrawingChange, watchDrawingChanges } from '../../../../shared/charts/drawingEvents'
+import { reportBlockRect } from '../../../../shared/charts/blockRectArm'
 import { canonicalDrawingKey, drawingIdentity } from '../../../../shared/charts/drawingIdentity'
 import type { DrawingRecord, DrawingRequest } from '../../../../shared/charts/klineDrawingModel'
 import { loadScopedRecords, scopedIdentity, seedScopedDrawings } from '../../../../shared/charts/scopedDrawings'
@@ -522,8 +523,17 @@ export class LightweightDrawingController {
     this.notify()
   }
 
+  /** The chart's candle interval in seconds, set by the host chart; a finished rectangle reports it when "Draw block rectangle" is armed. */
+  intervalSecs = 0
   /** A drawing just made: on the chart, and saved. */
   private finish(drawing: Drawing) {
+    if (drawing.type === 'rect' && this.store && !this.store.readOnly) {
+      reportBlockRect({
+        instrument: this.store.instrument,
+        points: drawing.spec.pts.map(point => ({ timestamp: point.time, price: point.price })),
+        intervalSecs: this.intervalSecs,
+      })
+    }
     this.drawings.push(drawing)
     this.known.add(specSignature(drawing.spec))
     this.points = []

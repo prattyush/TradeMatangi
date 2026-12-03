@@ -545,6 +545,8 @@ export default function Chart({
   const drawingTools = useLightweightDrawing(persistDrawings ? drawingStore ?? null : null)
   const drawingToolsRef = useRef(drawingTools)
   drawingToolsRef.current = drawingTools
+  // The rectangle "Draw block rectangle" reports needs this chart's candle length.
+  useEffect(() => { drawingTools.setIntervalSecs(intervalMinutes * 60) })
   const sharedDrawModeRef = useRef(drawingTools.state.mode)
   sharedDrawModeRef.current = drawingTools.state.mode
   useEffect(() => {
@@ -751,6 +753,7 @@ export default function Chart({
     ema9Ref.current = e9
     ema21Ref.current = e21
     const detachSharedDrawings = persistDrawingsRef.current ? drawingToolsRef.current.attach(chart, series) : null
+    if (detachSharedDrawings) drawingToolsRef.current.setIntervalSecs(intervalMinutes * 60)
     volumeStudiesRef.current = attachVolumeStudies(chart, { vwap: showVwap, volume: showVolume, onAvailableChange: setVolumeAvailable })
 
     chart.subscribeClick((param: MouseEventParams) => {
