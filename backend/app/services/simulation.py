@@ -317,6 +317,8 @@ class SimulationSession:
     guardrail_maxentry_value: float = 0.0
     guardrail_mingap_enabled: bool = False     # minimum minutes between entries
     guardrail_mingap_minutes: int = 5
+    guardrail_timing_enabled: bool = False     # manual orders only 10 s before to 10 s after a bar close
+    guardrail_timing_interval_min: int = 3
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 

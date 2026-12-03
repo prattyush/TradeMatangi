@@ -37,6 +37,8 @@ def _session_or_404(session_id: str, user_id: str | None = None):
 @router.post("/start", response_model=StrategyResponse)
 def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request_user_id)):
     session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     if getattr(session, 'session_type', 'sim') == 'real':
         from app.services.real_trading_day import state
         status = state(user_id)
@@ -228,7 +230,9 @@ def update_strategy_price(
     req: UpdateStrategyPriceRequest,
     user_id: str = Depends(get_request_user_id),
 ):
-    _session_or_404(req.session_id, user_id)
+    session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     if req.price <= 0:
         raise HTTPException(status_code=400, detail="price must be positive")
     found = strategy_service.update_strategy_price(req.session_id, strategy_id, req.price)
@@ -264,6 +268,8 @@ def list_strategies(session_id: str, user_id: str = Depends(get_request_user_id)
 @router.patch("/{strategy_id}/size")
 def update_target_profit_size(strategy_id: str, req: UpdateTargetProfitSizeRequest, user_id: str = Depends(get_request_user_id)):
     session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     if not strategy_service.update_target_profit_size(session.session_id, strategy_id, req.target_profit_size):
         raise HTTPException(status_code=404, detail="Take-profit strategy not found or no longer armed")
     session.queue.put_nowait(__import__("json").dumps({"type": "strategy_updated", "strategy_id": strategy_id, "target_profit_size": req.target_profit_size}))

@@ -16,6 +16,12 @@ describe('guardrail settings fields', () => {
     expect(minutes.slice(2)).toEqual([1, 390, 1])
   })
 
+  it('offers order timing with a switch and a 3 or 5 minute interval', () => {
+    expect(keys).toContain('guardrail_timing_enabled')
+    const interval = guardrailFields.find(field => field[0] === 'guardrail_timing_interval_min') as readonly unknown[]
+    expect(interval.slice(2)).toEqual([3, 5, 2])
+  })
+
   it('keeps every key unique so each setting renders once', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })

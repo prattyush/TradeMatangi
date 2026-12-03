@@ -110,7 +110,7 @@ export interface DesktopTradingSnapshot {
   cleanup_pending?: boolean
   settlement_pending?: boolean
   engine_generation?: number | null
-  guardrails?: { type?: string; blocked: boolean; reason: string; ban_active: boolean; block_until_bar: number; settings: Record<string, unknown> }
+  guardrails?: { type?: string; blocked: boolean; reason: string; ban_active: boolean; block_until_bar: number; timing?: { enabled: boolean; interval_min: number; allowed_now: boolean; seconds_to_window: number }; settings: Record<string, unknown> }
   version: number
   option_lot_size?: number
   owned?: boolean

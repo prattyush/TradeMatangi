@@ -311,9 +311,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [, setProtectionRecovery] = useState<RecoveryNotices>({})
   useEffect(() => { setProtectionRecovery({}) }, [sim.sessionId])
   const [isRealTradingUser, setIsRealTradingUser] = useState(false)
-  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null>(null)
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null>(null)
   // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
-  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null) => {
+  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null) => {
     if (next && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
     setGuardrailPopupState(next)
   }, [])

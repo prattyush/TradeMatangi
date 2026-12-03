@@ -1630,6 +1630,8 @@ async def place_chart_order(session_id: str, intent: ChartOrderIntent, user_id: 
 @router.patch("/{session_id}/orders/bulk-convert")
 async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = _closing_orders(session, right, strike, expiry)
     if not closing_orders:
@@ -1648,6 +1650,8 @@ async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: s
 @router.patch("/{session_id}/orders/bulk-update-sl")
 async def bulk_update_sl(session_id: str, req: BulkChartUpdateSLRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = [order for order in _closing_orders(session, right, strike, expiry) if order.is_stoploss]
     if not closing_orders:
@@ -1763,7 +1767,9 @@ async def update_strategy_size(session_id: str, strategy_id: str, req: UpdateTar
 
 @router.patch("/{session_id}/strategies/{strategy_id}/target-profit")
 async def update_target_profit(session_id: str, strategy_id: str, req: UpdateTargetProfitRequest, user_id: str = Depends(get_desktop_user_id)):
-    _require_session(session_id, user_id)
+    session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     req.session_id = session_id
     found = strategy_service.update_target_profit(
         session_id, strategy_id, req.target_profit_value, req.target_profit_is_pct
@@ -2044,11 +2050,15 @@ async def update_desktop_settings(req: DesktopSettingsUpdateRequest, user_id: st
 
 
 def _guardrail_snapshot(session):
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, timing_window_status
     blocked, reason = check_guardrails(session)
     if blocked:
         reason = getattr(session, "guardrail_last_reason", reason)
+    timing_enabled = getattr(session, "guardrail_timing_enabled", False) is True
+    allowed_now, opens_in = timing_window_status(session) if timing_enabled else (True, 0)
     return {"blocked": blocked, "reason": reason,
+            "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
+                       "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
             "ban_active": session.guardrail_ban_active,
             "block_until_bar": session.guardrail_block_until_bar,

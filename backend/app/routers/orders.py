@@ -296,10 +296,11 @@ async def _place_order_locked(req: PlaceOrderRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    enforce_order_timing(session)
 
     if req.order_type == OrderType.TARGET:
         if not req.trigger_price or req.trigger_price <= 0:
@@ -1079,6 +1080,8 @@ async def bulk_update_sl_route(req: BulkUpdateSLRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if req.trigger_price <= 0:
         raise HTTPException(status_code=400, detail="trigger_price must be positive")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
 
     right = req.right.upper() if req.right else None
     closing_orders = [
@@ -1100,6 +1103,8 @@ async def bulk_convert_route(req: BulkConvertRequest):
     session = sim_svc.get_session(req.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
 
     right = req.right.upper() if req.right else None
     target_orders = _get_closing_orders(session, right)
@@ -1117,6 +1122,8 @@ async def convert_order(order_id: str, req: ConvertOrderRequest):
     session = sim_svc.get_session(req.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
 
     existing = order_service.get_order(req.session_id, order_id)
     if existing is None or existing.status != order_service.OrderStatus.PENDING:
@@ -1147,6 +1154,8 @@ async def update_order(order_id: str, req: UpdateOrderRequest, session_id: str =
     session = sim_svc.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     async with _session_edit_lock(session):
         return await _update_order_locked(session, order_id, req, session_id)
 
@@ -1237,6 +1246,8 @@ async def split_order(order_id: str, req: SplitOrderRequest, session_id: str = Q
         raise HTTPException(404, detail="Session not found")
     if session.state == sim_svc.SimulationState.ENDED:
         raise HTTPException(409, detail="Session ended; pending orders cannot be split")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     async with _session_edit_lock(session):
         order = order_service.get_order(session_id, order_id)
         if order is None or order.user_id != user_id:

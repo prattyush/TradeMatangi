@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -100,6 +101,8 @@ def initialize_guardrails(session: "SimulationSession", user_id: str) -> None:
     session.guardrail_maxentry_value = float(settings.get("guardrail_maxentry_value", 0.0))
     session.guardrail_mingap_enabled = bool(settings.get("guardrail_mingap_enabled", False))
     session.guardrail_mingap_minutes = int(settings.get("guardrail_mingap_minutes", 5))
+    session.guardrail_timing_enabled = bool(settings.get("guardrail_timing_enabled", False))
+    session.guardrail_timing_interval_min = int(settings.get("guardrail_timing_interval_min", 3))
     session.guardrail_block_until_bar = 0
     session.guardrail_ban_active = False
     session.guardrail_consecutive_losses = 0
@@ -580,3 +583,62 @@ def check_min_gap(
             f"(previous entry filled at {filled_at}, minimum gap {int(session.guardrail_mingap_minutes)} min)"
         )
     return False, ""
+
+
+# ── Order timing (manual actions only 10 s before to 10 s after a bar close) ──
+
+TIMING_WINDOW_SECS = 10
+
+
+def _timing_clock(session: "SimulationSession") -> int | None:
+    """The clock the window is measured on: wall-clock IST-as-UTC for paper and real, the session clock for replay."""
+    if getattr(session, "session_type", "sim") in ("paper", "real"):
+        return int(time.time()) + 19800
+    try:
+        return int(session.current_time) if session.current_time else None
+    except (TypeError, ValueError):
+        return None
+
+
+def timing_window_status(session: "SimulationSession", now_ts: int | None = None) -> tuple[bool, int]:
+    """(allowed_now, seconds_until_the_window_opens) for the session's timing interval. Stepwise sessions are allowed while parked at a
+    bar end: they have no running clock, the pause is the bar close. 0 seconds means the window is open now."""
+    if getattr(session, "stepwise", False) is True:
+        step_event = getattr(session, "step_event", None)
+        if step_event is not None and not step_event.is_set():
+            return True, 0
+    ts = now_ts if now_ts is not None else _timing_clock(session)
+    if ts is None:
+        return True, 0  # no clock yet (session not started): never block on a missing clock
+    interval = max(1, int(session.guardrail_timing_interval_min)) * 60
+    r = ts % interval
+    if r >= interval - TIMING_WINDOW_SECS or r < TIMING_WINDOW_SECS:
+        return True, 0
+    return False, (interval - TIMING_WINDOW_SECS) - r
+
+
+def check_order_timing(session: "SimulationSession", now_ts: int | None = None) -> tuple[bool, str]:
+    """Refuse a manual order, modification or strategy change outside the 20 s around a bar close. Placed targets, stoplosses and
+    strategy exits never come through here, and neither do cancels, Flatten / Exit All or AIHelper requests (``X-Order-Source``).
+    Returns (blocked, reason)."""
+    if getattr(session, "guardrail_timing_enabled", False) is not True:
+        return False, ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return False, ""
+    allowed, wait = timing_window_status(session, now_ts)
+    if allowed:
+        return False, ""
+    minutes = int(session.guardrail_timing_interval_min)
+    return True, (
+        f"TIMING: orders only {TIMING_WINDOW_SECS}s before to {TIMING_WINDOW_SECS}s after a {minutes}-min bar close "
+        f"(opens in {wait}s)"
+    )
+
+
+def enforce_order_timing(session: "SimulationSession") -> None:
+    """Route-level gate: raises the 403 the UI shows as 'Trading Paused'. Call it from manual routes only."""
+    blocked, reason = check_order_timing(session)
+    if blocked:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
