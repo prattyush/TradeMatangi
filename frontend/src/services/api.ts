@@ -565,6 +565,7 @@ export interface AdminTokensResponse {
 // ── Analysis types ──────────────────────────────────────────────────────────
 
 export interface SessionSummary {
+  created_date?: string | null // IST day the session was run (replay and stepwise can replay an older market date)
   practice?: { category: string; strategy: string } | null // a Strategy Practice run
   trading_style?: 'intraday'|'swing'; portfolio_id?:string; entry_date?:string|null;exit_date?:string|null;
   snapshot_session_ids?: string[]
@@ -1731,6 +1732,8 @@ const api = {
     endDate?: string
     instrumentType?: string
     sessionType?: string
+    createdFrom?: string // run-on day (IST), inclusive
+    createdTo?: string
   } = {}): Promise<SessionSummary[]> {
     const params = new URLSearchParams({include_shared:'true'})
     if(opts.tradingStyle)params.set('trading_style',opts.tradingStyle)
@@ -1740,6 +1743,8 @@ const api = {
     if (opts.endDate) params.set('end_date', opts.endDate)
     if (opts.instrumentType) params.set('instrument_type', opts.instrumentType)
     if (opts.sessionType) params.set('session_type', opts.sessionType)
+    if (opts.createdFrom) params.set('created_from', opts.createdFrom)
+    if (opts.createdTo) params.set('created_to', opts.createdTo)
     const res = await fetch(`${BACKEND_URL}/api/analysis/sessions?${params}`, {
       headers: _authHeaders(),
     })

@@ -244,6 +244,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
       >
         <div style={{ minWidth: 90 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#e6edf3' }}>{group.date}</div>
+          {(group.session_type === 'sim' || group.session_type === 'stepwise') && group.sessions[0]?.created_date && <div data-testid="run-on-date" title="The day this session was run" style={{ fontSize: 10, color: '#484f58' }}>Run {group.sessions[0].created_date}</div>}
           <div style={{ fontSize: 11, color: '#484f58', marginTop: 2 }}>
             {sessionTypeLabel}{group.practice && <span data-testid="practice-badge" title="A practice run: kept out of the Performance totals" style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#0d2238', border: '1px solid #1f6feb', color: '#79c0ff', fontSize: 10, fontWeight: 600 }}>Practice: {patternName(group.practice.category, group.practice.strategy)}</span>}{group.trading_style==='swing'?' · Swing':''}{group.sessions[0]?.shared ? ` · Shared by ${group.sessions[0].owner_email ?? group.sessions[0].user_id}` : ''}{multiSession ? ` · ${group.sessions.length} sessions` : ''}
           </div>
@@ -570,6 +571,15 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   const [practiceFilter, setPracticeFilter] = useState<'include' | 'exclude' | 'only'>('include')
   const [startDate, setStartDate] = useState<string>(thirtyDaysAgo)
   const [endDate, setEndDate] = useState<string>(today)
+  // Run on: pick sessions by the (IST) day they were run. Replay and stepwise can replay any older market date; paper and real run on their market date.
+  const [createdFrom, setCreatedFrom] = useState<string>('')
+  const [createdTo, setCreatedTo] = useState<string>('')
+  const runOnApplies = sessionType !== 'paper' && sessionType !== 'real'
+  // Choosing a run-on day clears the (default last-30-days) market-date range, otherwise a replay of an older date would be filtered out silently.
+  const runOn = (set: (value: string) => void, value: string) => {
+    set(value)
+    if (value) { setStartDate(''); setEndDate('') }
+  }
 
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loading, setLoading] = useState(false)
@@ -608,6 +618,8 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
         endDate: endDate || undefined,
         instrumentType: instrumentType || undefined,
         sessionType: sessionType || undefined,
+        createdFrom: (runOnApplies && createdFrom) || undefined,
+        createdTo: (runOnApplies && createdTo) || undefined,
       })
       if (revision !== searchGeneration.current) return
       setSessions(data)
@@ -618,7 +630,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
     } finally {
       if (revision === searchGeneration.current) setLoading(false)
     }
-  }, [api, symbol, instrumentType, sessionType, startDate, endDate,tradingStyle,portfolioId])
+  }, [api, symbol, instrumentType, sessionType, startDate, endDate, createdFrom, createdTo, runOnApplies, tradingStyle,portfolioId])
 
   useEffect(() => { void handleSearch(); return () => { searchGeneration.current++ } }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -709,7 +721,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
 
           <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
             Session:
-            <select value={sessionType} onChange={e => setSessionType(e.target.value)} style={inputStyle}>
+            <select value={sessionType} onChange={e => { const value = e.target.value; setSessionType(value); if (value === 'paper' || value === 'real') { setCreatedFrom(''); setCreatedTo('') } }} style={inputStyle}>
               <option value="">All</option>
               <option value="sim">Simulated</option>
               <option value="stepwise">Stepwise</option>
@@ -735,6 +747,19 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
             To:
             <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={inputStyle} />
+          </label>
+
+          <label
+            style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}
+            title="Pick sessions by the day you ran them (replay and stepwise sessions can replay any older market date). Choosing a day clears From and To. Paper and Real run on their market date, so use From and To for them."
+          >
+            Run on: from
+            <input type="date" aria-label="Session run on, from" disabled={!runOnApplies} value={createdFrom} onChange={e => runOn(setCreatedFrom, e.target.value)} style={inputStyle} />
+          </label>
+
+          <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
+            to
+            <input type="date" aria-label="Session run on, through" disabled={!runOnApplies} value={createdTo} onChange={e => runOn(setCreatedTo, e.target.value)} style={inputStyle} />
           </label>
 
           <button
