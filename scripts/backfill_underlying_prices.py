@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
 Backfill missing underlying_price for options trades in DynamoDB.
-Reads configuration from data/accesskeys.ini.
+Uses the backend's database configuration (USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT, DYNAMODB_REGION).
 """
 import os
 import sys
 import uuid
 import argparse
-import configparser
-import boto3
 from decimal import Decimal
 from boto3.dynamodb.conditions import Key, Attr
 
@@ -20,18 +18,9 @@ sys.path.append(os.path.join(PROJECT_ROOT, "backend"))
 os.environ["DATA_DIR"] = os.path.join(PROJECT_ROOT, "data")
 
 def get_dynamodb():
-    cfg = configparser.ConfigParser()
-    cfg.read(os.path.join(PROJECT_ROOT, "data", "accesskeys.ini"))
-    if not cfg.has_section("aws"):
-        raise ValueError("Missing [aws] section in data/accesskeys.ini")
-    aws = cfg["aws"]
-    return boto3.resource(
-        "dynamodb",
-        endpoint_url=aws.get("url"),
-        region_name=aws.get("region", "us-east-1"),
-        aws_access_key_id=aws.get("access_key"),
-        aws_secret_access_key=aws.get("secret_access_key"),
-    )
+    """The backend's own database (app.services.db: USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT, DYNAMODB_REGION)."""
+    from app.services.db import get_dynamodb_resource
+    return get_dynamodb_resource()
 
 def float_to_decimal(f):
     if f is None: return None

@@ -122,7 +122,7 @@ Why first and alone: you need the `.json` on `preprod` before the real-trading t
 ### Sprint 3 — Rust: ffmpeg job, file picker, packaging (dev)
 - `Cargo.toml`: add `rfd`. New commands in `lib.rs`: `pick_recording` (video, auto-finds the `.rec.json`, or lets the user pick it), `read_text_file`, `write_text_file`, `video_job_start`, `video_job_cancel`, `reveal_in_folder`. Progress via a `desktop-video-progress` event; job handle in `HostState`; ffmpeg started with `CREATE_NO_WINDOW`.
 - `windowsapp/src/tools/ffmpegArgs.ts` (from Sprint 2 plan): convert-only and cut-and-concat commands; hardware encoder detection with x264 fallback.
-- Packaging: `tauri.conf.json` `bundle.externalBin`; `scripts/fetch-ffmpeg.sh`; CI step in `.github/workflows/desktop-windows.yml` that downloads a pinned GPL build and checks its SHA-256; licence text and ffmpeg source link shipped in the installer; fall back to system `ffmpeg` for WSL dev.
+- Packaging: `tauri.conf.json` `bundle.externalBin`; `scripts/fetch-ffmpeg.py`; CI step in `.github/workflows/desktop-windows.yml` that downloads a pinned GPL build and checks its SHA-256; licence text and ffmpeg source link shipped in the installer; fall back to system `ffmpeg` for WSL dev.
 - Tests: Rust unit tests for the argument builder and progress parser; an integration test (skipped if no ffmpeg) that generates a test webm without duration, converts and cuts it, then checks with `ffprobe` that the mp4 has a duration, is seekable, and has the expected cut length.
 - **Done when:** the cargo tests pass (23 plus new); the Windows CI build contains `ffmpeg.exe`; installer size is recorded in the doc.
 
