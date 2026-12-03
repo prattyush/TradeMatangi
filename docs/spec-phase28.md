@@ -76,7 +76,7 @@ Decisions from the owner: it refuses **the same actions as Order timing** (place
 - **Tests:** `backend/tests/test_guardrail_blockrect.py` (27), `windowsapp/src/blockRectArm.test.ts` (5).
 - **Not built:** the drawn rectangle is not recoloured red while active (the Guardrails button turns red and lists the limits instead); deleting the drawn rectangle from the chart does not clear the block (use *Remove block*).
 
-### Sprint 4 — Label before restart guardrail (planned; built on branch `feat/guardrail-label-gate`)
+### Sprint 4 — Label before restart guardrail (built on branch `feat/guardrail-label-gate`)
 Decisions from the owner (2026-12-03):
 - **Settings:** `guardrail_labels_sim`, `guardrail_labels_stepwise`, `guardrail_labels_paper` (tick boxes in Settings > GuardRails and the desktop GuardRails & Block form, default off). Real is never gated and never counted.
 - **What blocks:** starting a new session of a ticked type is refused (403 `GUARDRAIL:LABELS: ...`, naming the sessions) while an earlier **finished session of the same type** has a **closed round trip without a label**. Open positions, sessions without trades, sessions still running or paused, practice runs, shared and swing sessions never block. Resuming a session is not a new start.
@@ -90,3 +90,5 @@ Decisions from the owner (2026-12-03):
 - Read-only listing by default; deleting needs `--backend-stopped` and a typed confirmation; a verified backup is written first (`--no-backup` for admins), using `ddb_maintenance`.
 - Deletes the sessions with their trades, orders, strategies, labels, behaviour marks, snapshots, video links, what-ifs and AI records; rebuilds the shared simulation wallet for the affected days, clears the paper wallet entry and the stored day scores of days left with no session. Notes, TODOs, drawings, Deep Dive marks and Patterns are kept.
 - The user is given by `--email` (resolved through `Users.EmailIndex`, like `cleanup-real-session.py`) or `--user-id`; there is no unique user name to look up.
+- **Built:** `backend/app/services/label_gate_service.py`; the check runs in `routers/simulation._enforce_labels_before_start`, called at the top of `start_with_paper_claim` (sim and stepwise) and before the paper claim when the paper context is new (an existing paper session is a resume); `desktop_trading` start and resume reach it through the same function. Website Settings > GuardRails has a LABEL BEFORE RESTART section and the desktop form three tick boxes; the refusal shows as a "Label Trades First" toast on the website. Tests: `backend/tests/test_guardrail_labels.py` (25), `windowsapp/src/guardrailSettings.test.ts`.
+- **Not covered:** a session left running (not stopped) never counts, so stop a run to have it checked; with several server processes only the process holding a session knows it is running.

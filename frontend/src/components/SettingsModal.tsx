@@ -565,6 +565,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grTimingEnabled, setGrTimingEnabled] = useState(loadGuardRailTimingEnabled)
   const [grTimingInterval, setGrTimingInterval] = useState<3 | 5>(loadGuardRailTimingInterval)
   const [grTimingWindow, setGrTimingWindow] = useState<number>(loadGuardRailTimingWindow)
+  // Label before restart: which session types wait for the earlier ones' labels (the server stamps when each box was ticked).
+  const [grLabels, setGrLabels] = useState<Record<'sim' | 'stepwise' | 'paper', boolean>>({ sim: false, stepwise: false, paper: false })
 
   // Admin section — broker tokens
   const [iciciInput, setIciciInput] = useState('')
@@ -768,6 +770,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       if (s.guardrail_timing_enabled !== undefined) setGrTimingEnabled(s.guardrail_timing_enabled)
       if (s.guardrail_timing_interval_min !== undefined) setGrTimingInterval(s.guardrail_timing_interval_min === 5 ? 5 : 3)
       if (s.guardrail_timing_window_secs !== undefined) setGrTimingWindow(cleanGuardRailTimingWindow(s.guardrail_timing_window_secs))
+      setGrLabels({ sim: s.guardrail_labels_sim === true, stepwise: s.guardrail_labels_stepwise === true, paper: s.guardrail_labels_paper === true })
       localStorage.setItem(GUARDRAIL_MAXENTRY_ENABLED_KEY, String(s.guardrail_maxentry_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, s.guardrail_maxentry_mode ?? '')
       localStorage.setItem(GUARDRAIL_MAXENTRY_PCT_KEY, String(s.guardrail_maxentry_pct ?? ''))
@@ -1075,6 +1078,9 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
         guardrail_timing_enabled: grTimingEnabled,
         guardrail_timing_interval_min: grTimingInterval,
         guardrail_timing_window_secs: grTimingWindow as 10 | 15 | 20 | 25 | 30,
+        guardrail_labels_sim: grLabels.sim,
+        guardrail_labels_stepwise: grLabels.stepwise,
+        guardrail_labels_paper: grLabels.paper,
       })
       localStorage.setItem(GUARDRAIL_BLOCK_BARS_KEY, String(blockBars))
       localStorage.setItem(GUARDRAIL_COOLDOWN_BLOCK_BARS_KEY, String(cooldownBlockBars))
@@ -2745,6 +2751,24 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                         <option key={secs} value={secs}>{secs} seconds ({secs * 2} s in all)</option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                {/* LABEL BEFORE RESTART guardrail */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 12 }}>
+                  <div style={{ fontSize: 12, color: '#79c0ff', fontWeight: 600, marginBottom: 10 }}>LABEL BEFORE RESTART</div>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
+                    A new session of a ticked type cannot be started while an earlier finished session of the same type has a closed trade
+                    without a label. Label them in Analysis &gt; Label Trades first. Only sessions created after you tick a box count, and
+                    Real trading is never held back.
+                  </div>
+                  <div style={{ display: 'flex', gap: 18 }}>
+                    {([['sim', 'Replay'], ['stepwise', 'Stepwise'], ['paper', 'Paper']] as const).map(([kind, label]) => (
+                      <label key={kind} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={grLabels[kind]} onChange={e => setGrLabels(old => ({ ...old, [kind]: e.target.checked }))} style={{ cursor: 'pointer' }} data-testid={`guardrail-labels-${kind}`} />
+                        <span style={{ fontSize: 12, color: '#e6edf3' }}>{label}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
 

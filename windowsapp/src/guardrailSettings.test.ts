@@ -27,6 +27,12 @@ describe('guardrail settings fields', () => {
     expect(window.slice(2)).toEqual([10, 30, 5])
   })
 
+  it('offers the label before restart guardrail as three tick boxes, one per gated session type, and never for Real', () => {
+    for (const kind of ['sim', 'stepwise', 'paper']) expect(keys).toContain(`guardrail_labels_${kind}`)
+    expect(keys).not.toContain('guardrail_labels_real')
+    expect(keys.filter(key => key.endsWith('_since'))).toEqual([]) // the server stamps these, the form never sends them
+  })
+
   it('keeps every key unique so each setting renders once', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })

@@ -190,6 +190,12 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
         guardrail_timing_enabled=s.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=s.get("guardrail_timing_interval_min", 3),
         guardrail_timing_window_secs=s.get("guardrail_timing_window_secs", 10),
+        guardrail_labels_sim=s.get("guardrail_labels_sim", False),
+        guardrail_labels_sim_since=s.get("guardrail_labels_sim_since", 0),
+        guardrail_labels_stepwise=s.get("guardrail_labels_stepwise", False),
+        guardrail_labels_stepwise_since=s.get("guardrail_labels_stepwise_since", 0),
+        guardrail_labels_paper=s.get("guardrail_labels_paper", False),
+        guardrail_labels_paper_since=s.get("guardrail_labels_paper_since", 0),
     )
 
 
@@ -197,6 +203,8 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
 def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(get_request_user_id)):
     """Update guardrail settings for the current user."""
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
+    from app.services.label_gate_service import stamp_label_baselines
+    stamp_label_baselines(updates, settings_svc.get_settings(user_id))
     updated = settings_svc.update_settings(user_id, updates)
     return GuardRailSettingsResponse(
         guardrail_block_bars=updated.get("guardrail_block_bars", 3),
@@ -223,4 +231,10 @@ def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(
         guardrail_timing_enabled=updated.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=updated.get("guardrail_timing_interval_min", 3),
         guardrail_timing_window_secs=updated.get("guardrail_timing_window_secs", 10),
+        guardrail_labels_sim=updated.get("guardrail_labels_sim", False),
+        guardrail_labels_sim_since=updated.get("guardrail_labels_sim_since", 0),
+        guardrail_labels_stepwise=updated.get("guardrail_labels_stepwise", False),
+        guardrail_labels_stepwise_since=updated.get("guardrail_labels_stepwise_since", 0),
+        guardrail_labels_paper=updated.get("guardrail_labels_paper", False),
+        guardrail_labels_paper_since=updated.get("guardrail_labels_paper_since", 0),
     )

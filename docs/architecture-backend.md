@@ -135,6 +135,7 @@ stop_session():
 | `services/data_loader.py` | Loads parquet/pickle OHLC files; applies IST-as-UTC timestamp trick; `iter_ticks` generator |
 | `services/options_service.py` | Fetches and caches options chain parquet from Breeze; row-count guard for partial files |
 | `services/guardrail_service.py` | BLOCK/COOLDOWN/BAN logic; snapshotted onto session at start; checks on each trade |
+| `services/label_gate_service.py` | Phase 28 Sprint 4, label before restart: `enforce_labels_before_start` (called from `routers/simulation._enforce_labels_before_start`, in front of `start_with_paper_claim`, so the website and the Windows app share it) refuses a new Replay, Stepwise or Paper session with 403 `GUARDRAIL:LABELS: ...` while an earlier finished session of that type, created after the box was ticked (`guardrail_labels_<type>_since`, stamped by `stamp_label_baselines` in the settings route, never by a client), has a closed round trip with no label (`performance_service.load_session_cycles`). Real, practice runs, swing, running sessions and resumes never count or block; a read failure lets the start through. Tests: `tests/test_guardrail_labels.py` |
 | `services/wallet_service.py` | DynamoDB Wallets table — balance read/debit/credit/reset |
 | `services/user_settings_service.py` | DynamoDB UserSettings — 13 per-user preferences including `analysis_price_source` |
 | `services/db.py` | boto3 DynamoDB resource factory; reads `accesskeys.ini [aws]`; switches between Local and AWS |

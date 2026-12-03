@@ -267,11 +267,21 @@ async def start_simulation(req: SimulationStartRequest, user_id: str = Depends(g
     return await start_with_paper_claim(req, user_id)
 
 
+async def _enforce_labels_before_start(req, user_id, resume_session_id) -> None:
+    """Label before restart (Phase 28): a new Replay, Stepwise or Paper session waits for the earlier ones' labels when the user ticked it.
+    Real, Strategy Practice runs and a resume are never held."""
+    if resume_session_id or getattr(req, "practice", None) or req.session_type not in ("sim", "stepwise", "paper"):
+        return
+    from app.services import label_gate_service
+    await asyncio.to_thread(label_gate_service.enforce_labels_before_start, user_id, req.session_type)
+
+
 async def start_with_paper_claim(req, user_id, *, desktop_independent=False, resume_session_id=None):
     if req.session_type == "real":
         from app.services import real_sessions
         return await real_sessions.start(req, user_id, lambda: _start_simulation(req, user_id, desktop_independent=desktop_independent))
     if req.session_type != "paper":
+        await _enforce_labels_before_start(req, user_id, resume_session_id)
         return await _start_simulation(req, user_id, desktop_independent=desktop_independent)
     from app.services import paper_wallet
     if req.group_id:
@@ -288,6 +298,8 @@ async def start_with_paper_claim(req, user_id, *, desktop_independent=False, res
             raise HTTPException(status_code=409, detail=f"Existing Paper session {active.session_id} has a different anchor; attach a compatible screen")
         paper_wallet.lock(user_id, req.date)
         return _session_response(active)
+    if not sim_svc.find_session_by_context(user_id, req.symbol, req.date, "paper", req.instrument_type):  # an existing one is a resume
+        await _enforce_labels_before_start(req, user_id, resume_session_id)
     token, existing_id = paper_wallet.claim_session(user_id, req.date, req.symbol)
     prepared_session = None
     started = False
