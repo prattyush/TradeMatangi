@@ -332,3 +332,11 @@ def test_cli_unknown_email_does_not_prompt_or_delete(db, tmp_path):
             module.main()
     assert m.query(db, "Sessions", "session_id", "one") == [selected]
     assert not list(tmp_path.glob("*.json"))
+
+
+def test_same_item_compares_numbers_by_value():
+    assert m.same_item({"a": {"N": "10500.0"}, "b": {"S": "x"}}, {"a": {"N": "10500"}, "b": {"S": "x"}})
+    assert m.same_item({"a": {"N": "1E+3"}}, {"a": {"N": "1000"}})
+    assert not m.same_item({"a": {"N": "10500.5"}}, {"a": {"N": "10500"}})
+    assert not m.same_item({"a": {"S": "10500.0"}}, {"a": {"S": "10500"}})  # strings are never normalised
+    assert not m.same_item(None, {"a": {"N": "1"}})

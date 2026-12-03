@@ -108,32 +108,43 @@ def main(argv=None):
         parser.error("--fresh-wallets is for Replay / Stepwise: add --type sim and/or --type stepwise")
     print(f"Types: {', '.join(types)} | market dates {args.start} to {args.end}")
     selected = maintenance.list_sessions_between(client, user_id, types, args.start, args.end, args.skip_practice)
-    if not selected:
+    if not selected and not args.fresh_wallets:
         print("No matching sessions.")
         return 0
-    describe(client, selected)
     all_rows = maintenance.query_index(client, "Sessions", "UserIdIndex", "user_id", user_id)
     def progress(message):
         print(message, flush=True)
-    changes, sim_dates = maintenance.restart_inventory(client, user_id, selected, all_rows, progress=progress)
-    print(f"Records to delete or change: {dict(Counter(c['table'] for c in changes))}")
+    if selected:
+        describe(client, selected)
+        changes, sim_dates = maintenance.restart_inventory(client, user_id, selected, all_rows, progress=progress)
+        print(f"Records to delete or change: {dict(Counter(c['table'] for c in changes))}")
+    else:
+        # The sessions are already gone (an earlier restart): --fresh-wallets can still clear the wallets that were left behind.
+        changes, sim_dates = [], set()
+        print("No matching sessions to delete: only the wallets will be restarted.")
     fresh_kinds = [k for k in ("sim", "stepwise") if k in types] if args.fresh_wallets else []
     fresh_days = {k: maintenance.fresh_wallet_days(client, user_id, args.start, all_rows, selected, k) for k in fresh_kinds}
     for k in fresh_kinds:
         print(f"Fresh wallets: {len(fresh_days[k])} {KIND_NAME[k]} wallet(s) after {args.start} will be removed (the one on {args.start} is kept):")
         print("  " + (", ".join(fresh_days[k]) if fresh_days[k] else "none"))
+    wallets_to_remove = sum(len(days) for days in fresh_days.values())
+    if not selected and not wallets_to_remove:
+        print("Nothing to remove.")
+        return 0
     print("Kept: day notes, TODOs, drawings, Deep Dive marks, Patterns, other types, other dates, swing and Real sessions.")
     if not args.backend_stopped:
         print("Read-only listing. Stop all backend instances and add --backend-stopped to enable deletion.")
         return 0
-    expected = f"reset {len(selected)}"
-    if input(f"\nType '{expected}' to back up and delete these sessions, or press Enter to exit: ").strip() != expected:
+    expected = f"reset {len(selected)}" if selected else f"fresh {wallets_to_remove}"
+    what = "delete these sessions" if selected else "remove these wallets"
+    if input(f"\nType '{expected}' to back up and {what}, or press Enter to exit: ").strip() != expected:
         print("Nothing deleted.")
         return 0
-    if args.no_backup:
+    # With no session records, the wallets are removed (with their own backup) in the re-chain step below.
+    if selected and args.no_backup:
         maintenance.delete_inventory(client, changes, progress=progress)
         print("Sessions deleted (no backup taken).")
-    else:
+    elif selected:
         path = maintenance.save_backup(client, changes, args.backup_dir, "reset-sessions")
         print(f"Verified backup: {path}", flush=True)
         try:

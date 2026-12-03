@@ -163,3 +163,7 @@ The wallet on `--from` is kept. Restore with `backup-ddb.py restore <backup> --b
 ## Replay and Stepwise wallets are separate (Sprint 7)
 
 Replay uses `sim:<date>` and Stepwise `stepwise:<date>`. The scripts above work per kind: `reset-sessions.py --type sim` handles the Replay wallets, `--type stepwise` the Stepwise ones, and `--fresh-wallets` removes only the wallets of the types you list. `repair-sim-wallets.py` takes `--kind sim` (default) or `--kind stepwise`. Stepwise sessions created before the split have no saved wallet id and sit on `sim:<date>`; deleting them rebuilds and re-chains the Replay wallet, not the Stepwise one.
+
+## Fresh start when the sessions are already gone
+
+If an earlier restart already deleted the sessions, run the same `--fresh-wallets` command: it lists "No matching sessions to delete: only the wallets will be restarted", the wallets it will remove (per kind you listed), and after `--backend-stopped` asks you to type `fresh N`. A restore of the wallet backup compares numbers by value, so DynamoDB Local's `10500` / `10500.0` difference no longer fails it.

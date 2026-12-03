@@ -70,6 +70,21 @@ def get(client, table, schema, item):
     return client.get_item(TableName=table, Key=key_for(schema, item), ConsistentRead=True).get("Item")
 
 
+def same_item(left, right):
+    """Equal as DynamoDB items, comparing numbers by value: DynamoDB Local can hand back ``10500.0`` for a row it stored as
+    ``10500`` after a rewrite (and the reverse), which is the same number."""
+    from decimal import Decimal
+    def norm(value):
+        if isinstance(value, dict):
+            if set(value) == {"N"}:
+                return {"N": str(Decimal(value["N"]).normalize())}
+            return {k: norm(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [norm(v) for v in value]
+        return value
+    return norm(left) == norm(right)
+
+
 def _pack(value):
     if isinstance(value, bytes):
         return {"__bytes__": base64.b64encode(value).decode("ascii")}
@@ -154,7 +169,7 @@ def restore(client, backup):
         if change["before"] is None:
             continue  # a row the change created: restoring deletes it, whatever it holds now
         current = get(client, name, backup["schemas"][name], change["before"]) if name in existing else None
-        if current is not None and current != change["before"] and current != change.get("after"):
+        if current is not None and not same_item(current, change["before"]) and not same_item(current, change.get("after")):
             raise ValueError(f"Restore conflict in {name}: {key_for(backup['schemas'][name], change['before'])}")
     for name, schema in backup["schemas"].items():
         if name not in existing:
@@ -171,7 +186,7 @@ def restore(client, backup):
         if change["before"] is None:
             if get(client, change["table"], schema, change["after"]) is not None:
                 raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
-        elif get(client, change["table"], schema, change["before"]) != change["before"]:
+        elif not same_item(get(client, change["table"], schema, change["before"]), change["before"]):
             raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
 
 

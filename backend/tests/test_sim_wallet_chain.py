@@ -203,6 +203,55 @@ class TestFreshWallets:
         run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", answer="reset 2")
         assert {"2026-06-10", "2026-06-20"} <= set(balances(db))
 
+    def leftovers(self, db):
+        """The sessions are already gone (an earlier restart); their wallets were left behind."""
+        ledger(db, "2026-05-06", 150000, 150000)
+        ledger(db, "2026-06-09", 10000, 10000, by_hand=True)
+        ledger(db, "2026-06-10", 150000, 150000)
+        ledger(db, "2026-07-15", 231064, 231064)
+        stepwise_ledger(db, "2026-06-10", 150000, 150000)
+        session(db, "paper", date="2026-06-12", kind="paper")
+
+    def test_fresh_wallets_still_clear_the_wallets_when_no_session_is_left(self, db, tmp_path, capsys):
+        self.leftovers(db)
+        run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="fresh 3")
+        assert set(balances(db)) == {"2026-05-06"}  # everything after --from went, including the one set by hand
+        assert set(stepwise_balances(db)) == {"2026-06-10"}  # Stepwise was not listed
+        assert exists_session(db, "paper")
+        assert "No matching sessions to delete: only the wallets will be restarted." in capsys.readouterr().out
+        assert len(list(tmp_path.glob("*reset-sessions-wallets.json"))) == 1
+
+    def test_both_kinds_and_restore(self, db, tmp_path):
+        self.leftovers(db)
+        before = balances(db), stepwise_balances(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="fresh 4")
+        assert set(balances(db)) == {"2026-05-06"} and stepwise_balances(db) == {}
+        for backup in sorted(tmp_path.glob("*reset-sessions-wallets*.json")):
+            m.restore(db, m.load_backup(backup))
+        assert (balances(db), stepwise_balances(db)) == before
+
+    def test_listing_without_the_stopped_flag_changes_nothing(self, db, tmp_path, capsys):
+        self.leftovers(db)
+        run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="", stopped=False)
+        out = capsys.readouterr().out
+        assert "3 Replay wallet(s) after 2026-06-01 will be removed" in out and "Read-only listing" in out
+        assert len(balances(db)) == 4
+
+    def test_a_wrong_confirmation_changes_nothing(self, db, tmp_path):
+        self.leftovers(db)
+        run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="reset 0")
+        assert len(balances(db)) == 4
+
+    def test_nothing_to_do_when_no_session_and_no_wallet_is_left(self, db, tmp_path, capsys):
+        ledger(db, "2026-05-06", 150000, 150000)
+        run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="")
+        assert "Nothing to remove." in capsys.readouterr().out and len(balances(db)) == 1
+
+    def test_without_the_flag_no_sessions_still_just_says_so(self, db, tmp_path, capsys):
+        self.leftovers(db)
+        run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", answer="")
+        assert "No matching sessions." in capsys.readouterr().out and len(balances(db)) == 4
+
     def test_it_is_for_replay_and_stepwise_only(self, db, tmp_path):
         session(db, "p", date="2026-06-09", kind="paper")
         with pytest.raises(SystemExit):
