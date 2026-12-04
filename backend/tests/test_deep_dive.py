@@ -654,3 +654,11 @@ def test_api_sets_a_strength_and_lists_timings(client):
     listing = client.get("/api/deep-dive/timings", params=REF)
     assert listing.status_code == 200 and listing.json()["days"][0]["strength"] == "poor"
     assert client.get("/api/deep-dive/timings", params={"side": "up"}).status_code == 422
+
+
+def test_holidays_route_lists_builtin_and_operator_added_days(client, monkeypatch):
+    import datetime as dt
+    monkeypatch.setattr("app.utils.extra_holidays", lambda: {dt.date(2031, 3, 4): "closed"})
+    days = client.get("/api/deep-dive/holidays").json()["holidays"]
+    assert "2026-11-24" in days and "2031-03-04" in days  # a built-in one and an added one
+    assert days == sorted(days)

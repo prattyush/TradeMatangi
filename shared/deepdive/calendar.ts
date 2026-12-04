@@ -44,16 +44,18 @@ export function monthGrid(ref: MonthRef): CalendarCell[][] {
   return Array.from({ length: cells.length / 7 }, (_, week) => cells.slice(week * 7, week * 7 + 7))
 }
 
-/** A day can hold a setup when it is a weekday before today (holidays are checked by the server). */
-export const pickableDay = (date: string, today: string) => !isWeekend(date) && date < today
+/** A day can hold a setup when it is a weekday before today and not a market holiday (the server checks again on save). */
+export const pickableDay = (date: string, today: string, holidays?: ReadonlySet<string>) =>
+  !isWeekend(date) && date < today && !holidays?.has(date)
 
 /** The latest weekday before `today`: where a new deep dive's calendar opens. */
-export function lastPickableDay(today: string): string {
+export function lastPickableDay(today: string, holidays?: ReadonlySet<string>): string {
   let [year, month, day] = today.split('-').map(Number)
-  for (let step = 0; step < 7; step += 1) {
+  for (let step = 0; step < 14; step += 1) {
     const stamp = new Date(Date.UTC(year, month - 1, day - 1))
     ;[year, month, day] = [stamp.getUTCFullYear(), stamp.getUTCMonth() + 1, stamp.getUTCDate()]
-    if (!isWeekend(isoDate(year, month, day))) break
+    const iso = isoDate(year, month, day)
+    if (!isWeekend(iso) && !holidays?.has(iso)) break
   }
   return isoDate(year, month, day)
 }

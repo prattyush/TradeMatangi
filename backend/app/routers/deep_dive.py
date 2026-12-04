@@ -92,6 +92,14 @@ async def list_dives(user_id: str = Depends(get_request_user_id)):
     return {"dives": await _run(svc.list_dives, user_id)}
 
 
+@router.get("/holidays")
+async def get_holidays(user_id: str = Depends(get_request_user_id)):
+    """Market holidays (built-in NSE list plus the ones an operator added), so the Mark days calendar can show them as closed."""
+    from app.utils import NSE_HOLIDAYS, extra_holidays
+    days = {d.isoformat() for d in NSE_HOLIDAYS} | {d.isoformat() for d in extra_holidays()}
+    return {"holidays": sorted(days)}
+
+
 @router.get("/dive")
 async def get_dive(category: str = Query(...), strategy: str = Query(...), owner_id: Optional[str] = Query(None),
                    user_id: str = Depends(get_request_user_id)):
