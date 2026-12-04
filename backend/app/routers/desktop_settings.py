@@ -149,3 +149,18 @@ async def get_real_broker_restrictions(user_id: str = Depends(require_admin)):
 @router.put('/admin/real-broker-restrictions')
 async def set_real_broker_restrictions(req: RealBrokerPolicy, user_id: str = Depends(require_admin)):
     return await admin.set_real_broker_restrictions(req,user_id)
+
+
+@router.get('/admin/holidays')
+async def get_holidays(user_id: str = Depends(require_admin)):
+    return await admin.get_holidays(user_id)
+
+
+@router.post('/admin/holidays')
+async def add_holiday(req: admin.HolidayRequest, user_id: str = Depends(require_admin)):
+    return await admin.add_holiday(req, user_id)
+
+
+@router.delete('/admin/holidays/{date}')
+async def remove_holiday(date: str, user_id: str = Depends(require_admin)):
+    return await admin.remove_holiday(date, user_id)

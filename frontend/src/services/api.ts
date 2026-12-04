@@ -11,6 +11,7 @@ import { legacyBrowserSettings, cacheSharedSettings } from './sharedSettings'
 import { BACKEND_URL, AI_HELPER_URL } from '../config'
 import { createDeepDiveClient } from '../../../shared/deepdive/client'
 import type { Catalogue } from '../../../shared/admin/ScriptsCatalogue'
+import type { HolidayList } from '../../../shared/admin/holidayModel'
 import { createTradedClient } from '../../../shared/traded/client'
 import { createPracticeClient } from '../../../shared/practice/client'
 import type { StatsAllEntry } from '../../../shared/deepdive/types'
@@ -1709,6 +1710,25 @@ const api = {
     })
     if (!response.ok) throw new ApiError('Could not load/save Real broker restrictions', response.status)
     return response.json()
+  },
+
+  /** Admin Holidays screen: the market holidays (built-in NSE list plus the admin's own) and the add / remove actions. */
+  holidayAdmin: {
+    async call(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<HolidayList> {
+      const res = await fetch(`${BACKEND_URL}/api/admin/holidays${path}`, {
+        method, signal: controlSignal(),
+        headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ..._authHeaders() },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const detail = await res.json().then(value => (typeof value?.detail === 'string' ? value.detail : '')).catch(() => '')
+        throw new ApiError(detail || 'Could not reach the holidays list', res.status)
+      }
+      return res.json()
+    },
+    list(): Promise<HolidayList> { return api.holidayAdmin.call('', 'GET') },
+    add(date: string, note: string): Promise<HolidayList> { return api.holidayAdmin.call('', 'POST', { date, note }) },
+    remove(date: string): Promise<HolidayList> { return api.holidayAdmin.call(`/${encodeURIComponent(date)}`, 'DELETE') },
   },
 
   async getAdminScripts(): Promise<Catalogue> {
