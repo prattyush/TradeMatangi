@@ -187,6 +187,7 @@ describe('deep dive client', () => {
   it('builds every call the server routes expect', async () => {
     const { request, api } = recorder({ dives: [], status: 'deleted' })
     await api.listDives()
+    expect(await recorder({ holidays: ['2026-10-02'] }).api.holidays()).toEqual(['2026-10-02'])
     await api.getDive(ref)
     await api.getDive(ref, 'owner-1')
     await api.getStats(ref, 'sell')
@@ -282,6 +283,31 @@ describe('calendar', () => {
     expect(lastPickableDay('2026-10-12')).toBe('2026-10-09') // Monday -> Friday
     expect(lastPickableDay('2026-10-07')).toBe('2026-10-06')
     expect(todayIso(new Date(2026, 9, 5))).toBe('2026-10-05')
+  })
+
+  it('keeps market holidays out of the pickable days and out of "Latest"', async () => {
+    const { pickableDay, lastPickableDay } = await import('../../shared/deepdive/calendar')
+    const holidays = new Set(['2026-10-02', '2026-10-05']) // a Friday and the Monday after
+    expect(pickableDay('2026-10-02', '2026-10-20')).toBe(true) // without the list nothing changes
+    expect(pickableDay('2026-10-02', '2026-10-20', holidays)).toBe(false)
+    expect(pickableDay('2026-10-06', '2026-10-20', holidays)).toBe(true)
+    expect(lastPickableDay('2026-10-06', holidays)).toBe('2026-10-01') // Mon and Fri are closed, Sat and Sun are weekend
+  })
+
+  it('draws a holiday struck through and cannot be selected or marked', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { createElement } = await import('react')
+    const { default: DiveCalendar } = await import('../../shared/deepdive/ui/DiveCalendar')
+    const html = renderToStaticMarkup(createElement(DiveCalendar, {
+      month: { year: 2026, month: 10 }, onMonthChange: () => undefined, today: '2026-10-20', marks: new Map(), selected: null,
+      onSelect: () => undefined, onToggle: () => undefined, holidays: new Set(['2026-10-02']),
+    }))
+    const cell = (iso: string) => html.split('role="gridcell"').find(part => part.includes(`aria-label="${iso}`)) ?? ''
+    expect(html).toContain('dd-cal-cell off holiday')
+    expect(cell('2026-10-02')).toContain('market holiday')
+    expect(cell('2026-10-02')).toContain('disabled')
+    expect(cell('2026-10-02')).not.toContain('dd-side') // no B / S buttons on a holiday
+    expect(cell('2026-10-06')).toContain('dd-side buy')
   })
 })
 
