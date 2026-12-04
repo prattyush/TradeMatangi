@@ -80,3 +80,12 @@
 1. Open Settings > GuardRails: one card per guardrail, readable labels, hints under the titles. Switch Cooldown off: its fields grey out; switch it on again. In Max size, change "Limit as" between Percentage and Fixed amount: only the matching amount shows.
 2. Change a few values (a switch, a number, a mode), press Save settings, reopen Settings: they are kept, and a new session obeys them (for example the Block duration).
 3. Click through General, Trading, Analytics, Strategies, Desktop Options, Sharing, Drawing & Display, Admin, Scripts and Profile: nothing overlaps or runs off the window, also in a narrow window; Reset wallet, Connect Kotak Neo and Change password still work.
+
+## G. Admin Holidays screen (Sprint 9; the Windows app needs a rebuild)
+1. Sign in as an admin. Settings has a **Holidays** tab (website and Windows app); a normal user does not see it.
+2. It opens on the current year: the NSE-list days (badge "NSE list", no Remove) and any days added earlier (badge "Added", an editable reason and Remove). ‹ › move between years; **This year** comes back. A year the NSE list has no dates for (2027 today) shows the "add each closure here" notice.
+3. Pick a Saturday: the form explains that the market is closed anyway and the button stays disabled. Pick a day that is in the NSE list (for example 2026-11-24): it says it is already a holiday.
+4. Pick a normal weekday, type a reason and press **Add holiday**: it appears in the list at once. Open Deep Dive > Mark days (or Browse) for that month: the day is struck through and cannot be marked.
+5. Change the reason of an added day and press **Save note** (or Enter): the note is kept after closing and reopening Settings. Type the same date in the form again: the button says **Update note** and no second row appears.
+6. **Remove** an added day and confirm: it disappears and the day is a trading day again (Mark days no longer strikes it through).
+7. Sessions you already saved on a day that you then marked as a holiday are still there in Analysis.

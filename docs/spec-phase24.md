@@ -221,7 +221,7 @@ User requirement. **Status:** PR 1 built (paged history route `browse/history`, 
 - **Not in scope.** Option history beyond about 3 days, Live ticks on year views, saving the website's Browse panes on the server (browser storage per user for now).
 
 ### MARKET HOLIDAYS ADDED AT RUN TIME
-Status: merged to `dev` (#810). The built-in `NSE_HOLIDAYS` list is still edited by hand each year; an admin can also add a closure without a deploy: `POST /api/admin/holidays {date, note}` (`DELETE /api/admin/holidays/{date}`, `GET` lists both), stored in `DATA_DIR/holidays.json` and re-read when the file changes. Nothing fetches the NSE calendar automatically. See `docs/architecture-backend.md`.
+Status: merged to `dev` (#810). The built-in `NSE_HOLIDAYS` list is still edited by hand each year; an admin can also add a closure without a deploy: `POST /api/admin/holidays {date, note}` (`DELETE /api/admin/holidays/{date}`, `GET` lists both), stored in `DATA_DIR/holidays.json` and re-read when the file changes. Nothing fetches the NSE calendar automatically. Since 2026-12-04 an admin does this from **Settings > Holidays** (list of the year, add, edit the note, remove) instead of `curl`: see `docs/spec-phase28.md` Sprint 9. See `docs/architecture-backend.md`.
 
 ### ANDROID PHONE APP: PHASE 2 (TODO, next after Walkthrough and What If)
 Google sign-in with optional app lock (needs an Android OAuth client in Google Cloud for package `in.co.tradematangi.phone` and the debug key's SHA-1), then read-only Positions for swing and day. Not started; see `docs/spec-phase24-android-plan.md`.

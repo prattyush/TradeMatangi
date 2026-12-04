@@ -106,11 +106,16 @@ class HolidayRequest(BaseModel):
 
 
 def _holiday_list() -> dict:
+    """`added` and `built_in` keep their original shape; `all` is the merged, dated list the admin screens show
+    (`source` is `nse` for the built-in list, which is code and cannot be edited, or `added` for the operator's own)."""
     from app.utils import NSE_HOLIDAYS, extra_holidays
     extra = extra_holidays()
+    merged = [{"date": d.isoformat(), "note": "", "source": "nse"} for d in NSE_HOLIDAYS if d not in extra]
+    merged += [{"date": d.isoformat(), "note": note, "source": "added"} for d, note in extra.items()]
     return {
         "added": [{"date": d.isoformat(), "note": note} for d, note in sorted(extra.items())],
         "built_in": sorted(d.isoformat() for d in NSE_HOLIDAYS),
+        "all": sorted(merged, key=lambda row: row["date"]),
     }
 
 
@@ -130,10 +135,14 @@ async def get_holidays(user_id: str = Depends(_require_admin)):
 
 @router.post("/holidays")
 async def add_holiday(req: HolidayRequest, user_id: str = Depends(_require_admin)):
-    """Mark a date as a market holiday (effective immediately, no restart)."""
+    """Mark a date as a market holiday (effective immediately, no restart). Adding a date that is already added changes its note."""
     import asyncio
-    from app.utils import add_extra_holiday
+    from app.utils import NSE_HOLIDAYS, add_extra_holiday
     day = _parse_holiday(req.date)
+    if day.weekday() >= 5:
+        raise HTTPException(status_code=422, detail="That date is a weekend: the market is closed anyway")
+    if day in NSE_HOLIDAYS:
+        raise HTTPException(status_code=409, detail="That date is already a holiday in the built-in NSE list")
     await asyncio.to_thread(add_extra_holiday, day, req.note)
     logger.info("Admin %s marked %s as a market holiday", user_id, day)
     return _holiday_list()

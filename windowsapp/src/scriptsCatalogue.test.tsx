@@ -47,7 +47,7 @@ describe('admin Scripts page', () => {
 
   it('is shown on the Windows Settings only for an admin, and reads the same route as the website', () => {
     const source = readFileSync(resolve(__dirname, 'DesktopSettingsModal.tsx'), 'utf8')
-    expect(source).toContain("...(profile?.is_admin ? ['Admin', 'Scripts'] : [])")
+    expect(source).toContain("...(profile?.is_admin ? ['Admin', 'Holidays', 'Scripts'] : [])")
     expect(source).toContain("tab === 'Scripts' && profile?.is_admin")
     expect(source).toContain("accountRequest('admin/scripts', 'GET')")
     const web = readFileSync(resolve(__dirname, '../../frontend/src/components/SettingsModal.tsx'), 'utf8')

@@ -1,6 +1,8 @@
 import BehaviorQuestionsManager from '../../shared/analysis/behavior/BehaviorQuestionsManager'
 import type { BehaviorApi } from '../../shared/analysis/behavior/types'
 import RealBrokerRestrictionSetting from '../../shared/RealBrokerRestrictionSetting'
+import HolidaysAdmin from '../../shared/admin/HolidaysAdmin'
+import { serverDetail, type HolidayApi, type HolidayList } from '../../shared/admin/holidayModel'
 import ScriptsCatalogue from '../../shared/admin/ScriptsCatalogue'
 import KotakLoginDialog from './KotakLoginDialog'
 import RealSessionList, { type RealBookRequest } from '../../shared/RealSessionList'
@@ -413,10 +415,19 @@ export function DesktopSettingsModal({
     ...Object.keys(sharedSettingsSections),
     'GuardRails',
     'Drawing & Display',
-    ...(profile?.is_admin ? ['Admin', 'Scripts'] : []),
+    ...(profile?.is_admin ? ['Admin', 'Holidays', 'Scripts'] : []),
     'Profile'
   ]
-  const preferenceTab = tab !== 'Admin' && tab !== 'Scripts' && tab !== 'Profile'
+  const preferenceTab = tab !== 'Admin' && tab !== 'Holidays' && tab !== 'Scripts' && tab !== 'Profile'
+  const holidayCall = async (path: string, method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unknown>) => {
+    try { return await accountRequest<HolidayList>(path, method, body) }
+    catch (error) { throw new Error(serverDetail(error instanceof Error ? error.message : String(error))) }
+  }
+  const holidayApi: HolidayApi = {
+    list: () => holidayCall('admin/holidays', 'GET'),
+    add: (date, note) => holidayCall('admin/holidays', 'POST', { date, note }),
+    remove: (date) => holidayCall(`admin/holidays/${encodeURIComponent(date)}`, 'DELETE')
+  }
   const sharedGroups = settingsGroups(
     (sharedSettingsSections[tab] ?? []).filter(
       (field) => field.key !== 'kotak_automated_protection_enabled' || profile?.real_trading_enabled === true
@@ -855,6 +866,7 @@ export function DesktopSettingsModal({
               {tab === 'GuardRails' && (
                 <GuardrailFields draft={userDraft} onChange={setUserDraft} />
               )}
+              {tab === 'Holidays' && profile?.is_admin && <SettingsPage><HolidaysAdmin api={holidayApi} /></SettingsPage>}
               {tab === 'Scripts' && profile?.is_admin && <ScriptsCatalogue load={() => accountRequest('admin/scripts', 'GET')} />}
               {tab === 'Admin' && profile?.is_admin && (
                 <SettingsPage intro="Data source changes use the same account-wide policies as the website.">

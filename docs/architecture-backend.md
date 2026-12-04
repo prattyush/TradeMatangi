@@ -285,7 +285,7 @@ A single fixed user (`00000000-0000-0000-0000-000000000001`) is seeded at startu
 
 ## Market holidays
 
-`app/utils.py` `is_trading_day` combines weekends, the built-in `NSE_HOLIDAYS` list (updated by hand each year) and holidays added at run time. The added ones live in `DATA_DIR/holidays.json` (`{"holidays": {"2026-11-11": "note"}}`), are re-read whenever the file changes (no restart, a hand edit works), and are managed by an admin with `GET/POST /api/admin/holidays` and `DELETE /api/admin/holidays/{date}`. A missing or unreadable file means no added holidays. Nothing fetches the NSE calendar automatically.
+`app/utils.py` `is_trading_day` combines weekends, the built-in `NSE_HOLIDAYS` list (updated by hand each year) and holidays added at run time. The added ones live in `DATA_DIR/holidays.json` (`{"holidays": {"2026-11-11": "note"}}`), are re-read whenever the file changes (no restart, a hand edit works), and are managed by an admin with `GET/POST /api/admin/holidays` and `DELETE /api/admin/holidays/{date}` (the Windows app uses `/api/desktop/v1/settings/admin/holidays`). `GET` returns `added`, `built_in` and a merged `all` list of `{date, note, source}`; `POST` is an upsert (the same date again edits its note) and refuses a weekend (422) and a date already in `NSE_HOLIDAYS` (409). The Settings > Holidays screen is the UI for these routes (`docs/spec-phase28.md` Sprint 9). `GET /api/deep-dive/holidays` gives any signed-in user the merged date list for the Mark days calendar. A missing or unreadable file means no added holidays. Nothing fetches the NSE calendar automatically.
 
 ## Start Commands
 
