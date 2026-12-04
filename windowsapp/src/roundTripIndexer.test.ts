@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyIndexState, legOf, openIndex, seedFromTrades, shouldResetLabelTracking, stepLeg, type IndexState, type Leg } from '../../frontend/src/hooks/roundTripIndexer'
+import { emptyIndexState, legOf, openIndex, seedFromTrades, shouldResetLabelTracking, stepLeg, type IndexState, type Leg, closedRoundTripPnl, closedRoundTripTrades } from '../../frontend/src/hooks/roundTripIndexer'
 
 /** Drives the indexer the way useSimulation does: one net-quantity change per leg. */
 function run(steps: [Leg, number, number][]) {
@@ -86,5 +86,26 @@ describe('reversals, seeding and reset', () => {
     expect(shouldResetLabelTracking('s1', 's1')).toBe(false)
     expect(shouldResetLabelTracking('s1', 's2')).toBe(true)
     expect(shouldResetLabelTracking('s1', null)).toBe(false)
+  })
+})
+
+describe('P&L of the round trip that just closed', () => {
+  const t = (side: 'BUY' | 'SELL', price: number, quantity = 75) => ({ side, price, quantity, right: 'CE' })
+
+  it('counts only the closed trade, not earlier trades on the same CE', () => {
+    // trade 1: +10 per unit; trade 2: -4 per unit. The second label must show -300, not the +450 running total.
+    const trades = [t('BUY', 100), t('SELL', 110), t('BUY', 120), t('SELL', 116)]
+    expect(closedRoundTripPnl(trades)).toBe(-300)
+    expect(closedRoundTripTrades(trades)).toHaveLength(2)
+  })
+
+  it('keeps scale-in and scale-out fills of the same trade together', () => {
+    const trades = [t('BUY', 100), t('SELL', 90), t('BUY', 100, 50), t('BUY', 102, 25), t('SELL', 110, 75)]
+    expect(closedRoundTripPnl(trades)).toBe(-50 * 100 - 25 * 102 + 75 * 110)
+  })
+
+  it('is the whole list when there was only one trade, and for a short', () => {
+    expect(closedRoundTripPnl([t('BUY', 100), t('SELL', 101)])).toBe(75)
+    expect(closedRoundTripPnl([t('SELL', 100), t('BUY', 95)])).toBe(375)
   })
 })

@@ -1,4 +1,4 @@
-import { emptyIndexState, legOf, openIndex, seedFromTrades, stepLeg, type IndexState } from './roundTripIndexer'
+import { emptyIndexState, legOf, openIndex, seedFromTrades, stepLeg, closedRoundTripPnl, type IndexState } from './roundTripIndexer'
 import { isBrokerSnapshot } from '../brokerSnapshot'
 import { mergeOpenOrders } from '../services/brokerOrderState'
 import { contractPosition, unrealizedPnl, advancePositionClock, mergeConfirmedTrade, PositionSnapshot, ContractPosition } from '../services/positionAccounting'
@@ -606,11 +606,7 @@ export function useSimulation() {
           strategiesToClear.push(right ?? 'EQ')
           const rtIdx = step.closed
           const legTrades = updatedTrades.filter(t => (right === null ? !t.right : t.right === right))
-          let pnl = 0
-          for (const t of legTrades) {
-            if (t.side === 'SELL') pnl += t.price * t.quantity
-            else pnl -= t.price * t.quantity
-          }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
             console.log(`[LabelWatcher] CLOSE right=${right} rtIdx=${rtIdx} pnl=${pnl} key=${key}`)
@@ -835,8 +831,7 @@ export function useSimulation() {
         if (step.closed !== undefined) {
           const rtIdx = step.closed
           const legTrades = stamped.filter(t => (rtRight === null ? !t.right : t.right === rtRight))
-          let pnl = 0
-          for (const t of legTrades) { if (t.side === 'SELL') pnl += t.price * t.quantity; else pnl -= t.price * t.quantity }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${rtRight ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
             newPending = [...newPending, { right: rtRight, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
@@ -1057,8 +1052,7 @@ export function useSimulation() {
         if (step.closed !== undefined) {
           const rtIdx = step.closed
           const legTrades = updatedTrades.filter(t => (right === null ? !t.right : t.right === right))
-          let pnl = 0
-          for (const t of legTrades) { if (t.side === 'SELL') pnl += t.price * t.quantity; else pnl -= t.price * t.quantity }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
             newPending = [...newPending, { right, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
