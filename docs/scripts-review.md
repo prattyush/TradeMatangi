@@ -35,7 +35,7 @@ Reviewed 2026-12-03 against `dev` (after #960). `scripts/` holds 90 files: 26 Py
 | `cleanup-real-session.py` | Lists Real Day sessions and deletes one with a verified backup. | deletes | current |
 | `reset-sessions.py` | Restart: deletes a user's Replay, Stepwise or Paper sessions between two market dates, with a verified backup. | deletes | current |
 | `repair-sim-wallets.py` | Re-chains the Replay wallets (or Stepwise with `--kind stepwise`): each day opens at the previous day's close (added 2026-12-03 after a restart left stale balances). | writes | current |
-| `rename-pattern-names.py` | Renames or merges a category or strategy name everywhere for one user. | writes | current |
+| `rename-pattern-names.py` | Renames or merges a category, a strategy or a category + strategy pair everywhere for one user. | writes | current |
 | `dynamodb-export-import.py` | Exports tables to JSON files and imports them back. | import writes | superseded (and fixed) |
 | `import_kotak_orders.py` | Imported Kotak orders as a bare Real session. | writes | obsolete |
 | `backfill_underlying_prices.py` | Fills a missing `underlying_price` on options trades. | writes | fixed |

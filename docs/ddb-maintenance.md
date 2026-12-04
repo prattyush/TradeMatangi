@@ -113,7 +113,7 @@ If deletion or restore fails, the command exits unsuccessfully. Keep the backend
 stopped and restore/retry using the printed backup. A partial restore is safe to
 retry. Backup files are never deleted automatically.
 
-## Rename or merge a category or strategy name
+## Rename or merge a category, a strategy or a pair
 
 Category and strategy names are plain text copied onto each label, pattern chart, Deep Dive row and practice marker (there are no ids yet), so a rename has to rewrite all of them. `scripts/rename-pattern-names.py` does that for one account:
 
@@ -122,17 +122,21 @@ Category and strategy names are plain text copied onto each label, pattern chart
 python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy --from "Opening Breakout Strategy" --to "Breakout"
 python scripts/rename-pattern-names.py --email "you@example.com" --kind category --from "Opening Category" --to "Opening"
 
+# a category AND strategy together: a row changes only when both match (here the mistyped "TR" + "TR TR BREAKOUT")
+python scripts/rename-pattern-names.py --email "you@example.com" --kind pair --from-category "TR" --from-strategy "TR TR BREAKOUT" --to-category "TR" --to-strategy "TR Breakout"
+
 # 2. stop every backend that uses the database, then apply (a verified backup is written first)
 python scripts/rename-pattern-names.py --email "you@example.com" --kind strategy --from "Opening Breakout Strategy" --to "Breakout" --apply --backend-stopped
 ```
 
 - The "username" is the account email (`--email`, resolved through `Users.EmailIndex`; `--user-id` also works).
-- A `--to` that already exists **merges** the two names. `--category "Opening"` limits a strategy rename to the strategy under that category (the name list is shared, so the old name is only removed from it when nothing else uses it).
-- Rewritten for the account: `TradeLabels` (expected and actual), the real-session copy of each label in `Orders` (`label:N` rows, found with one scan of `Orders`), the name list `PatternNames`, `PatternAnnotations` (annotations and their "category — strategy" text, top patterns, risk/reward keys), `DeepDiveSetups` and `DeepDiveTags` (their sort keys hold the pair, so they are re-keyed) and the practice marker on `Sessions`.
+- A `--to` that already exists **merges** the two names. `--category "Opening"` limits a strategy rename to the strategy under that category (the name list is shared, so the old name is only removed from it when nothing else uses it). `--kind pair` takes `--from-category`, `--from-strategy`, `--to-category` and `--to-strategy`: a label, chart note, Deep Dive row or practice marker changes only when its category **and** its strategy both match the `--from` pair, and both move to the `--to` pair (the new category may be the same as the old one). The expected and the actual side of a label are matched separately. The name list changes only for the names that differ, and an old name stays while anything else still uses it.
+- Rewritten for the account: `TradeLabels` (expected and actual), the real-session copy of each label in `Orders` (`label:N` rows, found with one paged scan of `Orders`), the name list `PatternNames`, `PatternAnnotations` (annotations and their "category — strategy" text, top patterns, risk/reward keys), `DeepDiveSetups` and `DeepDiveTags` (their sort keys hold the pair, so they are re-keyed) and the practice marker on `Sessions`.
 - Merge rules: a Deep Dive day whose new key already exists is dropped (the existing one is kept), and so is a risk/reward ratio already stored under the target; both are listed in the output. Two Deep Dive tags with the same name after a merge are reported, not changed.
 - Other accounts' rows are not touched, so a name another account shares with you stays as it is for them.
 - Safe to repeat (the second run finds nothing). If a run stops half way the script prints the restore command: `python scripts/backup-ddb.py restore <backup> --backend-stopped` (rows the rename created are removed again).
 - Deep Dive statistics are cached in the backend for a few minutes: restart it or wait.
+- `Orders` is large (broker payloads, ~100,000 rows on the real copy) and has no index for the label rows, so the script reads it in small pages (`--orders-page-size`, default 50; `--orders-pause`, default 0.02 s), retries a failed page, and prints progress. A single large scan once ran DynamoDB Local out of heap. If it still runs short of memory, lower `--orders-page-size` (or give the container more heap). An index was not added: building it makes DynamoDB Local read the whole table inside the same heap, and one user owns almost every row.
 
 ## All scripts
 
