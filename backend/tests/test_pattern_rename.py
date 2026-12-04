@@ -229,3 +229,169 @@ def test_a_rename_rewrites_every_table_for_the_user_only_and_a_restore_undoes_it
     for path in sorted(tmp_path.iterdir(), reverse=True):
         maintenance.restore(client, maintenance.load_backup(path))
     assert dump(db) == before
+
+
+# ── A category + strategy pair renamed together ─────────────────────────────
+
+def pair(**over):
+    values = dict(old_category="TR", old_strategy="TR TR BREAKOUT", new_category="TR", new_strategy="TR Breakout")
+    return pr.Rename("pair", **{**values, **over})
+
+
+def test_pair_validation():
+    ok = pair(new_strategy=" TR Breakout ").validate()
+    assert (ok.new_category, ok.new_strategy) == ("TR", "TR Breakout")
+    for bad in (pair(old_category=""), pair(old_strategy=" "), pair(new_category=""), pair(new_strategy=""),
+                pair(new_strategy="TR TR BREAKOUT"),  # the same pair
+                pair(new_strategy="A::B"), pair(new_category="A#B"), pair(new_strategy="x" * 61),
+                pr.Rename("pair", old="A", new="B", old_category="TR", old_strategy="S", new_category="TR", new_strategy="T"),
+                pr.Rename("strategy", "A", "B", old_category="TR")):
+        with pytest.raises(ValueError):
+            bad.validate()
+
+
+def test_a_pair_matches_only_when_the_category_and_the_strategy_both_match():
+    rn = pair().validate()
+    assert rn.swap("TR", "TR TR BREAKOUT") == ("TR", "TR Breakout")
+    assert rn.swap("TR", "Reversal") == ("TR", "Reversal")
+    assert rn.swap("Opening", "TR TR BREAKOUT") == ("Opening", "TR TR BREAKOUT")
+    moved = pair(new_category="Range").validate()
+    assert moved.swap("TR", "TR TR BREAKOUT") == ("Range", "TR Breakout")
+
+
+def test_a_pair_changes_each_side_of_a_label_on_its_own():
+    rn = pair().validate()
+    both = pr.rename_label(label("s1", 0, "TR", "TR TR BREAKOUT"), rn)
+    assert (both["expected_category"], both["expected_strategy"], both["actual_strategy"]) == ("TR", "TR Breakout", "TR Breakout")
+    expected_only = pr.rename_label(label("s1", 1, "TR", "TR TR BREAKOUT", "TR", "Reversal"), rn)
+    assert (expected_only["expected_strategy"], expected_only["actual_strategy"]) == ("TR Breakout", "Reversal")
+    assert pr.rename_label(label("s1", 2, "Opening", "TR TR BREAKOUT"), rn) is None, "another category is left alone"
+    assert pr.rename_label(label("s1", 3, "TR", "Reversal"), rn) is None
+
+
+def test_a_pair_rewrites_annotations_risk_reward_and_the_deep_dive_keys():
+    rn = pair().validate()
+    chart = {"chart_id": "c1", "user_id": USER,
+             "annotations": json.dumps([{"strategy_name": "TR TR BREAKOUT", "category": "TR", "text": "TR — TR TR BREAKOUT (entry)"},
+                                        {"strategy_name": "TR TR BREAKOUT", "category": "Opening", "text": "x"}]),
+             "risk_reward_ratios": json.dumps({"TR::TR TR BREAKOUT": 2.0, "TR::TR Breakout": 3.0, "Opening::TR TR BREAKOUT": 1.0})}
+    notes = []
+    new = pr.rename_chart(chart, rn, notes)
+    annotations = json.loads(new["annotations"])
+    assert annotations[0]["strategy_name"] == "TR Breakout" and annotations[0]["text"] == "TR — TR Breakout (entry)"
+    assert annotations[1]["strategy_name"] == "TR TR BREAKOUT", "the pair did not match: category differs"
+    assert json.loads(new["risk_reward_ratios"]) == {"TR::TR Breakout": 3.0, "Opening::TR TR BREAKOUT": 1.0}, "a merge keeps the target's ratio"
+    assert len(notes) == 1
+    setup = {"user_id": USER, "setup_key": "TR::TR TR BREAKOUT#2026-11-16#NIFTY#buy", "category": "TR", "strategy": "TR TR BREAKOUT"}
+    assert pr.rename_setup(setup, rn)["setup_key"] == "TR::TR Breakout#2026-11-16#NIFTY#buy"
+    tag = {"user_id": USER, "tag_key": "TR::TR TR BREAKOUT#t1", "category": "TR", "strategy": "TR TR BREAKOUT"}
+    assert pr.rename_tag(tag, rn)["tag_key"] == "TR::TR Breakout#t1"
+    practice = {"session_id": "s1", "practice": json.dumps({"category": "TR", "strategy": "TR TR BREAKOUT"})}
+    assert json.loads(pr.rename_practice(practice, rn)["practice"]) == {"category": "TR", "strategy": "TR Breakout"}
+
+
+def test_a_pair_updates_the_name_list_for_the_names_that_changed_only():
+    names = [{"user_id": USER, "name_key": "category#TR", "kind": "category", "name": "TR"},
+             {"user_id": USER, "name_key": "strategy#TR TR BREAKOUT", "kind": "strategy", "name": "TR TR BREAKOUT"},
+             {"user_id": USER, "name_key": "strategy#TR Breakout", "kind": "strategy", "name": "TR Breakout"}]
+    labels = [label("s1", 0, "TR", "TR TR BREAKOUT"), label("s1", 1, "TR", "TR Breakout")]
+    plan = pr.build_plan(FakeSource(labels=labels, names=names), pair())
+    assert plan.counts[("TradeLabels", "updated")] == 1
+    assert plan.counts[("PatternNames", "deleted")] == 1 and ("PatternNames", "created") not in plan.counts, "the new names already exist"
+    deleted = next(c for c in plan.changes if c["table"] == "PatternNames")
+    assert deleted["before"]["name_key"] == "strategy#TR TR BREAKOUT", "the unchanged category is not touched"
+    # the old strategy is still used under another category, so it stays in the list
+    kept = pr.build_plan(FakeSource(labels=labels + [label("s1", 2, "Opening", "TR TR BREAKOUT")], names=names), pair())
+    assert ("PatternNames", "deleted") not in kept.counts and any("still used" in n for n in kept.notes)
+    assert "Pair 'TR' / 'TR TR BREAKOUT' -> 'TR' / 'TR Breakout'" == pair().validate().describe()
+
+
+def test_a_pair_run_on_the_database_rewrites_the_user_only_and_a_restore_undoes_it(aws, tmp_path):
+    client, db = aws
+    bad = dict(cat="TR", strat="TR TR BREAKOUT")
+    db.Table("TradeLabels").put_item(Item=label("s1", 0, "TR", "TR TR BREAKOUT"))
+    db.Table("TradeLabels").put_item(Item=label("s1", 1, "TR", "Reversal"))
+    db.Table("TradeLabels").put_item(Item=label("x1", 0, "TR", "TR TR BREAKOUT", user=OTHER))
+    db.Table("Orders").put_item(Item={"session_id": "p1", "order_id": "label:0", "mapped_label": label("r1", 0, "TR", "TR TR BREAKOUT"), "extra": "kept"})
+    db.Table("PatternNames").put_item(Item={"user_id": USER, "name_key": "strategy#TR TR BREAKOUT", "kind": "strategy", "name": "TR TR BREAKOUT"})
+    db.Table("PatternNames").put_item(Item={"user_id": USER, "name_key": "strategy#TR Breakout", "kind": "strategy", "name": "TR Breakout"})
+    before = dump(db)
+    script = load_script("rename-pattern-names.py")
+    args = ("--kind", "pair", "--from-category", bad["cat"], "--from-strategy", bad["strat"], "--to-category", "TR", "--to-strategy", "TR Breakout")
+    run(script, tmp_path, *args)
+    assert dump(db) == before, "a dry run changes nothing"
+    run(script, tmp_path, *args, "--apply", "--backend-stopped")
+    after = dump(db)
+    labels = {(r["session_id"], int(r["round_trip_index"])): r for r in after["TradeLabels"]}
+    assert (labels[("s1", 0)]["expected_strategy"], labels[("s1", 0)]["actual_strategy"]) == ("TR Breakout", "TR Breakout")
+    assert labels[("s1", 1)]["expected_strategy"] == "Reversal"
+    assert labels[("x1", 0)]["expected_strategy"] == "TR TR BREAKOUT", "another user's rows are not touched"
+    order = next(r for r in after["Orders"] if "mapped_label" in r)
+    assert order["mapped_label"]["expected_strategy"] == "TR Breakout" and order["extra"] == "kept", "the whole Orders row is written back"
+    assert [r["name_key"] for r in after["PatternNames"]] == ["strategy#TR Breakout"]
+    run(script, tmp_path, *args, "--apply", "--backend-stopped")
+    assert dump(db) == after, "a second run finds nothing"
+    for path in sorted(tmp_path.iterdir(), reverse=True):
+        maintenance.restore(client, maintenance.load_backup(path))
+    assert dump(db) == before
+
+
+def test_the_pair_options_are_checked_before_anything_is_read(aws, tmp_path):
+    script = load_script("rename-pattern-names.py")
+    for args in (("--kind", "pair", "--from", "A", "--to", "B"),
+                 ("--kind", "pair", "--from-category", "TR", "--from-strategy", "S"),
+                 ("--kind", "strategy", "--from", "A"),
+                 ("--kind", "strategy", "--from", "A", "--to", "B", "--from-category", "TR")):
+        with pytest.raises((SystemExit, ValueError)):
+            run(script, tmp_path, *args)
+    with pytest.raises(SystemExit):
+        run(script, tmp_path, "--kind", "strategy", "--from", "A", "--to", "B", "--orders-page-size", "0")
+
+
+# ── The Orders read: small pages, retried, complete ─────────────────────────
+
+def seed_label_rows(db, count):
+    for i in range(count):
+        db.Table("Orders").put_item(Item={"session_id": f"p{i % 7}", "order_id": f"label:{i}", "mapped_label": label(f"r{i}", i, "TR", "TR TR BREAKOUT"), "extra": i})
+        db.Table("Orders").put_item(Item={"session_id": f"p{i % 7}", "order_id": f"o{i}", "side": "BUY"})
+        db.Table("Orders").put_item(Item={"session_id": f"q{i % 5}", "order_id": f"label:{i}", "mapped_label": label(f"z{i}", i, "TR", "TR TR BREAKOUT", user=OTHER)})
+
+
+def test_the_orders_read_uses_the_page_size_and_returns_every_label_row_in_full(aws):
+    client, db = aws
+    seed_label_rows(db, 12)
+    script = load_script("rename-pattern-names.py")
+    source = script.AwsSource(USER, orders_page=5, orders_pause=0)
+    limits = []
+    original = source._orders_page
+    def spy(table, params):
+        limits.append(params["Limit"])
+        return original(table, params)
+    source._orders_page = spy
+    rows = list(source.order_labels())
+    assert sorted(r["extra"] for r in rows) == list(range(12)), "the user's label rows only, each read in full"
+    assert set(limits) == {5} and len(limits) >= 36 // 5
+
+
+def test_a_failed_orders_page_is_retried_and_a_persistent_failure_is_raised(aws):
+    from botocore.exceptions import ClientError
+    client, db = aws
+    script = load_script("rename-pattern-names.py")
+    source = script.AwsSource(USER, orders_page=5, orders_pause=0)
+    error = ClientError({"Error": {"Code": "InternalServerError", "Message": "restarting"}}, "Scan")
+
+    class Flaky:
+        def __init__(self, failures):
+            self.failures, self.calls = failures, 0
+
+        def scan(self, **params):
+            self.calls += 1
+            if self.calls <= self.failures:
+                raise error
+            return {"Items": [{"session_id": "p", "order_id": "label:0"}]}
+
+    with patch.object(script.time, "sleep"):
+        table = Flaky(2)
+        assert source._orders_page(table, {})["Items"] and table.calls == 3
+        with pytest.raises(ClientError):
+            source._orders_page(Flaky(3), {})

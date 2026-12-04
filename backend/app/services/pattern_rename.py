@@ -1,4 +1,4 @@
-"""Rename or merge a category or strategy name everywhere for one user (offline; see scripts/rename-pattern-names.py).
+"""Rename or merge a category, a strategy, or a category + strategy pair everywhere for one user (offline; see scripts/rename-pattern-names.py).
 
 Category and strategy names are plain text copied onto many rows (labels, chart annotations, Deep Dive rows,
 practice markers), so a rename rewrites each of them. This module is the pure part: it reads through a ``Source``
@@ -51,35 +51,91 @@ class Source(Protocol):
 
 @dataclass(frozen=True)
 class Rename:
-    kind: str  # "category" or "strategy"
-    old: str
-    new: str
+    """What to rename. ``kind`` is "category", "strategy" or "pair".
+
+    category / strategy: ``old`` becomes ``new`` (``category`` limits a strategy rename to one category).
+    pair: a row matches only when its category AND its strategy both equal the old pair; both move to the new pair.
+    """
+    kind: str
+    old: str = ""
+    new: str = ""
     category: str | None = None  # a strategy rename limited to one category
+    old_category: str = ""
+    old_strategy: str = ""
+    new_category: str = ""
+    new_strategy: str = ""
 
     def validate(self) -> "Rename":
-        if self.kind not in ("category", "strategy"):
-            raise ValueError("Kind must be 'category' or 'strategy'")
+        if self.kind not in ("category", "strategy", "pair"):
+            raise ValueError("Kind must be 'category', 'strategy' or 'pair'")
+        if self.kind == "pair":
+            return self._validate_pair()
+        if any((self.old_category, self.old_strategy, self.new_category, self.new_strategy)):
+            raise ValueError("The category and strategy pair options only go with --kind pair")
         if self.category is not None and self.kind != "strategy":
             raise ValueError("--category only limits a strategy rename")
         for label, value in (("current name", self.old), ("new name", self.new)):
             if not value or not value.strip():
                 raise ValueError(f"The {label} must not be empty")
-        new = self.new.strip()
-        if len(new) > MAX_NAME_LENGTH:
-            raise ValueError(f"The new name must be at most {MAX_NAME_LENGTH} characters")
-        if "::" in new or "#" in new:
-            raise ValueError("The new name must not contain '::' or '#' (they build the stored keys)")
+        new = self._checked_name("new name", self.new)
         if self.old.strip() == new:
             raise ValueError("The new name is the same as the current one")
         return Rename(self.kind, self.old.strip(), new, self.category.strip() if self.category else None)
 
+    @staticmethod
+    def _checked_name(label: str, value: str) -> str:
+        value = value.strip()
+        if len(value) > MAX_NAME_LENGTH:
+            raise ValueError(f"The {label} must be at most {MAX_NAME_LENGTH} characters")
+        if "::" in value or "#" in value:
+            raise ValueError(f"The {label} must not contain '::' or '#' (they build the stored keys)")
+        return value
+
+    def _validate_pair(self) -> "Rename":
+        if self.old or self.new or self.category:
+            raise ValueError("--kind pair takes --from-category, --from-strategy, --to-category and --to-strategy, not --from, --to or --category")
+        values = {"current category": self.old_category, "current strategy": self.old_strategy,
+                  "new category": self.new_category, "new strategy": self.new_strategy}
+        for label, value in values.items():
+            if not value or not value.strip():
+                raise ValueError(f"The {label} must not be empty")
+        old_category, old_strategy = self.old_category.strip(), self.old_strategy.strip()
+        new_category = self._checked_name("new category", self.new_category)
+        new_strategy = self._checked_name("new strategy", self.new_strategy)
+        if (old_category, old_strategy) == (new_category, new_strategy):
+            raise ValueError("The new category and strategy are the same as the current ones")
+        return Rename("pair", old_category=old_category, old_strategy=old_strategy,
+                      new_category=new_category, new_strategy=new_strategy)
+
     def swap(self, category: Any, strategy: Any) -> tuple[Any, Any]:
         """The (category, strategy) pair after the rename; unchanged when it does not match."""
+        if self.kind == "pair":
+            if category == self.old_category and strategy == self.old_strategy:
+                return self.new_category, self.new_strategy
+            return category, strategy
         if self.kind == "category":
             return (self.new, strategy) if category == self.old else (category, strategy)
         if strategy == self.old and (self.category is None or category == self.category):
             return category, self.new
         return category, strategy
+
+    def name_changes(self) -> list[tuple[str, str, str]]:
+        """(kind, old name, new name) for each name the shared name list may have to change."""
+        if self.kind != "pair":
+            return [(self.kind, self.old, self.new)]
+        changes = []
+        if self.old_category != self.new_category:
+            changes.append(("category", self.old_category, self.new_category))
+        if self.old_strategy != self.new_strategy:
+            changes.append(("strategy", self.old_strategy, self.new_strategy))
+        return changes
+
+    def describe(self) -> str:
+        if self.kind == "pair":
+            return (f"Pair '{self.old_category}' / '{self.old_strategy}' -> "
+                    f"'{self.new_category}' / '{self.new_strategy}'")
+        scope = f" (only under the category '{self.category}')" if self.category else ""
+        return f"{self.kind.capitalize()} '{self.old}' -> '{self.new}'{scope}"
 
 
 @dataclass
@@ -307,16 +363,17 @@ def build_plan(source: Source, rn: Rename) -> Plan:
         if duplicates:
             plan.notes.append(f"Deep Dive {dive} now has active tags with the same name: {', '.join(duplicates)} (rename or archive one)")
 
-    # The name list: add the new name, drop the old one once nothing uses it any more.
+    # The name list: add each new name, drop each old name once nothing uses it any more.
     existing = {r["name_key"]: r for r in source.names()}
-    old_key, new_key = f"{rn.kind}#{rn.old}", f"{rn.kind}#{rn.new}"
-    if plan.changes and new_key not in existing:
-        plan.add("PatternNames", None, {"user_id": source.user_id, "name_key": new_key, "kind": rn.kind, "name": rn.new}, "created")
-    if old_key in existing:
-        if used[(rn.kind, rn.old)] == 0:
-            plan.add("PatternNames", existing[old_key], None, "deleted")
-        else:
-            plan.notes.append(f"'{rn.old}' stays in the {rn.kind} list: it is still used by {used[(rn.kind, rn.old)]} row(s)")
+    for kind, old_name, new_name in rn.name_changes():
+        old_key, new_key = f"{kind}#{old_name}", f"{kind}#{new_name}"
+        if plan.changes and new_key not in existing:
+            plan.add("PatternNames", None, {"user_id": source.user_id, "name_key": new_key, "kind": kind, "name": new_name}, "created")
+        if old_key in existing:
+            if used[(kind, old_name)] == 0:
+                plan.add("PatternNames", existing[old_key], None, "deleted")
+            else:
+                plan.notes.append(f"'{old_name}' stays in the {kind} list: it is still used by {used[(kind, old_name)]} row(s)")
     return plan
 
 

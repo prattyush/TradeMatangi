@@ -1233,9 +1233,9 @@
   {
    "file": "rename-pattern-names.py",
    "category": "Database and backups",
-   "title": "Rename or merge a category or strategy name",
-   "summary": "Rewrites a category or strategy name everywhere for one user (labels, pattern charts, Deep Dive rows, practice markers).",
-   "details": "The default is a dry run. With --apply it writes a verified backup, changes the rows and verifies them. A --to that already exists merges the two names.",
+   "title": "Rename or merge a category, a strategy or a pair",
+   "summary": "Rewrites a category or strategy name, or a category + strategy pair, everywhere for one user (labels, pattern charts, Deep Dive rows, practice markers).",
+   "details": "The default is a dry run. With --apply it writes a verified backup, changes the rows and verifies them. A --to that already exists merges the two names. --kind pair changes a row only when its category and its strategy both match, and moves both to the new pair. The real-session label copies in Orders are read with small paged scans (--orders-page-size, --orders-pause).",
    "safety": "writes",
    "needs": [
     "venv",
@@ -1243,6 +1243,7 @@
    ],
    "examples": [
     "python scripts/rename-pattern-names.py --email you@example.com --kind strategy --from \"Opening Breakout Strategy\" --to \"Breakout\"   # dry run",
+    "python scripts/rename-pattern-names.py --email you@example.com --kind pair --from-category \"TR\" --from-strategy \"TR TR BREAKOUT\" --to-category \"TR\" --to-strategy \"TR Breakout\"   # dry run",
     "python scripts/rename-pattern-names.py --email you@example.com --kind category --from \"Opening Category\" --to \"Opening\" --apply --backend-stopped"
    ],
    "docs": [
