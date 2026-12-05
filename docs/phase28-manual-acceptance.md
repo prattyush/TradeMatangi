@@ -98,3 +98,11 @@
 5. Open a chart of Trades, Label Trades, Walkthrough or What If (3m): drag left past the first loaded day: earlier days appear without a jump. The CE / PE chart does not scroll back. With Historical Days set to 0 nothing extra loads.
 6. The buy and sell markers of the day sit on the right bar on Day and on Week (one bar per day or week).
 7. The Summary card and the deck have no "Daily scale" tab any more.
+
+## H2. Day / Week and scroll-back in Patterns (Sprint 11; the Windows app needs a rebuild)
+1. **Analysis > Patterns** (Trades vs Pattern comparison): both Underlying charts have Day and Week; the CE / PE tabs do not. On Day, the pattern marks sit on their day's bar. Do this on the Lightweight and the KLine setting.
+2. **Pattern Library** (website and Windows app): the Underlying pane's interval menu ends with Day and Week. Pick Day: clicking a candle marks nothing and the chart says to choose a minute interval; back on 3m, marking works as before and the saved interval of the chart is unchanged. Draw a line on Day and look for it on 3m.
+3. Scroll the 3m Underlying pane to the left edge: earlier days load and the view does not jump. The option panes do not scroll back.
+4. **Deep Dive**: the Mark days chart, the day workspace and Compare have Day and Week on the Underlying chart (marking only on minute intervals).
+5. **Chart Structures**: the website's chart modal has a `3m / Day / Week` choice and scrolls back; the desktop chart has the full interval list with Day and Week. The desktop **Fine Builder** and **Fine Search** underlying charts have Day and Week too (the website's Fine Structures builder does not).
+6. Switching Prev / Next in a modal keeps the chosen view; drawings stay on the instrument.

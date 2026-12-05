@@ -55,6 +55,14 @@ window.fetch = async (input: any, options: any = {}) => {
   }
   if (path === "/api/pattern/ohlc/equity") return json({ symbol: query.symbol, candles });
   if (path === "/api/pattern/ohlc/options") return json({ symbol: query.symbol, strike: Number(query.strike), candles });
+  if (path === "/api/desktop/v1/browse/history") {
+    const interval = Number(query.interval);
+    if (query.before) return json({ interval, candles: [], more: false, before: null });
+    const start = Date.parse("2026-07-01T00:00:00Z") / 1000;
+    const step = interval === 10080 ? 7 * 86400 : 86400;
+    const rows = Array.from({ length: interval === 10080 ? 16 : 100 }, (_, i) => ({ time: start + i * step, open: 24000 + i, high: 24080 + i, low: 23950 + i, close: 24020 + i, volume: 0 }));
+    return json({ interval, candles: rows, more: interval !== 10080, before: rows[0].time });
+  }
   if (path === "/api/data/price-at") return json({ symbol: query.symbol, date: query.date, time: query.time, price: 24512 });
   if (path === "/api/data/expiry") return json({ symbol: query.symbol, date: query.date, expiry: "2026-10-20" });
   if (path === "/api/data/options/find-strike-by-price") {

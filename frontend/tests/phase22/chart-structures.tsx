@@ -23,6 +23,14 @@ window.fetch = async (input: any, options: any = {}) => {
   const path = url.pathname;
   if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", display_name: "Nifty 50", chart_type: "index" }] });
   if (path === "/api/data/expiry") return json({ expiry: "2026-10-20" });
+  if (path === "/api/desktop/v1/browse/history") {
+    const interval = Number(query.interval);
+    if (query.before) return json({ interval, candles: [], more: false, before: null });
+    const start = Date.parse("2026-07-01T00:00:00Z") / 1000;
+    const step = interval === 10080 ? 7 * 86400 : 86400;
+    const rows = Array.from({ length: interval === 10080 ? 16 : 100 }, (_, i) => ({ time: start + i * step, open: 24000 + i, high: 24080 + i, low: 23950 + i, close: 24020 + i, volume: 0 }));
+    return json({ interval, candles: rows, more: interval !== 10080, before: rows[0].time });
+  }
   if (path === "/api/desktop/v1/drawings" && method === "GET") return json({ drawings: [] });
   if (path === "/api/desktop/v1/drawings" && method === "POST") return json({ ...body, id: `d${w.requests.length}`, version: 1 });
   if (path === "/api/chart-structures/types") {

@@ -280,7 +280,7 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
               <DesktopAnalysisChart
                 symbol={loaded.symbol} date={loaded.date} title={`${pane.title} · ${marks(pane.instrument)} marks`}
                 strike={pane.strike} right={pane.right} expiry={pane.right ? loaded.expiry ?? undefined : undefined}
-                historicalDays={settings.historicalDays}
+                historicalDays={settings.historicalDays} dayWeek
                 annotations={annotations.filter(a => a.instrument === pane.instrument)} activeStrategy={effectiveStrategy || null} activeCategory={effectiveCategory || null}
                 topPatterns={topPatterns} riskRewardRatios={riskReward}
                 pickMode={tool?.instrument === pane.instrument} onPick={pick} pickHint={`${tool?.label ?? ''} — click a candle (click the same candle again to remove)`}

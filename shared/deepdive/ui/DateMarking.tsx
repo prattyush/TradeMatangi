@@ -106,7 +106,7 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
             onClick={() => setView(choice.view)}>{choice.label}</button>)}
         </div>}
         <FilledChart>{view === 'underlying' || !optionEligible(symbol)
-          ? <Chart key={`${symbol}-${selected}`} symbol={symbol} date={selected} title={`${symbol} · ${formatDay(selected)}`} historicalDays={settings.historicalDays} />
+          ? <Chart key={`${symbol}-${selected}`} symbol={symbol} date={selected} title={`${symbol} · ${formatDay(selected)}`} historicalDays={settings.historicalDays} dayWeek />
           : <OptionPreview symbol={symbol} date={selected} right={view} />}</FilledChart>
       </> : <p className="pl-muted dd-empty">Select a day to see its chart.</p>}
     </div>

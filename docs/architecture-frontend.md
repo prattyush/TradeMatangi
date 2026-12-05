@@ -577,3 +577,8 @@ Stats > Entries also shows the **Actual setup** table and a **Guess accuracy** c
 - Day / Week is a **local** choice of the Underlying chart (`dayWeek` prop, set by `DayChart` for Notes and the Summary): `CandleInterval` takes `coarse` / `onCoarse`; the shared environment interval is untouched, so CE / PE, Snapshot and Label charts keep their minute interval. The KLine `AnalysisChart` falls back to `makeLoadOlder` when the host gives no `loadOlder` (the phone's Browse keeps its own).
 - Lightweight `WebsiteAnalysisChart`: `render()` owns the candle array, scroll-back subscribes to the visible logical range (`from < 5`), prepends and shifts the range; on Day / Week `LightweightDrawingController.setSnapping` shows each drawing on the bar that holds its time (the saved spec is not changed) and VWAP / Volume are not fed.
 - The static SVG daily chart (`DailyChart`) is gone.
+
+### Sprint 11 additions (Patterns)
+
+- `frontend/src/components/analysis/useScrollBack.ts`: the Lightweight scroll-back as a hook (`start(more)` after a load, `watch(chart)` once, `prepend` redraws with the older candles and the hook shifts the visible range). Used by the Analysis chart, the Trades / Pattern comparison charts, `DeepDiveLightChart`, the Pattern Library pane and the Chart Structures modal.
+- On a chart that takes marks, `AnalysisChart` (KLine) ignores a pick while the interval is Day or Week and shows a hint; the Lightweight panes treat a Day / Week view as read only. `DiveChartProps.dayWeek` turns the choice on for the shared Deep Dive screens.

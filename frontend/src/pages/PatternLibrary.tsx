@@ -7,7 +7,7 @@ import { flashError } from '../services/notifications'
  * or replaced with a different strike. View mode: responsive gallery with
  * click-to-expand read-only chart view.
  */
-import { useState, useEffect, useRef, useCallback, CSSProperties } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, CSSProperties } from 'react'
 import {
   createChart, IChartApi, ISeriesApi, CandlestickData, LineData, Time,
 } from 'lightweight-charts'
@@ -25,6 +25,10 @@ import { applyDefaultView } from '../components/chartViewport'
 import { withWebsiteAnalysis } from '../services/analysisEnvironment'
 import { LightweightChartTools, useLightweightTools } from '../components/analysis/LightweightChartTools'
 import { useLightweightStore } from '../components/analysis/useLightweightStore'
+import { useScrollBack } from '../components/analysis/useScrollBack'
+import { desktopDrawingRequest } from '../services/desktopDrawingRequest'
+import { candleBucket, DAY, intervalLabel, WEEK } from '../../../shared/charts/chartInterval'
+import { loadCoarseHistory, makeLoadOlder } from '../../../shared/browse/underlyingPaging'
 import { ChartLayoutSwitch } from '../../../shared/deepdive/ui/ChartLayoutSwitch'
 import { usePatternChartLayout } from '../../../shared/deepdive/ui/useChartLayout'
 
@@ -163,13 +167,16 @@ interface ChartPaneProps {
   riskRewardRatios?: Record<string, string>
   intervalMinutes?: number
   onIntervalChange?: (minutes: number) => void
+  /** The Underlying pane: Day and Week (a view only) and scroll-back to earlier days; `date` anchors them. */
+  dayWeek?: boolean
+  date?: string
 }
 
 function ChartPane({
   candles, annotations, activeStrategy, activeCategory, label, onBarClick,
   symbol, right, strike, expiry,
   readonly = false, onMaximize, isMaximized = false, onRemove, topPatterns, riskRewardRatios,
-  intervalMinutes, onIntervalChange,
+  intervalMinutes, onIntervalChange, dayWeek = false, date,
 }: ChartPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -187,6 +194,28 @@ function ChartPane({
   const click = useRef({ readonly, drawing: false, hitsDrawing: tools.hitsDrawing })
   click.current = { readonly, drawing: tools.state.mode !== 'none', hitsDrawing: tools.hitsDrawing }
 
+  // Day / Week: this pane's own view (the page's interval, saved with the chart, is not changed); marks need a minute interval.
+  const [coarse, setCoarse] = useState<number | null>(null)
+  const coarseView = dayWeek && coarse !== null
+  click.current.readonly = readonly || coarseView
+  const shown = useRef<OHLCCandle[]>([])
+  const draw = (rows: OHLCCandle[]) => {
+    shown.current = rows
+    if (!seriesRef.current || !ema9Ref.current || !ema21Ref.current) return
+    seriesRef.current.setData(rows.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close }) as CandlestickData))
+    tools.setVolumeData(coarseView ? [] : rows)
+    const closes = rows.map(c => c.close)
+    const a = computeEMA(closes, 9), b = computeEMA(closes, 21)
+    const e9data: LineData[] = [], e21data: LineData[] = []
+    rows.forEach((c, i) => {
+      if (a[i] !== null) e9data.push({ time: c.time as Time, value: a[i]! })
+      if (b[i] !== null) e21data.push({ time: c.time as Time, value: b[i]! })
+    })
+    ema9Ref.current.setData(e9data)
+    ema21Ref.current.setData(e21data)
+  }
+  const olderLoader = useMemo(() => makeLoadOlder({ request: desktopDrawingRequest, symbol, interval: coarseView ? coarse! : intervalMinutes ?? 3, date: date ?? '', enabled: dayWeek && !!date }), [symbol, coarseView, coarse, intervalMinutes, date, dayWeek])
+  const scrollBack = useScrollBack({ chartRef, loader: olderLoader, oldest: () => shown.current[0]?.time, prepend: older => { draw([...(older as OHLCCandle[]), ...shown.current]); if (coarseView) tools.redrawToBars() } })
   const [intervalDropdownOpen, setIntervalDropdownOpen] = useState(false)
   const intervalDropdownRef = useRef<HTMLDivElement>(null)
 
@@ -240,8 +269,9 @@ function ChartPane({
     })
     ro.observe(containerRef.current)
     const detach = attachTools.current(chart, series)
+    const unwatch = scrollBack.watch(chart)
 
-    return () => { detach(); ro.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null }
+    return () => { unwatch(); detach(); ro.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -249,31 +279,35 @@ function ChartPane({
     ema21Ref.current?.applyOptions({ visible: tools.showEma })
   }, [tools.showEma])
 
+  // The page's candles (the saved interval), or Day / Week fetched here; older days are prepended by the scroll-back.
   useEffect(() => {
     if (!seriesRef.current || !ema9Ref.current || !ema21Ref.current) return
-    const data: CandlestickData[] = candles.map(c => ({
-      time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
-    }))
-    seriesRef.current.setData(data)
-    tools.setVolumeData(candles)
-    applyDefaultView(chartRef.current, candles.map(c => c.time), '', intervalMinutes ?? 3)
-
-    const closes = candles.map(c => c.close)
-    const ema9vals = computeEMA(closes, 9)
-    const ema21vals = computeEMA(closes, 21)
-    const e9data: LineData[] = [], e21data: LineData[] = []
-    for (let i = 0; i < candles.length; i++) {
-      if (ema9vals[i] !== null) e9data.push({ time: candles[i].time as Time, value: ema9vals[i]! })
-      if (ema21vals[i] !== null) e21data.push({ time: candles[i].time as Time, value: ema21vals[i]! })
+    let cancelled = false
+    chartRef.current?.applyOptions({ timeScale: { timeVisible: !coarseView } })
+    if (!coarseView) {
+      scrollBack.start(dayWeek)
+      draw(candles)
+      tools.snapToBars(false)
+      applyDefaultView(chartRef.current, candles.map(c => c.time), '', intervalMinutes ?? 3)
+      return
     }
-    ema9Ref.current.setData(e9data)
-    ema21Ref.current.setData(e21data)
-  }, [candles]) // eslint-disable-line react-hooks/exhaustive-deps
+    scrollBack.start(false)
+    draw([])
+    void loadCoarseHistory(desktopDrawingRequest, symbol, date ?? '', coarse!).then(page => {
+      if (cancelled) return
+      scrollBack.start(page.more)
+      draw(page.candles as OHLCCandle[])
+      tools.snapToBars(true)
+      applyDefaultView(chartRef.current, page.candles.map(c => c.time), date ?? '', coarse!, 'last150')
+    }).catch(() => { if (!cancelled) draw([]) })
+    return () => { cancelled = true }
+  }, [candles, coarse, coarseView]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!seriesRef.current) return
-    seriesRef.current.setMarkers(buildMarkers(annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios))
-  }, [annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios])
+    seriesRef.current.setMarkers(buildMarkers(annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios)
+      .map(marker => (coarseView ? { ...marker, time: candleBucket(Number(marker.time), coarse!) as Time } : marker)))
+  }, [annotations, activeStrategy, activeCategory, topPatterns, riskRewardRatios, coarseView, coarse])
 
   return (
     <div style={{
@@ -292,30 +326,35 @@ function ChartPane({
             <button
               onClick={() => setIntervalDropdownOpen(v => !v)}
               style={paneToolBtn(false)}
-            >{intervalMinutes}m ▾</button>
+            >{coarseView ? intervalLabel(coarse!) : `${intervalMinutes}m`} ▾</button>
             {intervalDropdownOpen && (
               <div style={{
                 position: 'absolute', top: '100%', left: 0, zIndex: 200,
                 background: '#161b22', border: '1px solid #30363d',
                 borderRadius: 4, minWidth: 80, marginTop: 2,
               }}>
-                {[1, 2, 3, 5, 15, 30].map(m => (
+                {[1, 2, 3, 5, 15, 30, ...(dayWeek ? [DAY, WEEK] : [])].map(m => {
+                  const current = m >= DAY ? coarse === m : !coarseView && intervalMinutes === m
+                  return (
                   <div
                     key={m}
                     onClick={e => {
                       e.stopPropagation()
                       setIntervalDropdownOpen(false)
+                      if (m >= DAY) { setCoarse(m); return }
+                      setCoarse(null)
                       if (m !== intervalMinutes) onIntervalChange(m)
                     }}
                     style={{
                       padding: '5px 10px', cursor: 'pointer', fontSize: 11,
-                      color: intervalMinutes === m ? '#f0883e' : '#e6edf3',
-                      background: intervalMinutes === m ? '#2a1a0a' : 'transparent',
+                      color: current ? '#f0883e' : '#e6edf3',
+                      background: current ? '#2a1a0a' : 'transparent',
                     }}
                   >
-                    {m} min
+                    {m >= DAY ? intervalLabel(m) : `${m} min`}
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -996,6 +1035,8 @@ function PatternLibraryPage({ practice }: { practice?: WebsitePracticeProps } = 
             riskRewardRatios={riskRewardRatios}
             intervalMinutes={intervalMinutes}
             onIntervalChange={handleChangeInterval}
+            dayWeek
+            date={date}
           />
         </div>
 
