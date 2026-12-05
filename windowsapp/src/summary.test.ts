@@ -115,6 +115,30 @@ describe('the daily chart', () => {
   })
 })
 
+describe('the Summary layout', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  it('keeps the daily chart highlight out of the up / down groups (those rules colour every rect in them)', () => {
+    const source = read('../../shared/analysis/summary/DailyChart.tsx')
+    const groupStart = source.indexOf("<g key={bar.date}")
+    expect(source.indexOf('sm-daily-band')).toBeGreaterThan(-1)
+    expect(source.indexOf('sm-daily-band')).toBeLessThan(groupStart)
+    expect(source).not.toContain('preserveAspectRatio="none"')
+  })
+  it('puts the chart on a tab beside the day chart, and the deck is a details row above full-width charts', () => {
+    const day = read('../../shared/analysis/summary/SummaryDay.tsx')
+    expect(day).toContain("'day' | 'daily'")
+    const deck = read('../../shared/analysis/summary/SummaryDeck.tsx')
+    expect(deck.indexOf('sm-deck-side')).toBeLessThan(deck.indexOf('sm-deck-main'))
+  })
+  it('a chart maximized inside the Notes tab, the Summary or Label Trades is never given the fixed in-page height', () => {
+    for (const [path, rule] of [['../../shared/analysis/notes/notes.css', '.dn-chartbox .analysis-panels'], ['../../shared/analysis/summary/summary.css', '.dn-chart .analysis-panels'], ['../../shared/analysis/kline/desktopAnalysis.css', '.tl-chart-col .analysis-panels']] as const) {
+      const lines = read(path).split('\n').filter(line => line.includes(rule) && /height:\s*(clamp|max)/.test(line))
+      expect(lines.length).toBeGreaterThan(0)
+      for (const line of lines) expect(line).toContain(':not(.chart-maximized)')
+    }
+  })
+})
+
 describe('the hosts', () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
   it('the Windows app has a third Summary view, mounted when first opened, and the phone does not get the source', () => {
