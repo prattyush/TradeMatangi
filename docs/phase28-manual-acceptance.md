@@ -121,3 +121,13 @@ Try it in this order: a **Replay** session first, then **Paper**, and Real only 
 6. Arm **Draw block rectangle** (Guardrails menu), open History and draw a rectangle there: no block is created (the arm stays on until a box is drawn on the live chart). Then draw one on the live chart: it blocks as before.
 7. With the view open, switch the setting off in Settings: the view closes by itself and the button goes.
 8. KLine and Lightweight trading charts, and both Analysis renderers, as far as you use them.
+
+## H5. Scroll-back on the website trading chart (Sprint 12c; real-trading screen, dev only)
+Same order as H4: Replay first, then Paper, Real last. Needs Settings > General > History tools to allow the session type.
+1. Setting **Off**: dragging the underlying chart to the left edge loads nothing more, as before.
+2. Setting on, a running **Replay**: drag the underlying chart left; earlier days load in pages (a short "loading" pause is fine) and the chart keeps its place. The ticks keep arriving while pages load and after, with no jump, flicker or missing bar, and orders, stops and the order ticket work as usual during a load.
+3. CE / PE panes do not scroll back (they keep the Historical Days setting). The 3-minute underlying keeps EMA 9 / 21 across the older bars.
+4. Change the interval, reload the chart (↻) or end the session while a page is loading: no stale bars, no error.
+5. Order ticket Capital % / Risk % and the ratio indicators behave exactly as before scrolling back (they do not use the older bars).
+6. KLine: the setting is read when the chart loads; after switching it on, change the interval once (or reload) to enable scroll-back. Lightweight: immediate.
+7. **Paper** (and only then Real, with "All sessions including Real"): the same, watching the broker data load does not slow live ticks. Tell me if the chart ever stops updating: that is the failure to look for.

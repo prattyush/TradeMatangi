@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, previousCalendarDay, readHistoryTools } from '../../shared/charts/historyTools'
+import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, joinOlder, previousCalendarDay, readHistoryTools, SCROLL_BACK_MAX_BARS } from '../../shared/charts/historyTools'
 
 describe('History tools on trading charts', () => {
   it('is off unless the setting says otherwise, and unknown values are off', () => {
@@ -26,5 +26,18 @@ describe('History tools on trading charts', () => {
     expect(previousCalendarDay('2026-11-01')).toBe('2026-10-31')
     expect(previousCalendarDay('2027-01-01')).toBe('2026-12-31')
     expect(previousCalendarDay('2028-03-01')).toBe('2028-02-29')
+  })
+  it('joins an older page in front, once per time and in order', () => {
+    const held = [{ time: 30 }, { time: 40 }]
+    expect(joinOlder(held, [{ time: 10 }, { time: 20 }]).map(row => row.time)).toEqual([10, 20, 30, 40])
+    expect(joinOlder(held, [{ time: 20 }, { time: 30 }]).map(row => row.time)).toEqual([20, 30, 40]) // a repeated edge candle is not doubled
+    expect(joinOlder([], [])).toEqual([])
+  })
+  it('keeps at most SCROLL_BACK_MAX_BARS, dropping the oldest', () => {
+    const held = Array.from({ length: SCROLL_BACK_MAX_BARS }, (_, i) => ({ time: 1000 + i }))
+    const joined = joinOlder(held, [{ time: 1 }, { time: 2 }])
+    expect(joined.length).toBe(SCROLL_BACK_MAX_BARS)
+    expect(joined[0].time).toBe(1000) // the two newly added oldest rows went, the held ones stayed
+    expect(joined.at(-1)!.time).toBe(1000 + SCROLL_BACK_MAX_BARS - 1)
   })
 })

@@ -7,6 +7,9 @@ import { flashError } from '../services/notifications'
 import { recordPerformance } from '../services/performanceDiagnostics'
 import { openPositionTrades, RecentLiveTicks, reconcileChartObjects } from '../services/tradingChartState'
 import { rememberChartData } from '../services/chartDataCache'
+import { makeLoadOlder } from '../../../shared/browse/underlyingPaging'
+import { SCROLL_BACK_MAX_BARS } from '../../../shared/charts/historyTools'
+import { desktopDrawingRequest } from '../services/desktopDrawingRequest'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { attachRectangle, type RectanglePrimitive } from '../indicators/rectanglePrimitive'
 import { LightweightDrawControls, useLightweightDrawing } from './analysis/LightweightChartTools'
@@ -69,6 +72,8 @@ export interface Props {
   externalLoading?: boolean
   externalMessage?: string
   externalLoadOlder?: (before: number) => Promise<unknown>
+  /** The "History tools on trading charts" setting allows this session type: this pane (underlying only) loads older minute candles when scrolled to its left edge. */
+  historyEnabled?: boolean
   drawingStorageKey?: string
   /**
    * Save the drawings to the database, shared with the KLine chart (same records), instead of keeping them in this browser. `drawingStore` is where
@@ -475,7 +480,7 @@ function RatioIndicatorPanel({ comparison, series, ratioMode, height, expanded, 
 
 export default function Chart({
   lightweightState,
-  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, drawingStorageKey, persistDrawings = false, drawingStore, headerStart,
+  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, historyEnabled=false, drawingStorageKey, persistDrawings = false, drawingStore, headerStart,
   symbol, tradingDate, startTime, intervalMinutes, historyMode = 'replay',
   latestTick, completedBar, onPriceUpdate, height = 380,
   paneType = 'equity', strike, expiry, right, onReselectStrike,
@@ -1286,6 +1291,64 @@ export default function Chart({
     chart.timeScale().subscribeVisibleLogicalRangeChange(load)
     return ()=>chart.timeScale().unsubscribeVisibleLogicalRangeChange(load)
   }, [externalLoadOlder])
+
+  // ── Scroll-back (the "History tools on trading charts" setting; underlying pane only) ───────────────────────────────────────────────
+  // Older minute candles are requested when the left edge comes into view, one request at a time, and joined in front of what the
+  // series holds. The live tick path is not touched: ticks still go through series.update on the forming bar, which the series itself
+  // holds, so reading its data and setting it back in one synchronous step cannot lose or double a tick. Nothing here is published to the
+  // page (indicator candles, order-ticket candles): scroll-back only changes the picture.
+  useEffect(() => {
+    if (!historyEnabled || externalCandles !== undefined || externalLoadOlder || right || (paneType !== 'equity' && paneType !== undefined)) return
+    const chart = chartRef.current
+    const series = seriesRef.current
+    const e9 = ema9Ref.current
+    const e21 = ema21Ref.current
+    if (!chart || !series || !e9 || !e21) return
+    const loadOlder = makeLoadOlder({ request: desktopDrawingRequest, symbol, interval: intervalMinutes, date: tradingDate, enabled: true })
+    if (!loadOlder) return
+    let busy = false
+    let more = true
+    let disposed = false
+    let held = 0
+    const onRange = (range: { from: number; to: number } | null) => {
+      if (!range || range.from >= 5 || busy || !more || disposed) return
+      const first = candleTimesRef.current[0]
+      if (!first) return
+      busy = true
+      void loadOlder(first)
+        .then(page => {
+          // The chart was reloaded (new interval, symbol or refresh) while the page was on its way: it is not for this data any more.
+          if (disposed || candleTimesRef.current[0] !== first) return
+          more = page.more
+          const older = page.candles.filter(row => row.time < first)
+          if (!older.length) return
+          const current = series.data() as CandlestickData[]
+          const range = chart.timeScale().getVisibleLogicalRange()
+          series.setData([...older.map(toCandle), ...current])
+          candleTimesRef.current = [...older.map(row => row.time), ...candleTimesRef.current]
+          // EMA over completed bars only (the forming bar joins when it completes), as the first load does.
+          const forming = liveWindowRef.current?.start
+          const completed = [...older, ...current.map(row => ({ time: Number(row.time), close: row.close }))].filter(row => row.time !== forming)
+          const closes = completed.map(row => row.close)
+          const ema9vals = computeEMA(closes, 9)
+          const ema21vals = computeEMA(closes, 21)
+          const line = (values: (number | null)[]): LineData[] => completed.flatMap((row, i) => values[i] === null ? [] : [{ time: row.time as Time, value: values[i]! }])
+          e9.setData(line(ema9vals))
+          e21.setData(line(ema21vals))
+          const last9 = ema9vals.filter(value => value !== null)
+          const last21 = ema21vals.filter(value => value !== null)
+          if (last9.length) lastEma9Ref.current = last9[last9.length - 1]!
+          if (last21.length) lastEma21Ref.current = last21[last21.length - 1]!
+          if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + older.length, to: range.to + older.length })
+          held += older.length
+          if (held >= SCROLL_BACK_MAX_BARS) more = false
+        })
+        .catch(error => { more = false; if (!disposed) flashError(error, 'Chart history') })
+        .finally(() => { busy = false })
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
+    return () => { disposed = true; chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange) }
+  }, [historyEnabled, externalCandles, externalLoadOlder, right, paneType, symbol, tradingDate, intervalMinutes, historyMode, startTime, liveFromTs, effectiveReloadKey])
 
   // ── Live tick processing — latestTick is already filtered by caller ─────────
   const intervalSecs = CANDLE_INTERVAL_SECS(intervalMinutes)
