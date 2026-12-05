@@ -3,12 +3,12 @@ import type { AnalysisTrade } from '../api'
 import { useAnalysisEnvironment } from '../environment'
 import DesktopAnalysisChart from './AnalysisChart'
 
-import { contractTabs } from './analysisContracts'
+import { contractTabs, type ExtraContract } from './analysisContracts'
 import type { WhatIfChartExtras } from '../whatif/chartExtras'
 export { contractTabs } from './analysisContracts'
-export default function AnalysisPanels({ symbol, date, allTrades, historicalDays=2, getMarkerText, focusTime, labelContractMarkers, layout, pickTarget, onPick, onPickCancel, pickHint, whatIfMarkers, drawingScope, drawingsReadOnly }: {drawingScope?:string;drawingsReadOnly?:boolean;symbol:string;date:string;allTrades:AnalysisTrade[];historicalDays?:number;getMarkerText?:(t:AnalysisTrade,forOption?:boolean)=>string;focusTime?:number;labelContractMarkers?:boolean;layout?:'single'|'split'} & WhatIfChartExtras) {
+export default function AnalysisPanels({ symbol, date, allTrades, historicalDays=2, getMarkerText, focusTime, labelContractMarkers, layout, pickTarget, onPick, onPickCancel, pickHint, whatIfMarkers, drawingScope, drawingsReadOnly, extraContracts }: {extraContracts?:ExtraContract[];drawingScope?:string;drawingsReadOnly?:boolean;symbol:string;date:string;allTrades:AnalysisTrade[];historicalDays?:number;getMarkerText?:(t:AnalysisTrade,forOption?:boolean)=>string;focusTime?:number;labelContractMarkers?:boolean;layout?:'single'|'split'} & WhatIfChartExtras) {
   const environment = useAnalysisEnvironment()
-  const tabs = useMemo(()=>contractTabs(allTrades),[allTrades])
+  const tabs = useMemo(()=>contractTabs(allTrades,extraContracts),[allTrades,extraContracts])
   const [selected,setSelected] = useState('')
   const [pane,setPane] = useState<'underlying'|'option'>('underlying')
   const [max,setMax] = useState<'underlying'|'option'|null>(null)

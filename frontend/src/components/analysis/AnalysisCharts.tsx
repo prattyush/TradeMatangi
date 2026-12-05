@@ -12,6 +12,7 @@ import {
 } from 'lightweight-charts'
 import { useAnalysisApi, useAnalysisEnvironment } from '../../../../shared/analysis/environment'
 import type { AnalysisTrade, OHLCCandle } from '../../../../shared/analysis/api'
+import type { ExtraContract } from '../../../../shared/analysis/kline/analysisContracts'
 import { LightweightChartTools, useLightweightTools, type LightweightTools } from './LightweightChartTools'
 import { useLightweightStore } from './useLightweightStore'
 import { toVolumeCandles } from '../../indicators/volumeStudies'
@@ -575,8 +576,9 @@ interface OptionTab {
 }
 
 export function WebsiteAnalysisChartPanel({
-  symbol, date, allTrades, isOptions, historicalDays = 2, drawingScope, drawingsReadOnly,
+  symbol, date, allTrades, isOptions, historicalDays = 2, drawingScope, drawingsReadOnly, extraContracts,
 }: {
+  extraContracts?: ExtraContract[]
   drawingScope?: string
   drawingsReadOnly?: boolean
   symbol: string
@@ -596,11 +598,15 @@ export function WebsiteAnalysisChartPanel({
       }
       tabMap.get(key)!.trades.push(t)
     }
+    for (const c of extraContracts ?? []) {
+      const key = `${c.right}-${c.strike}-${c.expiry}`
+      if (!tabMap.has(key)) tabMap.set(key, { key, label: `${c.right} ${c.strike}`, right: c.right, strike: c.strike, expiry: c.expiry, trades: [] })
+    }
     return Array.from(tabMap.values()).sort((a, b) => {
       if (a.right !== b.right) return a.right === 'CE' ? -1 : 1
       return a.strike - b.strike
     })
-  }, [allTrades, isOptions])
+  }, [allTrades, isOptions, extraContracts])
 
   const [activeTab, setActiveTab] = useState<string>('')
   const [maximizedChart, setMaximizedChart] = useState<'underlying' | string | null>(null)
