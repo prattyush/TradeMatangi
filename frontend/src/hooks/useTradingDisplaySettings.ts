@@ -6,6 +6,7 @@ import {
   type CandleAlertConfig,
 } from "../../../shared/candleAlert";
 import type { MaxSizeSettings } from "../../../shared/maxSizeAlert";
+import { HISTORY_TOOLS_DEFAULT, readHistoryTools, type HistoryToolsSetting } from "../../../shared/charts/historyTools";
 import {
   DEFAULT_MAX_LOSS_PCT,
   DEFAULT_MAX_WIN_PCT,
@@ -28,6 +29,8 @@ export interface TradingDisplaySettings {
   candleAlert: CandleAlertConfig;
   /** Guardrail MAX SIZE, loaded here so the header alert works before Settings is ever opened. */
   maxSize: MaxSizeSettings;
+  /** The fail-safe for the Day / Week view and scroll-back on the trading charts (default off). */
+  historyTools: HistoryToolsSetting;
 }
 
 const PNL_MODES: readonly string[] = ["currency", "percent", "milestones"];
@@ -46,6 +49,7 @@ export const DEFAULT_TRADING_DISPLAY: TradingDisplaySettings = {
   pnlTargetLevels: "",
   candleAlert: { enabled: false, intervalMin: 3, secondsBefore: 15 },
   maxSize: { enabled: false, alertEnabled: false, mode: "percentage", pct: 20, value: 0 },
+  historyTools: HISTORY_TOOLS_DEFAULT,
 };
 
 type Incoming = Partial<UserSettingsResponse> & Partial<GuardRailSettings>;
@@ -96,6 +100,8 @@ function merge(
       pct: s.guardrail_maxsize_pct ?? base.maxSize.pct,
       value: s.guardrail_maxsize_value ?? base.maxSize.value,
     },
+    historyTools:
+      s.history_tools_on_trading_charts === undefined ? base.historyTools : readHistoryTools(s.history_tools_on_trading_charts),
   };
 }
 
@@ -117,6 +123,7 @@ export function cachedTradingDisplaySettings(owner = rendererAccountKey()): Trad
         guardrail_maxsize_mode: raw.maxSize?.mode,
         guardrail_maxsize_pct: raw.maxSize?.pct,
         guardrail_maxsize_value: raw.maxSize?.value,
+        history_tools_on_trading_charts: raw.historyTools,
       });
   } catch {
     /* Server remains authoritative. */

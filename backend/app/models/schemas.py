@@ -467,6 +467,8 @@ class UserSettingsResponse(ContractModel):
     auto_start_recording: bool = False
     trade_labeling_mode_by_type: dict[str, Literal["off", "popup", "button"]] = Field(default_factory=lambda: {"stepwise": "popup", "sim": "button", "paper": "button", "real": "button"})
     trading_roc_ratio_mode: Literal["normalized", "raw"] = "normalized"
+    # Day / Week view and scroll-back on the trading charts (Phase 28 Sprint 12): off, replay + stepwise + paper only, or every session type.
+    history_tools_on_trading_charts: Literal["off", "sim", "all"] = "off"
     fine_structure_share_emails: str = ""
     default_sl_pct: float = 0.20
     historical_days: int = 2
@@ -523,6 +525,7 @@ class UserSettingsUpdateRequest(ContractModel):
     auto_start_recording: bool | None = None
     trade_labeling_mode_by_type: dict[Literal["stepwise", "sim", "paper", "real"], Literal["off", "popup", "button"]] | None = None
     trading_roc_ratio_mode: Literal["normalized", "raw"] | None = None
+    history_tools_on_trading_charts: Literal["off", "sim", "all"] | None = None
     fine_structure_share_emails: str | None = None
     default_sl_pct: float | None = Field(default=None, ge=0.01, le=0.50, allow_inf_nan=False)
     historical_days: int | None = Field(default=None, ge=1, le=5)

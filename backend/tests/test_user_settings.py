@@ -106,6 +106,10 @@ class TestUpdateSettings:
         assert svc.DEFAULT_SETTINGS["historical_days"] == 2
         assert svc.DEFAULT_SETTINGS["pattern_share_emails"] == ""
 
+    def test_history_tools_on_trading_charts_is_off_by_default(self):
+        # The fail-safe for the Day / Week view and scroll-back on trading charts: nothing changes until the owner turns it on.
+        assert svc.DEFAULT_SETTINGS["history_tools_on_trading_charts"] == "off"
+
 
 # ── API endpoint tests ────────────────────────────────────────────────────────
 
@@ -128,6 +132,17 @@ class TestUserSettingsEndpoints:
         assert resp.status_code == 200
         assert resp.json()["historical_days"] == 3
         mock_fn.assert_called_once_with(FIXED_USER_ID, {"historical_days": 3})
+
+    @pytest.mark.parametrize("value", ["off", "sim", "all"])
+    def test_put_history_tools_accepts_the_three_choices(self, value):
+        with patch("app.services.user_settings_service.update_settings", return_value={"history_tools_on_trading_charts": value}) as mock_fn:
+            resp = client.put("/api/users/settings", json={"history_tools_on_trading_charts": value})
+        assert resp.status_code == 200
+        mock_fn.assert_called_once_with(FIXED_USER_ID, {"history_tools_on_trading_charts": value})
+
+    @pytest.mark.parametrize("value", ["on", "real", True, 1, ""])
+    def test_put_history_tools_rejects_anything_else(self, value):
+        assert client.put("/api/users/settings", json={"history_tools_on_trading_charts": value}).status_code == 422
 
     def test_put_settings_out_of_range_low(self):
         resp = client.put("/api/users/settings", json={"historical_days": 0})

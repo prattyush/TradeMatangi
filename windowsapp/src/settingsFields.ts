@@ -37,6 +37,10 @@ const rawSections: Record<string, SettingsField[]> = {
     number('pnl_max_win_pct', 'Milestones: max win (% of capital)', 1, 100, 0.5),
     toggle('show_bar_pnl_label', 'Show position P&L above the bar'),
     number('historical_days', 'Historical days', 1, 5),
+    {
+      ...select('history_tools_on_trading_charts', 'History tools on trading charts', ['off', 'sim', 'all']),
+      help: 'A Day / Week history view and scroll-back on the trading charts. off: trading charts stay as they are (the fail-safe for real trading). sim: Replay, Stepwise and Paper sessions only. all: every session including Real. Analysis, Patterns and Browse are not affected.'
+    },
     select('trading_roc_ratio_mode', 'Indicator ratio display', [
       'normalized',
       'raw'
@@ -170,7 +174,7 @@ const rawSections: Record<string, SettingsField[]> = {
 const FIELD_GROUPS: Record<string, string> = {
   desktop_pnl_display_mode: 'P&L and indicators', pnl_max_win_pct: 'P&L and indicators', show_bar_pnl_label: 'P&L and indicators',
   trading_roc_ratio_mode: 'P&L and indicators',
-  historical_days: 'Sessions', override_session_enabled: 'Sessions',
+  historical_days: 'Sessions', history_tools_on_trading_charts: 'Sessions', override_session_enabled: 'Sessions',
   max_price_mode: 'Option selection', max_price_threshold_ce: 'Option selection', max_price_threshold_pe: 'Option selection',
   kotak_automated_protection_enabled: 'Broker protection',
   desktop_order_size_mode: 'Order sizing',

@@ -3,6 +3,7 @@ import type { PnlDisplayMode } from '../../../shared/pnlMilestone'
 import { publishAnalysisPnlMode } from '../services/analysisPnlModePreference'
 import SettingHelp from './SettingHelp'
 import { cachedTradingDisplaySettings, publishTradingDisplaySettings } from '../hooks/useTradingDisplaySettings'
+import { HISTORY_TOOLS_CHOICES, readHistoryTools, type HistoryToolsSetting } from '../../../shared/charts/historyTools'
 import { parsePnlTargets } from '../indicators/positionPnlLevels'
 import { unlockAlertAudio, playAlertBeep } from '../../../shared/alertSound'
 import { CANDLE_ALERT_INTERVALS } from '../../../shared/candleAlert'
@@ -465,6 +466,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [pnlMode, setPnlMode] = useState<PnlDisplayMode>(() => cachedTradingDisplaySettings().pnl.mode)
   const [pnlMaxWinInput, setPnlMaxWinInput] = useState(() => String(cachedTradingDisplaySettings().pnl.maxWinPct))
   const [showBarPnl, setShowBarPnl] = useState(() => cachedTradingDisplaySettings().pnl.showBarLabel)
+  const [historyTools, setHistoryTools] = useState<HistoryToolsSetting>(() => cachedTradingDisplaySettings().historyTools)
   const [pnlMaxLoss, setPnlMaxLoss] = useState(() => cachedTradingDisplaySettings().pnl.maxLossPct)
   const [pnlTargetsInput, setPnlTargetsInput] = useState(() => cachedTradingDisplaySettings().pnlTargetLevels)
   const [candleAlertEnabled, setCandleAlertEnabled] = useState(() => cachedTradingDisplaySettings().candleAlert.enabled)
@@ -648,6 +650,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     }
     if (typeof s.pnl_max_win_pct === 'number') setPnlMaxWinInput(String(s.pnl_max_win_pct))
     if (typeof s.show_bar_pnl_label === 'boolean') setShowBarPnl(s.show_bar_pnl_label)
+    if (s.history_tools_on_trading_charts !== undefined) setHistoryTools(readHistoryTools(s.history_tools_on_trading_charts))
     if (s.desktop_order_size_mode === 'quantity' || s.desktop_order_size_mode === 'funds_ratio' || s.desktop_order_size_mode === 'risk_ratio') {
       const mode = s.desktop_order_size_mode === 'funds_ratio' ? 'fundsRatio' : s.desktop_order_size_mode === 'risk_ratio' ? 'riskRatio' : 'quantity'
       setSizingMode(mode)
@@ -873,6 +876,9 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     if (!Number.isFinite(value) || value < 1 || value > 100) { setStatus('Max win must be 1–100 % of capital'); return }
     if (value === cachedTradingDisplaySettings().pnl.maxWinPct) { setPnlMaxWinInput(String(value)); return }
     void savePreference({ pnl_max_win_pct: value }, () => { setPnlMaxWinInput(String(value)); publishTradingDisplaySettings({ pnl_max_win_pct: value }); setStatus('Max win saved'); setTimeout(() => setStatus(null), 2000) })
+  }
+  const chooseHistoryTools = (next: HistoryToolsSetting) => {
+    void savePreference({ history_tools_on_trading_charts: next }, () => { setHistoryTools(next); publishTradingDisplaySettings({ history_tools_on_trading_charts: next }) })
   }
   const toggleBarPnl = () => {
     const next = !showBarPnl
@@ -1509,6 +1515,31 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                 </button>
               </div>
               <SettingHelp text={"Prior trading days of chart context loaded at session start"} />
+            </div>
+
+            {/* History tools on trading charts (the fail-safe) */}
+            <div style={{ borderTop: '1px solid #21262d', paddingTop: 16 }}>
+              <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>
+                HISTORY TOOLS ON TRADING CHARTS
+              </div>
+              <div role="group" aria-label="History tools on trading charts" style={{ display: 'flex', gap: 0, borderRadius: 6, overflow: 'hidden', border: '1px solid #30363d', flexWrap: 'wrap' }}>
+                {HISTORY_TOOLS_CHOICES.map(choice => (
+                  <button
+                    key={choice.value}
+                    aria-pressed={historyTools === choice.value}
+                    disabled={preferenceSaving}
+                    onClick={() => { if (historyTools !== choice.value) chooseHistoryTools(choice.value) }}
+                    style={{
+                      padding: '5px 14px', fontSize: 12, fontWeight: 600, border: 'none', cursor: 'pointer',
+                      background: historyTools === choice.value ? '#1f3a5f' : '#161b22',
+                      color: historyTools === choice.value ? '#79c0ff' : '#484f58',
+                    }}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+              <SettingHelp text={"A Day / Week history view and scroll-back to earlier days on the trading charts. Off leaves every trading chart as it was; use it as a fail-safe for real trading. Analysis, Patterns and Browse are not affected."} />
             </div>
 
             {/* Override Previous Sessions */}
