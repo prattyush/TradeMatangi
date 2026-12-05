@@ -3,6 +3,7 @@ import { applyDefaultView } from '../chartViewport'
 import { CandleInterval } from '../../../../shared/analysis/CandleInterval'
 import { candleBucket, isCoarse } from '../../../../shared/charts/chartInterval'
 import { loadCoarseHistory, makeLoadOlder } from '../../../../shared/browse/underlyingPaging'
+import { useScrollBack } from './useScrollBack'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   createChart,
@@ -122,9 +123,6 @@ export function WebsiteAnalysisChart({
   const olderLoader = useMemo(() => makeLoadOlder({ request: environment.drawingRequest, symbol, interval: intervalMinutes, date, enabled: coarseView || historicalDays > 0 }), [environment.drawingRequest, symbol, intervalMinutes, date, coarseView, historicalDays])
   const olderRef = useRef(olderLoader); olderRef.current = olderLoader
   const rowsRef = useRef<(CandlestickData & { volume?: number | null })[]>([])
-  const moreRef = useRef(false)
-  const olderBusy = useRef(false)
-  const loadToken = useRef(0)
   const [historyState,setHistoryState]=useState<HistoryState>('loading')
   const [historyRetry,setHistoryRetry]=useState(0)
   const [loadedInterval,setLoadedInterval]=useState<number|null>(null)
@@ -151,27 +149,13 @@ export function WebsiteAnalysisChart({
     ema21Ref.current?.setData(rows.map((c, i) => ({ time: c.time, value: ema21Vals[i] })).filter((d): d is LineData => d.value !== null))
     setCandles(rows)
   }
-  const loadMore = async () => {
-    const loader = olderRef.current
-    const chart = chartRef.current
-    const held = rowsRef.current
-    if (!loader || !chart || !moreRef.current || olderBusy.current || !held.length) return
-    olderBusy.current = true
-    const token = loadToken.current
-    try {
-      const page = await loader(held[0].time as number)
-      if (chartRef.current !== chart || token !== loadToken.current) return
-      const first = rowsRef.current[0].time as number
-      const older = page.candles.filter(c => c.time < first).map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }))
-      moreRef.current = page.more && older.length > 0
-      if (!older.length) return
-      const range = chart.timeScale().getVisibleLogicalRange()
-      render([...older, ...rowsRef.current])
-      if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + older.length, to: range.to + older.length })
+  const scrollBack = useScrollBack({
+    chartRef, loader: olderLoader, oldest: () => rowsRef.current[0]?.time as number | undefined,
+    prepend: older => {
+      render([...older.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })), ...rowsRef.current])
       if (coarseRef.current) tools.redrawToBars()
-    } catch { /* the user can scroll again to retry */ } finally { olderBusy.current = false }
-  }
-  const loadMoreRef = useRef(loadMore); loadMoreRef.current = loadMore
+    },
+  })
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -211,8 +195,7 @@ export function WebsiteAnalysisChart({
     ema21Ref.current = ema21
     tradeMarkerPoolRef.current = [markerSeries]
     const detachTools = tools.attach(chart, series)
-    const onRange = (range: { from: number } | null) => { if (range && range.from < 5) void loadMoreRef.current() }
-    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
+    const unwatch = scrollBack.watch(chart)
 
     const ro = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect
@@ -222,7 +205,7 @@ export function WebsiteAnalysisChart({
     ro.observe(containerRef.current)
 
     return () => {
-      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange) } catch { /* disposed */ }
+      unwatch()
       ro.disconnect()
       for (const s of tradeMarkerPoolRef.current) {
         try { chart.removeSeries(s) } catch { /* disposed */ }
@@ -245,7 +228,7 @@ export function WebsiteAnalysisChart({
     if (!seriesRef.current || !symbol || !date) return
     let cancelled = false
     setHistoryState('loading');setLoadedInterval(null)
-    loadToken.current++; olderBusy.current = false; moreRef.current = false; rowsRef.current = []
+    scrollBack.start(false); rowsRef.current = []
     chartRef.current?.applyOptions({ timeScale: { timeVisible: !coarseView } })
     seriesRef.current.setData([]);ema9Ref.current?.setData([]);ema21Ref.current?.setData([]);tools.setVolumeData([])
     tradeMarkerPoolRef.current.forEach(marker=>{try{chartRef.current?.removeSeries(marker)}catch{}});tradeMarkerPoolRef.current=[]
@@ -278,7 +261,7 @@ export function WebsiteAnalysisChart({
         )
         setLoadedInterval(intervalMinutes);setHistoryState(sorted.length?'ready':'empty')
         if (sorted.length > 0) {
-          moreRef.current = more
+          scrollBack.start(more)
           render(sorted)
           applyDefaultView(chartRef.current, sorted.map(c => c.time as number), date, intervalMinutes, coarseView ? 'last150' : 'fit')
         }

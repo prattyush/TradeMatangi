@@ -10,6 +10,18 @@ import { buildMarkers } from '../../services/patternMarkers'
 import { LightweightChartTools, useLightweightTools } from './LightweightChartTools'
 import { toVolumeCandles } from '../../indicators/volumeStudies'
 import { useLightweightStore } from './useLightweightStore'
+import { useScrollBack } from './useScrollBack'
+import { candleBucket, isCoarse } from '../../../../shared/charts/chartInterval'
+import { loadCoarseHistory, makeLoadOlder } from '../../../../shared/browse/underlyingPaging'
+type Row = CandlestickData & { volume?: number | null }
+/** Draw the candles with their EMA 9 / 21 and volume (Day and Week: no volume study, VWAP would restart nowhere). */
+function paint(sr: ISeriesApi<'Candlestick'> | null, e9: ISeriesApi<'Line'> | null, e21: ISeriesApi<'Line'> | null, tools: { setVolumeData: (rows: never[]) => void }, rows: Row[], coarse: boolean) {
+  sr?.setData(rows)
+  tools.setVolumeData((coarse ? [] : toVolumeCandles(rows)) as never[])
+  const cl = rows.map(c => c.close); const a = computeEMA(cl, 9); const b = computeEMA(cl, 21)
+  e9?.setData(rows.map((c, i) => ({ time: c.time, value: a[i]! })).filter(d => d.value !== null))
+  e21?.setData(rows.map((c, i) => ({ time: c.time, value: b[i]! })).filter(d => d.value !== null))
+}
 function nextEMA(p: number, c: number, k: number) { return c * k + p * (1 - k) }
 function computeEMA(cl: number[], n: number): (number | null)[] {
   const r: (number | null)[] = []; const k = 2 / (n + 1); let e: number | null = null; let w = 0, s = 0
@@ -28,7 +40,8 @@ function StrikeBtn({active, children, onClick, right}: {active:boolean;children:
 
 export function WebsiteTradesChart({symbol,date,trades,getMarkerText,strikeTabs,isOpt,onMax}:{symbol:string;date:string;trades:AnalysisTrade[];getMarkerText:(t:AnalysisTrade)=>string;strikeTabs:StrikeTab[];isOpt:boolean;onMax?:()=>void}) {
   const api = useAnalysisApi()
-  const { intervalMinutes = 3 } = useAnalysisEnvironment()
+  const environment = useAnalysisEnvironment()
+  const [coarse,setCoarse]=useState<number|null>(null)
   const [historyState,setHistoryState]=useState<HistoryState>('loading')
   const [historyRetry,setHistoryRetry]=useState(0)
   const [loadedInterval,setLoadedInterval]=useState<number|null>(null)
@@ -38,18 +51,27 @@ export function WebsiteTradesChart({symbol,date,trades,getMarkerText,strikeTabs,
 
   const activeTab = !activeStrike ? null : strikeTabs.find(s => s.key === activeStrike) ?? null
   const tools = useLightweightTools(useLightweightStore({ symbol, right: activeTab?.right, strike: activeTab?.strike, expiry: activeTab?.expiry }))
+  // Day / Week belong to the Underlying only; scroll-back loads earlier days there like Browse.
+  const intervalMinutes = (!activeTab && coarse) || (environment.intervalMinutes ?? 3)
+  const coarseView = isCoarse(intervalMinutes)
+  const rowsRef = useRef<Row[]>([])
+  const olderLoader = useMemo(() => makeLoadOlder({ request: environment.drawingRequest, symbol, interval: intervalMinutes, date, enabled: !activeTab }), [environment.drawingRequest, symbol, intervalMinutes, date, activeTab])
+  const scrollBack = useScrollBack({ chartRef: ch, loader: olderLoader, oldest: () => rowsRef.current[0]?.time as number | undefined, prepend: older => {
+    const rows: Row[] = [...older.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })), ...rowsRef.current]
+    rowsRef.current = rows; paint(sr.current, e9r.current, e21r.current, tools, rows, coarseView); sc(rows); if (coarseView) tools.redrawToBars()
+  } })
 
-  useEffect(()=>{const el=cr.current;if(!el)return;const c=createChart(el,{width:el.clientWidth||500,height:(el.parentElement?.clientHeight||400)-50,layout:{background:{color:'#0d1117'},textColor:'#e6edf3'},grid:{vertLines:{color:'#1e2732'},horzLines:{color:'#1e2732'}},timeScale:{timeVisible:true,secondsVisible:false,borderColor:'#30363d'},crosshair:{mode:0}});ch.current=c;const cs=c.addCandlestickSeries({upColor:'#26a641',downColor:'#f85149',borderVisible:false,wickUpColor:'#26a641',wickDownColor:'#f85149'});sr.current=cs;const detach=tools.attach(c,cs);e9r.current=c.addLineSeries({color:'#f0883e',lineWidth:1,lastValueVisible:false,priceLineVisible:false});e21r.current=c.addLineSeries({color:'#79c0ff',lineWidth:1,lastValueVisible:false,priceLineVisible:false});const ro=new ResizeObserver(e=>{c.applyOptions({width:e[0].contentRect.width})});ro.observe(el);return()=>{ro.disconnect();detach();c.remove()}},[])
+  useEffect(()=>{const el=cr.current;if(!el)return;const c=createChart(el,{width:el.clientWidth||500,height:(el.parentElement?.clientHeight||400)-50,layout:{background:{color:'#0d1117'},textColor:'#e6edf3'},grid:{vertLines:{color:'#1e2732'},horzLines:{color:'#1e2732'}},timeScale:{timeVisible:true,secondsVisible:false,borderColor:'#30363d'},crosshair:{mode:0}});ch.current=c;const cs=c.addCandlestickSeries({upColor:'#26a641',downColor:'#f85149',borderVisible:false,wickUpColor:'#26a641',wickDownColor:'#f85149'});sr.current=cs;const detach=tools.attach(c,cs);const unwatch=scrollBack.watch(c);e9r.current=c.addLineSeries({color:'#f0883e',lineWidth:1,lastValueVisible:false,priceLineVisible:false});e21r.current=c.addLineSeries({color:'#79c0ff',lineWidth:1,lastValueVisible:false,priceLineVisible:false});const ro=new ResizeObserver(e=>{c.applyOptions({width:e[0].contentRect.width})});ro.observe(el);return()=>{unwatch();ro.disconnect();detach();c.remove()}},[])
 
   // Load OHLC: underlying vs option
-  useEffect(()=>{const s=sr.current;if(!s||!symbol||!date)return;let canc=false;setHistoryState('loading');setLoadedInterval(null);s.setData([]);s.setMarkers([]);sc([]);e9r.current?.setData([]);e21r.current?.setData([]);tools.setVolumeData([]);(async()=>{try{const tc=(c:OHLCCandle):CandlestickData&{volume?:number|null}=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume});let sd:(CandlestickData&{volume?:number|null})[]
-    if(activeTab){const r=await api.patternOhlcOptions(symbol,date,activeTab.strike,activeTab.expiry,activeTab.right,intervalMinutes,2);if(canc||!sr.current)return;sd=r.candles.map(tc)}else{const[h,td]=await Promise.all([api.getHistorical(symbol,date,intervalMinutes,2),api.getPreSession(symbol,date,'15:30:00',intervalMinutes)]);if(canc||!sr.current)return;const a=[...h.candles.map(tc),...td.map(tc)];const bt=new Map<number,CandlestickData&{volume?:number|null}>();a.forEach(c=>bt.set(c.time as number,c));sd=[...bt.values()].sort((a,b)=>(a.time as number)-(b.time as number))}
-    setLoadedInterval(intervalMinutes);setHistoryState(sd.length?'ready':'empty');s.setData(sd);tools.setVolumeData(toVolumeCandles(sd));sc(sd);const cl=sd.map(c=>c.close);const e9=computeEMA(cl,9);const e21=computeEMA(cl,21);e9r.current?.setData(sd.map((c,i)=>({time:c.time,value:e9[i]!})).filter(d=>d.value!==null));e21r.current?.setData(sd.map((c,i)=>({time:c.time,value:e21[i]!})).filter(d=>d.value!==null));applyDefaultView(ch.current,sd.map(c=>c.time as number),date,intervalMinutes)}catch{if(!canc)setHistoryState('error')}})();return()=>{canc=true}},[api,symbol,date,activeStrike,intervalMinutes,historyRetry])
+  useEffect(()=>{const s=sr.current;if(!s||!symbol||!date)return;let canc=false;setHistoryState('loading');setLoadedInterval(null);scrollBack.start(false);rowsRef.current=[];ch.current?.applyOptions({timeScale:{timeVisible:!coarseView}});s.setData([]);s.setMarkers([]);sc([]);e9r.current?.setData([]);e21r.current?.setData([]);tools.setVolumeData([]);(async()=>{try{let more=true;const tc=(c:OHLCCandle):CandlestickData&{volume?:number|null}=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume});let sd:(CandlestickData&{volume?:number|null})[]
+    if(activeTab){const r=await api.patternOhlcOptions(symbol,date,activeTab.strike,activeTab.expiry,activeTab.right,intervalMinutes,2);if(canc||!sr.current)return;sd=r.candles.map(tc)}else if(coarseView){if(!environment.drawingRequest)throw new Error('no history service');const pg=await loadCoarseHistory(environment.drawingRequest,symbol,date,intervalMinutes);if(canc||!sr.current)return;sd=pg.candles.map(tc);more=pg.more}else{const[h,td]=await Promise.all([api.getHistorical(symbol,date,intervalMinutes,2),api.getPreSession(symbol,date,'15:30:00',intervalMinutes)]);if(canc||!sr.current)return;const a=[...h.candles.map(tc),...td.map(tc)];const bt=new Map<number,CandlestickData&{volume?:number|null}>();a.forEach(c=>bt.set(c.time as number,c));sd=[...bt.values()].sort((a,b)=>(a.time as number)-(b.time as number))}
+    setLoadedInterval(intervalMinutes);setHistoryState(sd.length?'ready':'empty');scrollBack.start(more);rowsRef.current=sd;paint(s,e9r.current,e21r.current,tools,sd,coarseView);sc(sd);tools.snapToBars(coarseView);applyDefaultView(ch.current,sd.map(c=>c.time as number),date,intervalMinutes,coarseView?'last150':'fit')}catch{if(!canc)setHistoryState('error')}})();return()=>{canc=true}},[api,symbol,date,activeStrike,intervalMinutes,historyRetry,environment.drawingRequest])
   useEffect(()=>{e9r.current?.applyOptions({visible:tools.showEma});e21r.current?.applyOptions({visible:tools.showEma})},[tools.showEma])
 
   const displayTrades = activeTab ? activeTab.trades : (mf==='all'?trades:trades.filter(t=>!t.right||t.right===mf))
   const iv=intervalMinutes*60
-  useEffect(()=>{const c=ch.current;if(!c)return;for(const s of pool.current){try{c.removeSeries(s)}catch{}}pool.current=[];if(historyState!=='ready'||loadedInterval!==intervalMinutes||displayTrades.length===0)return;for(const t of displayTrades){const slot=Math.floor(t.timestamp/iv)*iv;const mp=activeTab?t.price:(t.right?(t.underlying_price??cc.find(c=>(c.time as number)===slot)?.close):t.price);if(mp===undefined)continue;try{const s=c.addLineSeries({lineVisible:false,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false});s.setData([{time:slot as Time,value:mp}]);s.setMarkers([{time:slot as Time,position:'inBar',color:effSide(t)==='BUY'?'#FFFFFF':'#00AAFF',shape:'circle',text:getMarkerText(t),size:0.6}]);pool.current.push(s)}catch{}}},[displayTrades,cc,getMarkerText,activeTab,iv,historyState,loadedInterval,intervalMinutes])
+  useEffect(()=>{const c=ch.current;if(!c)return;for(const s of pool.current){try{c.removeSeries(s)}catch{}}pool.current=[];if(historyState!=='ready'||loadedInterval!==intervalMinutes||displayTrades.length===0)return;for(const t of displayTrades){const slot=candleBucket(t.timestamp,intervalMinutes);const mp=activeTab?t.price:(t.right?(t.underlying_price??cc.find(c=>(c.time as number)===slot)?.close):t.price);if(mp===undefined)continue;try{const s=c.addLineSeries({lineVisible:false,crosshairMarkerVisible:false,lastValueVisible:false,priceLineVisible:false});s.setData([{time:slot as Time,value:mp}]);s.setMarkers([{time:slot as Time,position:'inBar',color:effSide(t)==='BUY'?'#FFFFFF':'#00AAFF',shape:'circle',text:getMarkerText(t),size:0.6}]);pool.current.push(s)}catch{}}},[displayTrades,cc,getMarkerText,activeTab,iv,historyState,loadedInterval,intervalMinutes])
 
   return <div style={{position:'relative',display:'flex',flexDirection:'column',flex:1,minHeight:0}}>
     <ChartHistoryStatus state={historyState==='ready'&&loadedInterval!==intervalMinutes?'loading':historyState} interval={intervalMinutes} retry={()=>setHistoryRetry(n=>n+1)}/>
@@ -57,7 +79,7 @@ export function WebsiteTradesChart({symbol,date,trades,getMarkerText,strikeTabs,
       <StrikeBtn active={!activeStrike} onClick={()=>setActiveStrike('')}>Underlying</StrikeBtn>
       {strikeTabs.map(s=><StrikeBtn key={s.key} active={activeStrike===s.key} onClick={()=>setActiveStrike(s.key)} right={s.right}>{s.label}</StrikeBtn>)}
     </div>
-    <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}>{isOpt&&!activeTab&&['all','CE','PE'].map(f=><Btn key={f} s onClick={()=>smf(f as any)} active={mf===f}>{f==='all'?'All':f}</Btn>)}<LightweightChartTools tools={tools}/><CandleInterval /><div style={{flex:1}}/>{onMax&&<Btn s onClick={onMax} title="Maximize">⤢</Btn>}</div>
+    <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}>{isOpt&&!activeTab&&['all','CE','PE'].map(f=><Btn key={f} s onClick={()=>smf(f as any)} active={mf===f}>{f==='all'?'All':f}</Btn>)}<LightweightChartTools tools={tools}/><CandleInterval {...(!activeTab?{coarse,onCoarse:setCoarse}:{})} /><div style={{flex:1}}/>{onMax&&<Btn s onClick={onMax} title="Maximize">⤢</Btn>}</div>
     <div ref={cr} style={{flex:1}}/>
   </div>
 }
@@ -66,7 +88,8 @@ export function WebsiteTradesChart({symbol,date,trades,getMarkerText,strikeTabs,
 
 export function WebsitePatternChart({symbol,date,annotations,topPatterns,activeStrategy,activeCategory,instFilter,setInstFilter,isOpt,patternStrike,onMax}:{symbol:string;date:string;annotations:PatternAnnotation[];topPatterns:TopPatterns;activeStrategy:string|null;activeCategory:string|null;instFilter:InstFilter;setInstFilter:(f:InstFilter)=>void;isOpt:boolean;patternStrike:{ce:number|null;pe:number|null;exp:string|null};onMax?:()=>void}) {
   const api = useAnalysisApi()
-  const { intervalMinutes = 3 } = useAnalysisEnvironment()
+  const environment = useAnalysisEnvironment()
+  const [coarse,setCoarse]=useState<number|null>(null)
   const [historyState,setHistoryState]=useState<HistoryState>('loading')
   const [historyRetry,setHistoryRetry]=useState(0)
   const [loadedInterval,setLoadedInterval]=useState<number|null>(null)
@@ -83,6 +106,14 @@ export function WebsitePatternChart({symbol,date,annotations,topPatterns,activeS
 
   const activeTab = activeStrike === 'CE' || activeStrike === 'PE' ? patternTabs.find(t=>t.right===activeStrike)??null : null
   const tools = useLightweightTools(useLightweightStore({ symbol, right: activeTab?.right, strike: activeTab?.strike, expiry: activeTab?.expiry }))
+  const intervalMinutes = (!activeTab && coarse) || (environment.intervalMinutes ?? 3)
+  const coarseView = isCoarse(intervalMinutes)
+  const rowsRef = useRef<Row[]>([])
+  const olderLoader = useMemo(() => makeLoadOlder({ request: environment.drawingRequest, symbol, interval: intervalMinutes, date, enabled: !activeTab }), [environment.drawingRequest, symbol, intervalMinutes, date, activeTab])
+  const scrollBack = useScrollBack({ chartRef: ch, loader: olderLoader, oldest: () => rowsRef.current[0]?.time as number | undefined, prepend: older => {
+    const rows: Row[] = [...older.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })), ...rowsRef.current]
+    rowsRef.current = rows; paint(sr.current, e9r.current, e21r.current, tools, rows, coarseView); sc(rows); if (coarseView) tools.redrawToBars()
+  } })
 
   const ftr=useMemo(()=>{
     if(activeTab) return annotations.filter(a=>a.instrument===activeTab.right)
@@ -90,13 +121,13 @@ export function WebsitePatternChart({symbol,date,annotations,topPatterns,activeS
     return annotations.filter(a=>a.instrument===instFilter)
   },[annotations,instFilter,activeTab,isOpt])
 
-  useEffect(()=>{const el=cr.current;if(!el)return;const c=createChart(el,{width:el.clientWidth||500,height:(el.parentElement?.clientHeight||400)-50,layout:{background:{color:'#0d1117'},textColor:'#8b949e'},grid:{vertLines:{color:'#21262d'},horzLines:{color:'#21262d'}},timeScale:{timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{vertTouchDrag:false}});ch.current=c;const cs=c.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderUpColor:'#22c55e',borderDownColor:'#ef4444',wickUpColor:'#22c55e',wickDownColor:'#ef4444'});sr.current=cs;const detach=tools.attach(c,cs);e9r.current=c.addLineSeries({color:'#f0883e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});e21r.current=c.addLineSeries({color:'#79c0ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false});const ro=new ResizeObserver(e=>{c.applyOptions({width:e[0].contentRect.width})});ro.observe(el);return()=>{ro.disconnect();detach();c.remove()}},[])
+  useEffect(()=>{const el=cr.current;if(!el)return;const c=createChart(el,{width:el.clientWidth||500,height:(el.parentElement?.clientHeight||400)-50,layout:{background:{color:'#0d1117'},textColor:'#8b949e'},grid:{vertLines:{color:'#21262d'},horzLines:{color:'#21262d'}},timeScale:{timeVisible:true,secondsVisible:false},crosshair:{mode:0},handleScroll:{vertTouchDrag:false}});ch.current=c;const cs=c.addCandlestickSeries({upColor:'#22c55e',downColor:'#ef4444',borderUpColor:'#22c55e',borderDownColor:'#ef4444',wickUpColor:'#22c55e',wickDownColor:'#ef4444'});sr.current=cs;const detach=tools.attach(c,cs);const unwatch=scrollBack.watch(c);e9r.current=c.addLineSeries({color:'#f0883e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});e21r.current=c.addLineSeries({color:'#79c0ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false});const ro=new ResizeObserver(e=>{c.applyOptions({width:e[0].contentRect.width})});ro.observe(el);return()=>{unwatch();ro.disconnect();detach();c.remove()}},[])
 
-  useEffect(()=>{const s=sr.current;if(!s)return;let canc=false;setHistoryState('loading');setLoadedInterval(null);s.setData([]);s.setMarkers([]);sc([]);e9r.current?.setData([]);e21r.current?.setData([]);tools.setVolumeData([]);(async()=>{try{let d:(CandlestickData&{volume?:number|null})[]
-    if(activeTab){const r=await api.patternOhlcOptions(symbol,date,activeTab.strike,activeTab.expiry,activeTab.right,intervalMinutes,2);if(canc||!sr.current)return;d=r.candles.map(c=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume}))}else{const r=await api.patternOhlcEquity(symbol,date,intervalMinutes,2);if(canc||!sr.current)return;d=r.candles.map(c=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume}))}
-    setLoadedInterval(intervalMinutes);setHistoryState(d.length?'ready':'empty');s.setData(d);tools.setVolumeData(toVolumeCandles(d));sc(d);const cl=d.map(c=>c.close);const e9=computeEMA(cl,9);const e21=computeEMA(cl,21);e9r.current?.setData(d.map((c,i)=>({time:c.time,value:e9[i]!})).filter(dd=>dd.value!==null));e21r.current?.setData(d.map((c,i)=>({time:c.time,value:e21[i]!})).filter(dd=>dd.value!==null));applyDefaultView(ch.current,d.map(c=>c.time as number),date,intervalMinutes)}catch{if(!canc)setHistoryState('error')}})();return()=>{canc=true}},[api,symbol,date,activeStrike,intervalMinutes,historyRetry])
+  useEffect(()=>{const s=sr.current;if(!s)return;let canc=false;setHistoryState('loading');setLoadedInterval(null);scrollBack.start(false);rowsRef.current=[];ch.current?.applyOptions({timeScale:{timeVisible:!coarseView}});s.setData([]);s.setMarkers([]);sc([]);e9r.current?.setData([]);e21r.current?.setData([]);tools.setVolumeData([]);(async()=>{try{let more=true;let d:(CandlestickData&{volume?:number|null})[]
+    if(activeTab){const r=await api.patternOhlcOptions(symbol,date,activeTab.strike,activeTab.expiry,activeTab.right,intervalMinutes,2);if(canc||!sr.current)return;d=r.candles.map(c=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume}))}else if(coarseView){if(!environment.drawingRequest)throw new Error('no history service');const pg=await loadCoarseHistory(environment.drawingRequest,symbol,date,intervalMinutes);if(canc||!sr.current)return;d=pg.candles.map(c=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume}));more=pg.more}else{const r=await api.patternOhlcEquity(symbol,date,intervalMinutes,2);if(canc||!sr.current)return;d=r.candles.map(c=>({time:c.time as Time,open:c.open,high:c.high,low:c.low,close:c.close,volume:c.volume}))}
+    setLoadedInterval(intervalMinutes);setHistoryState(d.length?'ready':'empty');scrollBack.start(more);rowsRef.current=d;paint(s,e9r.current,e21r.current,tools,d,coarseView);sc(d);tools.snapToBars(coarseView);applyDefaultView(ch.current,d.map(c=>c.time as number),date,intervalMinutes,coarseView?'last150':'fit')}catch{if(!canc)setHistoryState('error')}})();return()=>{canc=true}},[api,symbol,date,activeStrike,intervalMinutes,historyRetry,environment.drawingRequest])
   useEffect(()=>{e9r.current?.applyOptions({visible:tools.showEma});e21r.current?.applyOptions({visible:tools.showEma})},[tools.showEma])
-  useEffect(()=>{const s=sr.current;if(!s||cc.length===0||historyState!=='ready'||loadedInterval!==intervalMinutes)return;s.setMarkers(buildMarkers(ftr,activeStrategy,activeCategory,topPatterns).map(marker=>({...marker,time:(Math.floor(Number(marker.time)/(intervalMinutes*60))*(intervalMinutes*60)) as Time})))},[cc,ftr,activeStrategy,activeCategory,topPatterns,intervalMinutes,historyState,loadedInterval])
+  useEffect(()=>{const s=sr.current;if(!s||cc.length===0||historyState!=='ready'||loadedInterval!==intervalMinutes)return;s.setMarkers(buildMarkers(ftr,activeStrategy,activeCategory,topPatterns).map(marker=>({...marker,time:candleBucket(Number(marker.time),intervalMinutes) as Time})))},[cc,ftr,activeStrategy,activeCategory,topPatterns,intervalMinutes,historyState,loadedInterval])
 
   return <div style={{position:'relative',display:'flex',flexDirection:'column',flex:1,minHeight:0}}>
     <ChartHistoryStatus state={historyState==='ready'&&loadedInterval!==intervalMinutes?'loading':historyState} interval={intervalMinutes} retry={()=>setHistoryRetry(n=>n+1)}/>
@@ -106,7 +137,7 @@ export function WebsitePatternChart({symbol,date,annotations,topPatterns,activeS
       <StrikeBtn active={!activeStrike} onClick={()=>setActiveStrike('')}>Underlying</StrikeBtn>
       {patternTabs.map(s=><StrikeBtn key={s.key} active={activeStrike===s.right} onClick={()=>setActiveStrike(s.right)} right={s.right}>{s.label}</StrikeBtn>)}
     </div>
-    <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}><LightweightChartTools tools={tools}/><CandleInterval /><div style={{flex:1}}/>{onMax&&<Btn s onClick={onMax} title="Maximize">⤢</Btn>}</div>
+    <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:4}}><LightweightChartTools tools={tools}/><CandleInterval {...(!activeTab?{coarse,onCoarse:setCoarse}:{})} /><div style={{flex:1}}/>{onMax&&<Btn s onClick={onMax} title="Maximize">⤢</Btn>}</div>
     <div ref={cr} style={{flex:1}}/>
   </div>
 }
