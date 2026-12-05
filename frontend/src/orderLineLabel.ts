@@ -1,3 +1,4 @@
+import { exitCrossesRiskSwitch } from '../../shared/pnlMilestone.ts'
 import { projectedTotalPnlAtTarget, type LevelPosition } from './indicators/positionPnlLevels.ts'
 
 function formatProjected(pnl: number, pnlPctMode?: boolean, sessionCapital?: number): string {
@@ -6,6 +7,15 @@ function formatProjected(pnl: number, pnlPctMode?: boolean, sessionCapital?: num
     return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
   }
   return `${pnl >= 0 ? '+' : ''}${Math.round(pnl)}`
+}
+
+/** True when a Milestones exit line at `price` would take the day's total P&L to half of Max loss (the risk switch point): it then shows the % label. */
+export function milestoneExitCrossesRisk(
+  price: number, position: LevelPosition, sessionCapital: number | undefined, aggregatePnl: number | undefined, currentPrice: number | undefined,
+  brokeragePerOrder: number, maxLossPct: number | undefined,
+): boolean {
+  if (aggregatePnl === undefined || currentPrice === undefined || !sessionCapital || !maxLossPct) return false
+  return exitCrossesRiskSwitch(projectedTotalPnlAtTarget(position, currentPrice, price, aggregatePnl, brokeragePerOrder), sessionCapital, maxLossPct)
 }
 
 /** `SL <this order> | <whole position> | <session>` for an exit order line at `price`. */
