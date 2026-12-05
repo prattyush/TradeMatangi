@@ -4,6 +4,7 @@ import type {SwingRequest} from '../../shared/SwingPortfolioPanel'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { AnalysisProvider, type AnalysisEnvironment } from '../../shared/analysis/environment'
+import { navigatorToggleLabel, readNavigatorCollapsed, saveNavigatorCollapsed } from './analysisNavigator'
 import DesktopAnalysisSessions from './DesktopAnalysisSessions'
 import AnalysisPanels from './AnalysisPanels'
 import PerformanceDashboard from '../../shared/analysis/PerformanceDashboard'
@@ -88,6 +89,10 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
     try { await drawingRequest('trading/settings/current', 'PUT', { settings: { analysis_label_view: next } }) }
     catch (error) { setLabelView(previous); throw error }
   }, [drawingRequest, labelView])
+  const [navigatorCollapsed, setNavigatorCollapsedState] = useState(readNavigatorCollapsed)
+  const [selectedDay, setSelectedDay] = useState('')
+  const setNavigatorCollapsed = useCallback((collapsed: boolean, remember: boolean) => { setNavigatorCollapsedState(collapsed); if (remember) saveNavigatorCollapsed(collapsed) }, [])
+  const navigatorControl = useMemo(() => ({ collapsed: navigatorCollapsed, setCollapsed: setNavigatorCollapsed, onSelectedChange: setSelectedDay }), [navigatorCollapsed, setNavigatorCollapsed])
   const [statsVisited, setStatsVisited] = useState(false)
   const mountVersion = useRef(0)
   const dirty = useRef(false)
@@ -149,9 +154,9 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
     return () => navigationReady.current?.(null);
   }, []);
   return <AnalysisProvider value={environment}><div className="desktop-analysis" hidden={!active}>
-    <nav className="analysis-navigation" aria-label="Analysis views">{viewSelector}<button aria-pressed={view === 'Sessions'} onClick={() => {if(environment.confirmDiscard?.()!==false)setView('Sessions')}}>Sessions</button><button aria-pressed={view === 'Stats'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setStatsVisited(true); setView('Stats') }}>Stats</button><button aria-pressed={view === 'Summary'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setSummaryVisited(true); setView('Summary') }}>Summary</button>{!viewSelector && <button onClick={()=>{if(environment.confirmDiscard?.()!==false)onClose()}}>Return to Workspace</button>}</nav>
+    <nav className="analysis-navigation" aria-label="Analysis views">{viewSelector}{view === 'Sessions' && <button type="button" className="analysis-list-toggle" aria-expanded={!navigatorCollapsed} aria-controls="analysis-session-navigator" title={navigatorToggleLabel(navigatorCollapsed)} aria-label={navigatorToggleLabel(navigatorCollapsed)} onClick={() => setNavigatorCollapsed(!navigatorCollapsed, true)}>☰</button>}<button aria-pressed={view === 'Sessions'} onClick={() => {if(environment.confirmDiscard?.()!==false)setView('Sessions')}}>Sessions</button><button aria-pressed={view === 'Stats'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setStatsVisited(true); setView('Stats') }}>Stats</button><button aria-pressed={view === 'Summary'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setSummaryVisited(true); setView('Summary') }}>Summary</button>{!viewSelector && <button onClick={()=>{if(environment.confirmDiscard?.()!==false)onClose()}}>Return to Workspace</button>}{view === 'Sessions' && navigatorCollapsed && selectedDay && <span className="analysis-selected-day" title="The day open now">{selectedDay}</span>}</nav>
     {navigationMessage && <p className="analysis-navigation-message" role="status">{navigationMessage}</p>}
-    <div className="analysis-sessions" hidden={view !== 'Sessions'}><AnalysisProvider value={{...environment, active: active && view === 'Sessions'}}><DesktopAnalysisSessions key={initialPortfolioId??'all'} initialPortfolioId={initialPortfolioId}/></AnalysisProvider></div>
+    <div className="analysis-sessions" hidden={view !== 'Sessions'}><AnalysisProvider value={{...environment, active: active && view === 'Sessions'}}><DesktopAnalysisSessions key={initialPortfolioId??'all'} initialPortfolioId={initialPortfolioId} navigator={navigatorControl}/></AnalysisProvider></div>
     <div className="analysis-stats" hidden={view !== 'Stats'}>{statsVisited && <AnalysisProvider value={{...environment, active: active && view === 'Stats'}}><PerformanceDashboard key={initialPortfolioId??'all'} onClose={() => setView('Sessions')} defaultSymbol="" defaultStartDate="" defaultEndDate="" defaultInstrumentType="" defaultSessionType="" defaultTradingStyle={initialPortfolioId?'swing':undefined} defaultPortfolioId={initialPortfolioId} selectedCycle={cycle} /></AnalysisProvider>}</div>
     <div className="analysis-summary" hidden={view !== 'Summary'}>{summaryVisited && <AnalysisProvider value={{...environment, active: active && view === 'Summary'}}><SummaryView /></AnalysisProvider>}</div>
     {trade && <ExecutionInspector trade={trade} detail={detail} error={error} onRetry={()=>setRetry(n=>n+1)} onClose={()=>setTrade(null)} onCycle={value=>{setCycle(value);setStatsVisited(true);setView('Stats');setTrade(null)}} />}

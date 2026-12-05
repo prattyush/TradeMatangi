@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.request_logging import RequestLoggingMiddleware
+from app.order_source import OrderSourceMiddleware
 
 from app.routers import browse, swing
 from app.config import LOG_DIR
@@ -142,6 +143,7 @@ app.add_middleware(
     expose_headers=["X-Request-Id"],
 )
 app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(OrderSourceMiddleware)
 
 app.include_router(swing.router,prefix="/api")
 app.include_router(swing.router,prefix="/api/desktop/v1",include_in_schema=False)

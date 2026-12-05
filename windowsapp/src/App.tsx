@@ -15,7 +15,7 @@ import { browserSwingSubscribe } from "../../shared/swingStream";
 import { nativeSwingSubscribe } from "./swingStream";
 import { recordFeedReceipt, startPerformanceDiagnostics } from '../../frontend/src/services/performanceDiagnostics'
 import NotificationCenter, { NotificationIcon, type HistoryRequest } from "../../shared/NotificationCenter"
-import { flashError, setNotificationAccount } from "../../shared/notifications"
+import { flashError, flashGuardrail, flashMessage, setNotificationAccount } from "../../shared/notifications"
 import KotakLoginDialog from './KotakLoginDialog'
 import {updateDayScreens,pinnedSwingPortfolio} from './swingScreens'
 import SwingWindow from './SwingWindow'
@@ -34,6 +34,8 @@ import { BoundedHistoryCache, browseCandles, browseHistoryPath, browseHorizonDay
 import { strategySettingsPayload, settingsWalletContext } from './settingsFields'
 import { accountSettingsRequest } from './desktopSettingsRequest'
 import { parseGuardrailError } from './guardrailFeedback'
+import GuardrailMenu from '../../shared/GuardrailMenu'
+import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import { DesktopSettingsModal, type ChartSettings } from './DesktopSettingsModal'
 import { ToolbarIcon } from './ToolbarIcon'
 import { ToolbarActionButton } from './ToolbarActionButton'
@@ -44,6 +46,7 @@ import { StepInput } from './StepInput'
 import { availableExitQuantity, isStopOrder, orderBusy, orderPosition } from './orderEditing'
 import { retainedPanes, compactLayout, type PreparedSession } from './sessionPreparation'
 import { practiceTiles, type PracticeLaunch } from './tools/practice/launch'
+import { patternName } from '../../shared/analysis/patternName'
 import { snapStartTime } from '../../shared/practice/model'
 import { FloatingOrderWindow, type FloatingOrderDraft } from './FloatingOrderWindow'
 import { ticketSizingPayload, ticketSizingLabel, switchTicketSizing, ticketQuantityTiers, TICKET_SIZING_CHOICES } from './ticketSizing'
@@ -56,8 +59,9 @@ import { ChartTile } from './ChartTile'
 import { replayCandles } from './chartState'
 import { shouldConsumeDrawingCommand } from './drawingState'
 import type { Candle, DesktopOrder, DesktopPosition, DesktopTrade, DesktopTradingSnapshot } from './contracts'
-import { aggregateLiveTileCandles, appendLiveTick, reconcileLiveTicks } from './liveCandles'
-import { LiveEventJournal, applyLiveStreamPayloadToSnapshot, sameLiveTileConfiguration, type LiveSnapshot, type LiveTileState } from './liveStreamState'
+import { TileErrorBoundary } from './TileErrorBoundary'
+import { aggregateLiveTileCandles, appendLiveTick, reconcileLiveTicks, sanitizeCandles } from './liveCandles'
+import { LiveEventJournal, applyLiveStreamPayloadToSnapshot, cleanLiveSnapshot, sameLiveTileConfiguration, type LiveSnapshot, type LiveTileState } from './liveStreamState'
 import { isDesktopTradingSnapshot } from './paperTradingState'
 import { shouldShowMessage, useDismissMessage } from './useDismissMessage'
 import { mergeScreenDraft, screenContentKey, type ScreenDraft } from './screenConflict'
@@ -276,10 +280,10 @@ function WorkspaceToolPanel({ toolsCollapsed, setToolsCollapsed, snapshot, tiles
 
 function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl = false, onClose, onRefresh }: { trades: DesktopTrade[]; roundTrips: DesktopRoundTrip[]; labels: DesktopTradeLabel[]; sessionCapital: number; hidePnl?: boolean; onClose: () => void; onRefresh?: () => Promise<void> }) {
   const [refreshing, setRefreshing] = useState(false)
-  const rows = [...trades].sort((left, right) => Number(right.timestamp ?? right.created_at ?? 0) - Number(left.timestamp ?? left.created_at ?? 0))
+  const rows = trades.filter(Boolean).sort((left, right) => Number(right.timestamp ?? right.created_at ?? 0) - Number(left.timestamp ?? left.created_at ?? 0))
   const exitSummary = new Map<string, { pnl: number; pnlPct: number; strategy: string }>()
-  for (const roundTrip of roundTrips) {
-    const lastExit = roundTrip.exit_trades[roundTrip.exit_trades.length - 1]
+  for (const roundTrip of roundTrips.filter(Boolean)) {
+    const lastExit = (roundTrip.exit_trades ?? []).filter(Boolean).slice(-1)[0]
     if (!lastExit) continue
     const tradeId = String(lastExit.trade_id ?? lastExit.order_id ?? '')
     if (!tradeId) continue
@@ -287,7 +291,7 @@ function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl
     exitSummary.set(tradeId, {
       pnl: roundTrip.pnl,
       pnlPct: sessionCapital > 0 ? (roundTrip.pnl / sessionCapital) * 100 : 0,
-      strategy: label?.expected_strategy ?? '',
+      strategy: patternName(label?.expected_category, label?.expected_strategy),
     })
   }
   const fmtTime = (value: unknown) => {
@@ -393,7 +397,7 @@ function InstrumentPicker({ initial, lockedTradingDate, referenceTime, sessionId
       if (!active) return
       setMetadata(value)
       const at = Math.floor(new Date(draft.tradingDate + 'T' + referenceTime + 'Z').getTime() / 1000)
-      const rows = page.candles.filter(candle => candle.timestamp <= at)
+      const rows = sanitizeCandles(page.candles).filter(candle => candle.timestamp <= at)
       const opening = rows[rows.length - 1]?.close ?? null
       setOpeningPrice(opening)
       setDraft(current => ({ ...current, expiry: value.expiries.includes(current.expiry) ? current.expiry : value.expiries[0] ?? '', strike: current.strike || (opening ? String(Math.round(opening / value.strike_interval) * value.strike_interval) : '') }))
@@ -450,7 +454,7 @@ function DesktopTile({ minuteHistory, refreshVersion, contextDays, config, catal
   const pageCursor = useRef<string | null | undefined>(undefined)
   useEffect(() => { historyGeneration.current++; pageCursor.current = undefined; setOlderCandles([]) }, [config.symbol, historyAnchor, config.interval, config.kind, replayRunId, liveTile ? canonicalKey(liveTile.instrument) : ''])
   useEffect(() => { if (config.kind === 'option' && connection === 'connected') void api<OptionMetadata>('metadata', new URLSearchParams({ symbol: config.symbol, as_of_date: config.tradingDate })).then(setMetadata).catch(error => setStatus(String(error))) }, [config.kind, config.symbol, config.tradingDate, connection])
-  useEffect(() => { if (connection !== 'connected' || (config.kind === 'option' && (!config.expiry || !config.strike || !metadata?.available))) return; let active = true; setCandles([]); setStatus(''); setLoading(true); const params = new URLSearchParams({ symbol: config.symbol, trading_date: config.tradingDate, interval_minutes: config.interval, context_days: String(contextDays) }); if (minuteHistory) params.set('granularity', 'minute'); if (config.kind === 'option') { params.set('expiry', config.expiry); params.set('strike', config.strike); params.set('right', config.right) }; const cacheKey = `${instrumentKeyForTile(config, catalogue)}:${config.tradingDate}:${config.interval}:${contextDays}${minuteHistory ? ':m' : ''}`; const promise = historyCache.get(cacheKey) ?? api<HistoricalPage>(config.kind === 'option' ? 'optionHistory' : 'history', params).then(page => { if (page.available === false) setStatus(page.unavailable_reason ?? 'Option unavailable'); return page.candles }); historyCache.set(cacheKey, promise); void promise.then(nextCandles => { if (active) { loadedDataKey.current = `${config.kind}:${config.symbol}:${config.tradingDate}:${config.interval}:${config.expiry ?? ''}:${config.strike ?? ''}:${config.right ?? ''}`; setCandles(nextCandles); setHistoryVersion(version => version + 1) } }).catch(error => active && setStatus(String(error))).finally(() => active && setLoading(false)); return () => { active = false } }, [contextDays, minuteHistory, config.expiry, config.interval, config.kind, config.right, config.strike, config.symbol, config.tradingDate, connection, metadata?.available, catalogue])
+  useEffect(() => { if (connection !== 'connected' || (config.kind === 'option' && (!config.expiry || !config.strike || !metadata?.available))) return; let active = true; setCandles([]); setStatus(''); setLoading(true); const params = new URLSearchParams({ symbol: config.symbol, trading_date: config.tradingDate, interval_minutes: config.interval, context_days: String(contextDays) }); if (minuteHistory) params.set('granularity', 'minute'); if (config.kind === 'option') { params.set('expiry', config.expiry); params.set('strike', config.strike); params.set('right', config.right) }; const cacheKey = `${instrumentKeyForTile(config, catalogue)}:${config.tradingDate}:${config.interval}:${contextDays}${minuteHistory ? ':m' : ''}`; const promise = historyCache.get(cacheKey) ?? api<HistoricalPage>(config.kind === 'option' ? 'optionHistory' : 'history', params).then(page => { if (page.available === false) setStatus(page.unavailable_reason ?? 'Option unavailable'); return sanitizeCandles(page.candles) }); historyCache.set(cacheKey, promise); void promise.then(nextCandles => { if (active) { loadedDataKey.current = `${config.kind}:${config.symbol}:${config.tradingDate}:${config.interval}:${config.expiry ?? ''}:${config.strike ?? ''}:${config.right ?? ''}`; setCandles(nextCandles); setHistoryVersion(version => version + 1) } }).catch(error => active && setStatus(String(error))).finally(() => active && setLoading(false)); return () => { active = false } }, [contextDays, minuteHistory, config.expiry, config.interval, config.kind, config.right, config.strike, config.symbol, config.tradingDate, connection, metadata?.available, catalogue])
   const label = config.kind === 'option' ? `${config.symbol} ${config.expiry} ${config.strike} ${config.right}` : config.symbol
   const catalogueInstrument = catalogue.find(item => item.symbol === config.symbol) ?? fallbackCatalogue[0]
   const chartInstrument = useMemo(
@@ -961,6 +965,9 @@ function ScreenController(props: ScreenControllerProps) {
   const [handoffError, setHandoffError] = useState('')
   const [handoffFailed, setHandoffFailed] = useState(false)
   useDismissMessage(handoffError, setHandoffError, 10_000)
+  // Run errors are toasts (the message history keeps them); `flashError` drops the copy `reportTradingError` already flashed.
+  const shownRunError = strategyError || replayError || liveError || tradingError || drawingError
+  useEffect(() => { if (shownRunError) flashError(shownRunError, 'Desktop') }, [shownRunError])
   useEffect(() => { if (handoffError) setHandoffFailed(true) }, [handoffError])
   const authenticatedRef = useRef(connection !== 'authentication_required')
   const tradingStreamEventRef = useRef<Record<string, number>>({})
@@ -982,8 +989,21 @@ function ScreenController(props: ScreenControllerProps) {
     lastTradingErrorRef.current = ''
     setTradingError('')
   }, [])
-  const [guardrailPopup, setGuardrailPopup] = useState<{ type: string; reason: string } | null>(null)
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: string; reason: string } | null>(null)
+  // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself.
+  const setGuardrailPopup = useCallback((next: { type: string; reason: string } | null | ((previous: { type: string; reason: string } | null) => { type: string; reason: string } | null)) => {
+    if (next && typeof next === 'object' && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
+    setGuardrailPopupState(next)
+  }, [])
   const [blockPending, setBlockPending] = useState(false)
+  // The Block Rectangle box: read from each snapshot, cleared at once when the backend reports a bar closed outside it.
+  type BlockRectInfo = NonNullable<NonNullable<DesktopTradingSnapshot['guardrails']>['block_rect']>
+  const [blockRect, setBlockRect] = useState<BlockRectInfo | null>(null)
+  const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
+  useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
+  const snapshotBlockRect = JSON.stringify(trading?.guardrails?.block_rect ?? null)
+  const blockRectSession = trading?.session.session_id
+  useEffect(() => { setBlockRect(JSON.parse(snapshotBlockRect)); if (!blockRectSession) disarmBlockRect() }, [snapshotBlockRect, blockRectSession])
   const guardrailSeen = useRef('')
   useEffect(() => {
     const state = trading?.guardrails
@@ -1024,7 +1044,7 @@ function ScreenController(props: ScreenControllerProps) {
     }
   }
   const liveJournalRef = useRef(new LiveEventJournal())
-  const setLiveSnapshot = (snapshot: LiveSnapshot | null, replaceStream = false) => { setLive(current => snapshot ? current && current.stream_id !== snapshot.stream_id && !replaceStream ? current : liveJournalRef.current.reconcile(current, snapshot) : null); if (snapshot) clearLiveError() }
+  const setLiveSnapshot = (rawSnapshot: LiveSnapshot | null, replaceStream = false) => { const snapshot = rawSnapshot ? cleanLiveSnapshot(rawSnapshot) : null; setLive(current => snapshot ? current && current.stream_id !== snapshot.stream_id && !replaceStream ? current : liveJournalRef.current.reconcile(current, snapshot) : null); if (snapshot) clearLiveError() }
   const updateLiveSnapshot = (updater: (snapshot: LiveSnapshot | null) => LiveSnapshot | null) => {
     setLive(current => {
       const next = updater(current)
@@ -1652,55 +1672,61 @@ function ScreenController(props: ScreenControllerProps) {
   useEffect(() => {
     if (!live || connection === 'authentication_required') return
     let cancelled = false
-    let inFlight = false
+    let drainInFlight = false
+    let healthInFlight = false
     let lastHealthCheck = 0
     let lastProviderRetry = 0
-    const timer = window.setInterval(() => {
-      if (inFlight) return
-      inFlight = true
-      if (hasNativeHost) {
-        void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
-          .then(async stream => {
-            if (cancelled) return
-            if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
-            if (Date.now() - lastHealthCheck < 15_000 || connection !== 'connected') return
-            lastHealthCheck = Date.now()
-            try {
-              let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
-              if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
-                lastProviderRetry = Date.now()
-                snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
-              }
-              if (!cancelled) {
-                setLiveSnapshot(snapshot)
-                clearLiveError()
-              }
-            } catch (error) {
-              if (cancelled) return
-              if (isMissingLiveStream(error)) {
-                stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
-                await startLive(undefined, true)
-              } else reportLiveError(error)
-            }
-          })
-          .catch(error => { if (!cancelled) reportLiveError(error) })
-          .finally(() => { inFlight = false })
-      } else {
-        if (Date.now() - lastHealthCheck < 15_000) { inFlight = false; return }
-        lastHealthCheck = Date.now()
-        void liveRequest(`${live.stream_id}/snapshot`, 'GET').then(async current => {
-          let snapshot = current
-          if (current.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
+    let lastDrain = Date.now()
+    // The health snapshot used to run inside the one-second tick drain and held
+    // it until the request finished, so a slow snapshot froze the live ticks
+    // for as long as it took (issue #925). They are now two independent loops.
+    const checkHealth = () => {
+      if (healthInFlight || Date.now() - lastHealthCheck < 15_000) return
+      if (hasNativeHost && connection !== 'connected') return
+      healthInFlight = true
+      lastHealthCheck = Date.now()
+      const startedAt = Date.now()
+      void (async () => {
+        try {
+          let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
+          if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
             lastProviderRetry = Date.now()
             snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
           }
-          if (!cancelled) setLiveSnapshot(snapshot)
-        }).catch(error => {
+          if (!cancelled) {
+            setLiveSnapshot(snapshot)
+            if (hasNativeHost) clearLiveError()
+          }
+        } catch (error) {
           if (cancelled) return
-          if (isMissingLiveStream(error)) void startLive(undefined, true)
-          else reportLiveError(error)
-        }).finally(() => { inFlight = false })
-      }
+          if (isMissingLiveStream(error)) {
+            if (hasNativeHost) stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
+            await startLive(undefined, true)
+          } else reportLiveError(error)
+        } finally {
+          const took = Date.now() - startedAt
+          if (took > 2_000) recordRendererDiagnostic('live_health_snapshot_slow', { live_stream_id: live.stream_id, duration_ms: took })
+          healthInFlight = false
+        }
+      })()
+    }
+    const drainNative = () => {
+      if (drainInFlight) return
+      drainInFlight = true
+      void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
+        .then(stream => {
+          if (cancelled) return
+          const gap = Date.now() - lastDrain
+          lastDrain = Date.now()
+          if (gap > 3_000) recordRendererDiagnostic('live_tick_drain_gap', { live_stream_id: live.stream_id, gap_ms: gap })
+          if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
+        })
+        .catch(error => { if (!cancelled) reportLiveError(error) })
+        .finally(() => { drainInFlight = false })
+    }
+    const timer = window.setInterval(() => {
+      if (hasNativeHost) drainNative()
+      checkHealth()
     }, 1000)
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [live?.stream_id, hasNativeHost, serverUrl, reportLiveError, connection])
@@ -1732,10 +1758,14 @@ function ScreenController(props: ScreenControllerProps) {
   const practiceRef = useRef<PracticeLaunch | null>(null)
   const practiceHandled = useRef(0)
   const [practiceStage, setPracticeStage] = useState<PracticeLaunch | null>(null)
-  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string } | null>(null)
+  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string; category?: string } | null>(null)
   const startRun = async () => {
     if (startPending.current || historicalStarting || (trading && trading.session.state !== 'ended' && (isLiveTradingMode(mode) ? Boolean(live) : Boolean(replay && replay.state !== 'stopped')))) return
     startPending.current = true
+    // "Start screen recording when a session starts": before any await, because the screen picker only opens for a recent click.
+    // This window's own screen only (not a companion screen); stopped again below if the session does not start.
+    const autoRecording = Boolean(sharedPreferences.auto_start_recording) && !companion && recordingState === 'idle'
+    if (autoRecording) void startRecording(`TradeMatangi_${mode}_${isLiveTradingMode(mode) ? paperMarketDate() : runDate}.webm`, { automatic: true })
     const context = contextRef.current
     const assertContext = () => { if (contextRef.current !== context) throw new Error('Session initialization cancelled: account or server changed') }
     setHistoricalStarting(true)
@@ -1922,7 +1952,7 @@ function ScreenController(props: ScreenControllerProps) {
           setSharedTradingSession(false)
         }
         setTrading(tradeSnapshot)
-        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy } : null)
+        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy, category: practiceRef.current.practice.category } : null)
         setPreStartWallet(tradeSnapshot.wallet_balance)
         setRunDate(preparation.date)
         const retainedIds = new Set(preparedTiles.map(tile => tile.id))
@@ -1959,6 +1989,7 @@ function ScreenController(props: ScreenControllerProps) {
     } finally {
       startPending.current = false
       setHistoricalStarting(false)
+      if (autoRecording && !committed) stopRecording()
     }
     return { committed, failure }
   }
@@ -2227,6 +2258,7 @@ function ScreenController(props: ScreenControllerProps) {
       for (const event of events) {
         if (Number(event.event_id) <= previousCursor) continue
         if (event.type === 'guardrail_activated') setGuardrailPopup({ type: String(event.guardrail_type), reason: String(event.reason) })
+        if (event.type === 'block_rect_lifted') { setBlockRect(null); flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails') }
         if (event.type === 'strategy_rejected') setStrategyError(`AutoStop rejected: ${String(event.reason)}`)
         if (event.type === 'broker_error') reportTradingError(String(event.message ?? 'Broker request failed'))
         if (event.type === 'real_session_status') { setRealClosing(Boolean(event.closing)); if (event.message) setTradingNotice(String(event.message)) }
@@ -2648,6 +2680,32 @@ function ScreenController(props: ScreenControllerProps) {
       setGuardrailPopup({ type: 'BLOCK', reason: result.reason })
     } catch (error) { reportTradingError(error) } finally { setBlockPending(false) }
   }
+  const toggleGuardrail = async (name: string, active: boolean) => {
+    if (!trading) return
+    try {
+      const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${trading.session.session_id}/guardrails/active`, 'PUT', { guardrails: { [name]: active } })
+      setTrading(result.snapshot)
+    } catch (error) { reportTradingError(error) }
+  }
+  const drawBlockRect = () => {
+    if (!trading) return
+    const sessionId = trading.session.session_id
+    armBlockRect(async drawn => {
+      try {
+        const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${sessionId}/guardrails/block-rect`, 'PUT', { ...blockRectTarget(drawn.instrument), ...blockRectBounds(drawn.points), interval_secs: drawn.intervalSecs })
+        setTrading(result.snapshot)
+        flashMessage('Block rectangle on: orders are blocked until a bar closes outside the box.', 'warning', 'Guardrails')
+      } catch (error) { reportTradingError(error) }
+    })
+    flashMessage('Block rectangle: pick the Rectangle tool and draw the box on a chart, around the current price.', 'info', 'Guardrails')
+  }
+  const clearBlockRect = async () => {
+    if (!trading) return
+    try {
+      const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${trading.session.session_id}/guardrails/block-rect`, 'DELETE')
+      setTrading(result.snapshot)
+    } catch (error) { reportTradingError(error) }
+  }
   const flattenTrading = async () => {
     if (!trading) return
     if (trading.settings.desktop_confirm_flatten && !window.confirm('Flatten all open positions now?')) return
@@ -2926,16 +2984,16 @@ function ScreenController(props: ScreenControllerProps) {
       {isTradingMode(mode) && !companion && <><span className={`trading-pill session-indicator ${sharedTradingSession ? 'good' : ''}`} title={sharedTradingSession ? 'Shared session' : 'This screen session'} aria-label={sharedTradingSession ? 'Shared session' : 'This screen session'}>{trading ? (sharedTradingSession ? '⇄' : '▣') : '◌'}</span><button className="trading-pill good wallet-button" title={mode === "Real" ? `Broker funds${trading?.broker_funds_updated_at ? " as of " + new Date(trading.broker_funds_updated_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : " — refresh for latest"}` : "Practice wallet"} onClick={() => { setWalletAmount(String(Math.round(trading?.wallet_balance ?? preStartWallet ?? 0))); if (!walletOpen) void loadPreStartWallet(isLiveTradingMode(mode) ? paperMarketDate() : runDate).catch(reportTradingError); setWalletOpen(value => !value) }} aria-label={`Wallet ${preStartWallet === null && !trading ? "—" : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString("en-IN")}`}`}><ToolbarIcon name="Wallet" /> {preStartWallet === null && !trading ? '—' : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString('en-IN')}`}</button>{trading && <>{(() => {
         const milestone = trading.settings.desktop_pnl_display_mode === 'milestones' ? pnlMilestone(trading.pnl.day, trading.session.session_capital, trading.settings.guardrail_ban_capital_pct ?? DEFAULT_MAX_LOSS_PCT, trading.settings.pnl_max_win_pct ?? DEFAULT_MAX_WIN_PCT) : null
         return <span className={`trading-pill ${milestone ? milestone.tone === 'win' ? 'good' : milestone.tone === 'loss' ? 'bad' : '' : trading.pnl.day >= 0 ? 'good' : 'bad'}`}>P&L {milestone ? milestone.text : trading.settings.desktop_pnl_display_mode === 'percent' ? `${trading.pnl.day_pct.toFixed(2)}%` : `₹${Math.round(trading.pnl.day).toLocaleString('en-IN')}`}</span>
-      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button></>}</>}
+      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button><GuardrailMenu flags={trading.guardrails?.active ?? {}} onToggle={toggleGuardrail} blockRect={blockRect} blockRectArmed={blockRectArmed} onDrawBlockRect={drawBlockRect} onCancelBlockRect={disarmBlockRect} onClearBlockRect={clearBlockRect} /></>}</>}
       {isTradingMode(mode) && <button disabled={!trading || trading.session.state === 'ended'} onClick={() => setOrderWindowOpen(true)}>Order</button>}
       {isHistoricalTradingMode(mode) && trading && trading.session.state !== 'ended' && (!replay || replay.state === 'stopped') && <span className="run-controls"><ToolbarActionButton icon="Refresh" disabled={historicalStarting} onClick={() => void startRun()}>Recover charts</ToolbarActionButton><ToolbarActionButton icon={sharedTradingSession ? 'Detach' : 'Stop'} disabled={historicalStarting} onClick={() => { void (async () => { if (!sharedTradingSession) await desktopTradingRequest(`${trading.session.session_id}/stop`, 'POST'); setTrading(null); setSharedTradingSession(false); setOrderWindowOpen(false) })().catch(reportTradingError) }}>{sharedTradingSession ? 'Detach session' : 'Stop session'}</ToolbarActionButton></span>}
       {isHistoricalTradingMode(mode) && !companion && (() => {
         // Strategy Practice: the strategy in the toolbar while it runs (never the recorded side or marks), then a way to the review.
-        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy } : lastPractice
+        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy, category: trading.session.practice.category } : lastPractice
         if (!practice) return null
         const finished = (!trading || trading.session.state === 'ended') && (!replay || replay.state === 'stopped')
         return <span className="run-controls" data-testid="practice-badge" title="A practice run: its trades are kept apart from your normal replays and Performance totals">
-          <small>Practice: {practice.strategy}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
+          <small>Practice: {patternName(practice.category, practice.strategy)}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
           {finished && <ToolbarActionButton icon="Inspect" onClick={() => props.onReviewPractice(practice.sessionId)}>Review practice</ToolbarActionButton>}
         </span>
       })()}
@@ -2957,7 +3015,6 @@ function ScreenController(props: ScreenControllerProps) {
       <label className="layout-control">Layout <select value={activeScreen.layout} onChange={event => setLayout(event.target.value as Layout)}><option value="1">1 chart</option><option value="2-side">2 side-by-side</option><option value="2-stacked">2 stacked</option><option value="3-wide-top">3 wide-top</option><option value="4-grid">4 grid</option><option value="4-one-three">4 panes — 1+3</option><option value="5-equal">5 panes — Equal</option><option value="5-wide-right">5 panes — Wide R</option></select></label>
       <button className="icon-button" title="Chart settings" aria-label="Chart settings" onClick={() => setShowSettings(true)}>⚙</button><span tabIndex={0} className={`connection connection-dot ${connection}`} aria-label={`Connection: ${connection}`} data-tooltip={`Backend: ${connection}${live?.feed ? ` · Feed: ${live.feed.connection} (${live.feed.actual_provider ?? live.feed.selected_provider})` : ''}`} title={`Backend: ${connection}`}>●</span><ToolbarActionButton icon="Logout" onClick={logoutDesktop}>Log out</ToolbarActionButton>
     </header>
-    {(strategyError || replayError || liveError || tradingError || drawingError) && <p className="run-error">{strategyError || replayError || liveError || tradingError || drawingError}</p>}
     {!tradingError && tradingNotice && <p className="run-notice">{tradingNotice}</p>}
     {walletOpen && isTradingMode(mode) && <div className="wallet-popover">
       <strong>Wallet</strong>
@@ -2986,7 +3043,7 @@ function ScreenController(props: ScreenControllerProps) {
     </div>}
     <section className={`workspace-shell ${toolPanelOpen ? '' : 'tools-collapsed'}`}>
       {toolPanelOpen && <WorkspaceToolPanel toolsCollapsed={toolsCollapsed} setToolsCollapsed={setToolsCollapsed} snapshot={trading} tiles={activeScreen.tiles} activeTileId={activeToolTile} setActiveTileId={setActiveToolTileId} activeTileLabel={(() => { const tile = activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0]; return tile?.kind === 'option' ? `${tile.symbol} ${tile.strike}${tile.right}` : tile?.symbol ?? 'Chart' })()} activePosition={isTradingMode(mode) ? positionForTile(activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0], trading) : null} sessionCapital={trading?.session.session_capital ?? 0} positionMarginRate={trading?.session.instrument_type === 'equity' && (activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0])?.kind !== 'option' ? 0.2 : 1} indicators={selectedIndicators} toggleIndicator={toggleIndicator} clearIndicators={clearIndicators} sendDrawing={sendDrawing} sendDrawingAction={sendDrawingAction} activeDrawingTool={activeDrawingTool} drawingMode={drawingMode} setDrawingMode={setDrawingMode} tradeHistoryCount={trading?.trades.length ?? 0} onOpenTradeHistory={() => setTradeHistoryOpen(true)} tradingActive={Boolean(trading) && !companion} ordersReadOnly={trading?.session.state === 'ended'} openOrders={trading?.open_orders ?? []} orderLotSize={trading?.option_lot_size ?? trading?.session.lot_size ?? 1} onSplitOrder={splitListedOrder} onUpdateOrder={updateListedOrder} onCancelOrder={cancelOrderLine} priceForOrder={order => { const tile = tileForOrder(order); return tile ? paneCurrentPrice(tile) : 0 }} onPickPrice={pickOrderEditPrice} onCancelPick={cancelDraftPick} labelState={isTradingMode(mode) ? tradeLabelState : null} labelMetadata={labelMetadata} labelMetadataStatus={labelMetadataStatus} labelMetadataError={labelMetadataError} onReloadLabelMetadata={() => void loadLabelMetadata()} onSaveTradeLabel={saveTradeLabel} behaviorApi={behaviorApi} strategies={isTradingMode(mode) ? trading?.strategies ?? [] : []} onCancelStrategy={id => { void cancelDesktopStrategy(id).catch(reportTradingError) }} onUpdateStrategySize={(id, size) => { if (!trading) return; void desktopTradingRequest(`${trading.session.session_id}/strategies/${id}/size`, 'PATCH', { session_id: trading.session.session_id, target_profit_size: size }).then(() => desktopTradingRequest<DesktopTradingSnapshot>(`${trading.session.session_id}/snapshot`, 'GET')).then(setTrading).catch(reportTradingError) }} onUpdateStrategyPrice={requestDesktopStrategyPrice} />}
-      <section className={`tile-grid tiles-${activeScreen.layout} ${maximizedTileId ? 'has-maximized' : ''}`}>{activeScreen.tiles.map((tile, tileIndex) => { const state = replay?.tile_states.find(item => item.tile_id === tile.id); const liveState = (mode === 'Browse' || isLiveTradingMode(mode)) ? live?.tiles.find(item => item.tile_id === tile.id) : undefined; const cacheKey = liveState?.instrument ? canonicalKey(liveState.instrument) : instrumentKeyForTile(tile, catalogue); return <DesktopTile key={tile.id} minuteHistory={mode === 'Browse'} refreshVersion={chartRefreshVersion} contextDays={Number(sharedPreferences.historical_days ?? 2)} config={tile} catalogue={catalogue} connection={connection} api={api} settings={chartSettings} serverUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={reportDrawingError} replayCursor={replay?.cursor} replayRunId={replay?.run_id} replayCandle={state?.interval_minutes === Number(tile.interval) ? state.candle : undefined} replayAttached={Boolean(state && state.interval_minutes === Number(tile.interval))} liveTile={liveState} liveTicks={liveTickCache[cacheKey] ?? noLiveTicks} onLiveTick={onLiveTick} maximized={maximizedTileId === tile.id} active={props.workspaceVisible && activeToolTile === tile.id} indicators={tileIndicators[tile.id] ?? noIndicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={() => setActiveToolTileId(tile.id)} onConfigure={() => setPickerTileId(tile.id)} onMaximize={() => setMaximizedTileId(current => current === tile.id ? null : tile.id)} onIntervalChange={interval => saveTile({ ...tile, interval })} tradingSnapshot={isTradingMode(mode) ? trading : null} pricePickAction={pricePickAction?.draft ? pricePickAction.draft.tileId === tile.id ? pricePickAction : null : activeToolTile === tile.id ? pricePickAction : null} onPricePick={price => void completePricePick(price).catch(error => { setTradingNotice(''); reportTradingError(error) })} onOrderDrag={updateOrderLine} onStrategyDrag={updateDesktopStrategyPrice} onOrderCancel={cancelOrderLine} onOrderConvertRequest={requestOrderConvert} onOrderQuantityUpdate={updateOrderQuantity} onChartOrderAction={(tileForAction, action, price, anchor) => void placeChartOrder(tileForAction, action, price, anchor).catch(error => { setTradingNotice(''); reportTradingError(error) })} onStrategyTargetProfitPct={updateDesktopTargetProfitPct} onStrategyCancel={!companion ? cancelDesktopStrategy : undefined} swapTargets={swapTargetsForLayout(activeScreen.layout, tileIndex).map(target => ({ dir: target.dir, label: target.label, onClick: () => swapTiles(tileIndex, target.target) }))} />})}</section>
+      <section className={`tile-grid tiles-${activeScreen.layout} ${maximizedTileId ? 'has-maximized' : ''}`}>{activeScreen.tiles.map((tile, tileIndex) => { const state = replay?.tile_states.find(item => item.tile_id === tile.id); const liveState = (mode === 'Browse' || isLiveTradingMode(mode)) ? live?.tiles.find(item => item.tile_id === tile.id) : undefined; const cacheKey = liveState?.instrument ? canonicalKey(liveState.instrument) : instrumentKeyForTile(tile, catalogue); return <TileErrorBoundary key={tile.id} label={tile.kind === 'option' ? `${tile.symbol} ${tile.expiry ?? ''} ${tile.strike ?? ''} ${tile.right ?? ''}`.trim() : tile.symbol} onError={(error, componentStack) => recordRendererDiagnostic('tile_render_failed', { tile_id: tile.id, symbol: tile.symbol, error: String(error), stack: error instanceof Error ? error.stack?.slice(0, 4000) : undefined, component_stack: componentStack?.slice(0, 4000) })}><DesktopTile minuteHistory={mode === 'Browse'} refreshVersion={chartRefreshVersion} contextDays={Number(sharedPreferences.historical_days ?? 2)} config={tile} catalogue={catalogue} connection={connection} api={api} settings={chartSettings} serverUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={reportDrawingError} replayCursor={replay?.cursor} replayRunId={replay?.run_id} replayCandle={state?.interval_minutes === Number(tile.interval) ? state.candle : undefined} replayAttached={Boolean(state && state.interval_minutes === Number(tile.interval))} liveTile={liveState} liveTicks={liveTickCache[cacheKey] ?? noLiveTicks} onLiveTick={onLiveTick} maximized={maximizedTileId === tile.id} active={props.workspaceVisible && activeToolTile === tile.id} indicators={tileIndicators[tile.id] ?? noIndicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={() => setActiveToolTileId(tile.id)} onConfigure={() => setPickerTileId(tile.id)} onMaximize={() => setMaximizedTileId(current => current === tile.id ? null : tile.id)} onIntervalChange={interval => saveTile({ ...tile, interval })} tradingSnapshot={isTradingMode(mode) ? trading : null} pricePickAction={pricePickAction?.draft ? pricePickAction.draft.tileId === tile.id ? pricePickAction : null : activeToolTile === tile.id ? pricePickAction : null} onPricePick={price => void completePricePick(price).catch(error => { setTradingNotice(''); reportTradingError(error) })} onOrderDrag={updateOrderLine} onStrategyDrag={updateDesktopStrategyPrice} onOrderCancel={cancelOrderLine} onOrderConvertRequest={requestOrderConvert} onOrderQuantityUpdate={updateOrderQuantity} onChartOrderAction={(tileForAction, action, price, anchor) => void placeChartOrder(tileForAction, action, price, anchor).catch(error => { setTradingNotice(''); reportTradingError(error) })} onStrategyTargetProfitPct={updateDesktopTargetProfitPct} onStrategyCancel={!companion ? cancelDesktopStrategy : undefined} swapTargets={swapTargetsForLayout(activeScreen.layout, tileIndex).map(target => ({ dir: target.dir, label: target.label, onClick: () => swapTiles(tileIndex, target.target) }))} /></TileErrorBoundary>})}</section>
     </section>
     {tradeHistoryOpen && <TradeHistoryModal trades={trading?.trades ?? []} roundTrips={[...(tradeLabelState?.open ?? []), ...(tradeLabelState?.completed ?? [])]} labels={tradeLabelState?.labels ?? []} sessionCapital={trading?.session.session_capital ?? 0} hidePnl={trading?.settings.desktop_pnl_display_mode === 'milestones'} onClose={() => setTradeHistoryOpen(false)} onRefresh={trading?.session.session_id ? async () => {
       const sessionId = trading.session.session_id
@@ -2995,7 +3052,7 @@ function ScreenController(props: ScreenControllerProps) {
         setTradeLabelState(state)
       } catch (error) { reportTradingError(error) }
     } : undefined} />}
-    {guardrailPopup && <div className={guardrailPopup.type === 'BAN' ? 'guardrail-ban-notice' : 'modal-backdrop'}><section className="instrument-modal" role="alertdialog" aria-modal={guardrailPopup.type !== 'BAN'} aria-label="Guardrail active"><header><strong>{guardrailPopup.type === 'BAN' ? 'Trading Suspended' : guardrailPopup.type === 'COOLDOWN' ? 'Cooldown Active' : 'Trading Paused'}</strong></header><p>{guardrailPopup.reason}</p>{guardrailPopup.type === 'BAN' ? <p>Trading is suspended for this session. Start a new session to resume trading.</p> : <footer><button onClick={() => setGuardrailPopup(null)}>Got it</button></footer>}</section></div>}
+    {guardrailPopup?.type === 'BAN' && <div className="guardrail-ban-notice"><section className="instrument-modal" role="alertdialog" aria-modal={false} aria-label="Guardrail active"><header><strong>Trading Suspended</strong></header><p>{guardrailPopup.reason}</p><p>Trading is suspended for this session. Start a new session to resume trading.</p></section></div>}
     {trading && trading.session.state !== 'ended' && <FloatingOrderWindow key={`${serverUrl}:${trading.session.session_id}`} visible={orderWindowOpen && props.workspaceVisible && (Boolean(props.assignedId) || props.selectedId === activeScreenId)} tiles={activeScreen.tiles} activeTileId={activeToolTile} snapshot={trading} priceForTile={paneCurrentPrice} onSubmit={submitFloatingOrder} onReconcile={async () => { const snapshot = await desktopTradingRequest<DesktopTradingSnapshot>(`${trading.session.session_id}/snapshot`, 'GET'); setTrading(snapshot); return snapshot }} onClose={() => { cancelDraftPick(); setOrderWindowOpen(false) }} onPickPrice={requestDraftPrice} onCancelPick={cancelDraftPick} highTierDisabled={screenHighTierDisabled} />}
     {showKotakLogin && <KotakLoginDialog request={settingsAccountRequest} onCancel={()=>setShowKotakLogin(false)} onConnected={()=>{setShowKotakLogin(false);const context=contextRef.current;void settingsAccountRequest<{broker:string;authenticated:boolean;active_session_id?:string|null;restrictions_enabled?:boolean}>('broker/status','GET').then(value=>{if(context===contextRef.current)setRealBroker(value)}).catch(reportTradingError)}}/>}
     {pickerTile && <InstrumentPicker initial={pickerTile} lockedTradingDate={isTradingMode(mode) ? (trading && trading.session.state !== 'ended' ? trading.session.date : isLiveTradingMode(mode) ? paperMarketDate() : runDate) : undefined} referenceTime={isLiveTradingMode(mode) ? paperMarketTime() : trading?.session.state !== 'ended' && trading?.current_time ? new Date(trading.current_time * 1000).toISOString().slice(11, 19) : `${runStartTime}:00`} sessionId={trading?.session.state !== 'ended' ? trading?.session.session_id : undefined} mode={mode} prepare={prepareDesktopSession} catalogue={catalogue} api={api} onSave={saveTile} onClose={() => setPickerTileId(null)} />}{showSettings && <DesktopSettingsModal behaviorApi={behaviorApi} settings={chartSettings} accountRequest={settingsAccountRequest} walletResetContext={settingsWalletContext(mode, runDate, paperMarketDate()).label} walletResetDisabled={mode === 'Real' || Boolean(trading && trading.session.state !== 'ended') || historicalStarting || walletLocked} resetWallet={async amount => { const context = settingsWalletContext(mode, runDate, paperMarketDate()); const result = await desktopTradingRequest<{ balance: number }>(`wallet/reset?date=${encodeURIComponent(context.date)}&desktop_mode=${encodeURIComponent(context.desktopMode)}`, 'POST', { amount }); setPreStartWallet(result.balance) }} loadSettings={async () => { const value = await desktopTradingRequest<Record<string, unknown>>('settings/current', 'GET'); setSharedPreferences(value); return value }} loadChartSettings={async () => { const result = await desktopRecordRequest('chart-settings', 'GET') as { settings: Partial<ChartSettings> }; return { ...defaultChartSettings, ...result.settings } }} saveGuardrails={values => desktopTradingRequest<Record<string, unknown>>('guardrails/settings', 'PUT', values)} onSave={saveChartSettings} onSaveTradingSettings={saveDesktopTradingSettings} onClose={() => { setShowSettings(false); if (realEnabled) { const context = contextRef.current; void settingsAccountRequest<{ broker: string; authenticated: boolean; active_session_id?: string | null; restrictions_enabled?: boolean }>('broker/status', 'GET').then(value => { if (context === contextRef.current) setRealBroker(value) }).catch(reportTradingError) } }} />}

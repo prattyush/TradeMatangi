@@ -21,6 +21,7 @@ Cross-process cancellation:
 """
 from __future__ import annotations
 
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.services import performance_diagnostics as diagnostics
 
 from app.services.instrument_identity import strike_number
@@ -79,7 +80,7 @@ def _wallet_balance_for_quantity(session) -> float:
     from app.services import wallet_service
     ledger_id = getattr(session, "wallet_ledger_id", "")
     if ledger_id:
-        ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else "sim"
+        ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else _ledger_kind_of(ledger_id)
         return wallet_service.get_ledger_balance(session.user_id, session.date, ledger_id, ledger_kind)
     return wallet_service.get_balance(session.user_id, session.date)
 
@@ -88,7 +89,7 @@ def _wallet_ledger_kwargs(session) -> dict:
     ledger_id = getattr(session, "wallet_ledger_id", "")
     if not ledger_id:
         return {}
-    ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else "sim"
+    ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else _ledger_kind_of(ledger_id)
     return {"wallet_ledger_id": ledger_id, "wallet_ledger_kind": ledger_kind}
 
 

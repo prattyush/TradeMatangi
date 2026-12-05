@@ -233,7 +233,7 @@ def database(behavior_database, monkeypatch):
 
 
 def stub_day(monkeypatch, sessions, cycles_by_session):
-    monkeypatch.setattr(svc, "_day_sessions", lambda user, date, mode=None: [s for s in sessions if s["date"] == date and (mode is None or s.get("session_type", "sim") == mode)])
+    monkeypatch.setattr(svc, "_day_sessions", lambda user, date, mode=None, symbol=None: [s for s in sessions if s["date"] == date and (mode is None or s.get("session_type", "sim") == mode) and (symbol is None or s["symbol"] == symbol)])
     monkeypatch.setattr(performance_service, "load_session_cycles", lambda session, **kw: cycles_by_session[session["session_id"]])
 
 
@@ -496,3 +496,29 @@ def test_notes_tab_rule_numbers_match_the_config():
     assert shown["cleanDayTiers"] == [list(tier) for tier in config["clean_day_tiers"]]
     assert shown["wipeMinWins"] == config["wipe_min_wins"]
     assert shown["wipeTiers"] == [list(tier) for tier in config["wipe_tiers"]]
+
+
+def test_an_analysis_card_is_scored_on_its_own_symbol_and_type(database, monkeypatch):
+    # Two Real sessions of one date: NIFTY fully labelled, SENSEX not labelled at all. NIFTY's card must not wait for SENSEX.
+    nifty_session = {**SESSION, "session_id": "n1", "symbol": "NIFTY", "session_type": "real", "created_at": 1}
+    sensex_session = {**SESSION, "session_id": "x1", "symbol": "SENSEX", "session_type": "real", "created_at": 2}
+    nifty = labelled(cycles_of(*[f for g in [trade(n, n * 600, 3) for n in range(1, 6)] for f in g], session=nifty_session))
+    sensex = cycles_of(*[f for g in [trade(n, n * 600, 3) for n in range(11, 14)] for f in g], session=sensex_session)
+    stub_day(monkeypatch, [nifty_session, sensex_session], {"n1": nifty, "x1": sensex})
+    monkeypatch.setattr(svc, "_user_session_rows", lambda user: [nifty_session, sensex_session])
+    original = svc.score_day
+    monkeypatch.setattr(svc, "score_day", lambda *a, **k: original(*a, **{**k, "load_frame": NO_CANDLES}))
+    # the whole type is still waiting for SENSEX (the Stats trend and the Summary read this one)
+    whole = svc.get_day_score("alice", "2026-11-16", "real")
+    assert whole["status"] == "pending_labels" and [r["symbol"] for r in whole["unlabelled"]] == ["SENSEX"] and "symbol" not in whole
+    card = svc.get_day_score("alice", "2026-11-16", "real", symbol="NIFTY")
+    assert card["status"] == "scored" and card["symbol"] == "NIFTY" and card["closed"] == len(nifty) == card["labelled"]
+    other = svc.get_day_score("alice", "2026-11-16", "real", symbol="SENSEX")
+    assert other["status"] == "pending_labels" and other["closed"] == len(sensex) and [r["symbol"] for r in other["unlabelled"]] == ["SENSEX"]
+    # stored on its own key; the date-wide lists never show it, the one-symbol list shows only it
+    assert [row["date"] for row in svc._table().scan()["Items"]] == ["2026-11-16#real#NIFTY"]
+    assert svc.list_scores("alice") == []
+    assert [(r["date"], r["mode"], r["symbol"]) for r in svc.list_scores("alice", by_symbol=True)] == [("2026-11-16", "real", "NIFTY")]
+    assert svc.get_day_score("alice", "2026-11-16", "real", symbol="NIFTY")["fingerprint"] == card["fingerprint"]
+    with pytest.raises(ValueError):
+        svc.clean_symbol("NIFTY#1")

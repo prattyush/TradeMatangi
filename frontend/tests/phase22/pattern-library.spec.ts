@@ -126,3 +126,52 @@ test("A chart saved before strike_pe still opens, with its one strike on both si
   const options = await requests(page, "/api/pattern/ohlc/options");
   expect(options.map((r: any) => [r.query.right, r.query.strike]).sort()).toEqual([["CE", "24500"], ["PE", "24500"]]);
 });
+
+test("Options charts: the Charts switch puts the underlying above the option panes or beside them, and remembers it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page);
+  await loadOptionsChart(page);
+  await expect(page.getByText("ATM: 24500")).toBeVisible();
+  const group = page.getByRole("group", { name: "Chart layout" });
+  await expect(group.getByRole("button", { name: "Stacked" })).toHaveAttribute("aria-pressed", "true"); // the page's look until it is chosen
+  const geometry = () => page.evaluate(() => {
+    const labels = [...document.querySelectorAll("span, div")].filter((el) => el.children.length === 0 && /Underlying|CE 24500|PE 24500/.test(el.textContent ?? ""));
+    const rect = (re: RegExp) => labels.find((el) => re.test(el.textContent ?? ""))!.getBoundingClientRect();
+    return { u: rect(/Underlying/), ce: rect(/CE 24500/) };
+  });
+  const stacked = await geometry();
+  expect(stacked.ce.top).toBeGreaterThan(stacked.u.top + 50); // below the underlying
+  await group.getByRole("button", { name: "Side by side" }).click();
+  const side = await geometry();
+  expect(Math.abs(side.ce.top - side.u.top)).toBeLessThan(40); // same row
+  expect(side.ce.left).toBeGreaterThan(side.u.left + 50);
+  expect(await page.evaluate(() => localStorage.getItem("tm.patterns.chartLayout"))).toBe("side");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await loadOptionsChart(page);
+  await expect(page.getByRole("group", { name: "Chart layout" }).getByRole("button", { name: "Side by side" })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("Annotate: every chart has the drawing tools and a drawing is saved against its own contract, not placed as a mark", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page);
+  await loadOptionsChart(page);
+  await expect(page.getByText("ATM: 24500")).toBeVisible();
+  // The underlying and the CE and PE charts each have Indicators and Draw.
+  await expect(page.getByTitle("Drawing tools")).toHaveCount(3);
+  await expect(page.getByTitle("Indicators")).toHaveCount(3);
+  // Draw a horizontal line on the CE chart (the second canvas pane): one request saves it against the CE contract.
+  await page.getByTitle("Drawing tools").nth(1).click();
+  await page.getByRole("menuitem").filter({ hasText: "Horizontal Line" }).click();
+  await page.waitForTimeout(300); // a click within 150 ms of choosing the tool is ignored
+  const label = (await page.getByText("NIFTY CE 24500", { exact: true }).boundingBox())!; // the CE pane's title; its chart is below it
+  await page.mouse.click(label.x + 160, label.y + 90);
+  await expect.poll(async () => (await requests(page, "/api/desktop/v1/drawings")).filter((r: any) => r.method === "POST").length).toBe(1);
+  const saved = (await requests(page, "/api/desktop/v1/drawings")).find((r: any) => r.method === "POST");
+  expect(saved.body.instrument).toMatchObject({ kind: "option", underlying: "NIFTY", right: "CE", strike: 24500, expiry: "2026-10-20" });
+  // It is a drawing, not an Entry / Exit mark.
+  await expect(page.getByRole("button", { name: /Clear All/ })).toBeDisabled(); // no annotation was added
+  expect(errors).toEqual([]);
+});

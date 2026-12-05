@@ -1,3 +1,4 @@
+import { reportBlockRect } from "./blockRectArm";
 import { bindChartMenu, ChartMenuButton, useChartMenuGesture, type MenuPoint } from "./ChartMenuGesture";
 import { DEFAULT_MAX_LOSS_PCT, DEFAULT_MAX_WIN_PCT, pnlMilestone } from "../pnlMilestone";
 import { beginChartActivity } from "./chartActivity";
@@ -45,13 +46,14 @@ import {
 import { orderLineLabel, orderPrice } from "./orderLineLabel";
 import { TradingOverlayRegistry } from "./tradingOverlays";
 import { drawingTools, indicatorLabel, indicatorUnavailable, overlayIndicators } from "./catalogue";
-import { drawingExtendData, newDrawingFields, overlayName, textExtendData } from "./klineDrawingModel";
+import { drawingExtendData, newDrawingFields, NO_AXIS_TAGS, overlayName, textExtendData } from "./klineDrawingModel";
 import { registerFibSegmentOverlay } from "./klineFibSegment";
 import { registerTextOverlay } from "./klineText";
 import { registerRiskRewardOverlay } from "./klineRiskReward";
 import { registerMarkerOverlays } from "./klineMarker";
 import ChartTextPrompt, { textPromptAnchor, type TextPromptState } from "./ChartTextPrompt";
 import { defaultViewRange } from "./defaultViewport";
+import { pixelsOf, scrollToTime, scrollToTimeWhenLoaded } from "./safePixel";
 
 interface ChartSettings {
   background: string;
@@ -641,10 +643,8 @@ export function KLineChart({
     const width = element.current?.clientWidth ?? 0;
     const next: FloatingLabel[] = [];
     for (const source of labelSourcesRef.current) {
-      const converted = (chart as any).convertToPixel?.(
-        [{ timestamp: source.timestamp, value: source.value }],
-        { paneId: "candle_pane" },
-      );
+      // pixelsOf: a chart with no candles cannot place a label (it would throw).
+      const converted = pixelsOf(chart, [{ timestamp: source.timestamp, value: source.value }]);
       const pixel = Array.isArray(converted) ? converted[0] : undefined;
       if (!pixel || !Number.isFinite(pixel.x) || !Number.isFinite(pixel.y))
         continue;
@@ -672,10 +672,7 @@ export function KLineChart({
       setPnlLabel(null);
       return;
     }
-    const converted = (chart as any).convertToPixel?.(
-      [{ timestamp: source.timestamp, value: source.value }],
-      { paneId: "candle_pane" },
-    );
+    const converted = pixelsOf(chart, [{ timestamp: source.timestamp, value: source.value }]);
     const pixel = Array.isArray(converted) ? converted[0] : undefined;
     if (pixel && Number.isFinite(pixel.x) && Number.isFinite(pixel.y)) {
       setPnlLabel({
@@ -1170,10 +1167,7 @@ export function KLineChart({
     let active = true;
     const update = () => {
       if (!active) return;
-      const anchor = chart.convertToPixel(
-        [{ timestamp, value: levelsPosition!.avg_entry_price }],
-        { paneId: "candle_pane" },
-      );
+      const anchor = pixelsOf(chart, [{ timestamp, value: levelsPosition!.avg_entry_price }]);
       const center = Array.isArray(anchor) ? anchor[0]?.x : undefined;
       const viewportWidth = container.clientWidth;
       if (typeof center !== "number" || !Number.isFinite(center)) {
@@ -1190,10 +1184,7 @@ export function KLineChart({
       );
       setPositionLevelGeometry(
         levels.flatMap((level) => {
-          const converted = chart.convertToPixel(
-            [{ timestamp, value: level.price }],
-            { paneId: "candle_pane" },
-          );
+          const converted = pixelsOf(chart, [{ timestamp, value: level.price }]);
           const y = Array.isArray(converted) ? converted[0]?.y : undefined;
           return typeof y === "number" &&
             Number.isFinite(y) &&
@@ -1281,16 +1272,15 @@ export function KLineChart({
                 Math.min(150, candles.length)),
           ),
         );
+        // The chart may not hold these candles yet (they are handed over below,
+        // and a tile that was drawn empty starts with none): scrollToTimestamp
+        // throws on an empty chart, so it waits for the data.
+        const owner = chart;
+        const current = () => chartRef.current === owner;
         if (savedRows.length)
-          chart.scrollToTimestamp(
-            savedRows[savedRows.length - 1].timestamp * 1000,
-            0,
-          );
+          scrollToTimeWhenLoaded(chart, savedRows[savedRows.length - 1].timestamp * 1000, current);
         else if (viewRows.length)
-          chart.scrollToTimestamp(
-            viewRows[viewRows.length - 1].timestamp * 1000,
-            0,
-          );
+          scrollToTimeWhenLoaded(chart, viewRows[viewRows.length - 1].timestamp * 1000, current);
         else chart.scrollToDataIndex(candles.length - 1, 0);
         initialViewportRef.current = true;
       }
@@ -1352,7 +1342,8 @@ export function KLineChart({
           ]?.timestamp;
         chart.resetData();
         chart.setBarSpace(barSpace);
-        if (anchor && !resetViewport) chart.scrollToTimestamp(anchor * 1000, 0);
+        // Nothing to scroll to when the new data is empty (the chart would throw).
+        if (anchor && !resetViewport) scrollToTime(chart, anchor * 1000, 0);
         renderedCandlesRef.current = candles;
         reportChartDiagnostic("chart_reset_success", {
           symbol,
@@ -1506,6 +1497,7 @@ export function KLineChart({
     const id = chartRef.current?.createOverlay({
       id: record.drawing_id,
       name: overlayName(record.drawing.tool),
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       extendData: drawingExtendData(record.drawing, settings),
       onDoubleClick: (event: any) => editText(event.overlay.id),
@@ -1818,6 +1810,7 @@ export function KLineChart({
     );
     const id = chartRef.current?.createOverlay({
       name,
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       extendData: nextTool === "Text" ? { text: "", color: lineColor } : drawingExtendData({ tool: nextTool }, settings),
       onDoubleClick: (event: any) => editText(event.overlay.id),
@@ -1877,6 +1870,12 @@ export function KLineChart({
         }
         if (points.length && typeof event.overlay.id === "string")
           void saveNewDrawing(event.overlay.id, drawing);
+        if (nextTool === "rect")
+          reportBlockRect({
+            instrument,
+            points,
+            intervalSecs: (interval === "1D" ? 1440 : Number(interval.replace("m", ""))) * 60,
+          });
         onDrawingComplete(commandId, nextTool);
         if (drawingModeRef.current === "repeat")
           window.setTimeout(() => addDrawing(nextTool, commandId), 0);

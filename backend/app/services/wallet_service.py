@@ -140,9 +140,9 @@ def get_or_init_ledger(user_id: str, date: str, ledger_id: str, ledger_kind: str
     except Exception:
         logger.exception("DynamoDB ledger read failed user=%s ledger=%s", user_id, ledger_id)
     if balance is None:
-        if ledger_id == f"sim:{date}":
+        if ledger_id in (f"sim:{date}", f"stepwise:{date}"):
             from app.services.practice_wallets import read
-            balance = float(read(user_id, date, "sim")["current_balance"])
+            balance = float(read(user_id, date, ledger_id.split(":", 1)[0])["current_balance"])
         else:
             balance = get_or_init_wallet(user_id, date)
     _ledgers[key] = balance
@@ -151,6 +151,8 @@ def get_or_init_ledger(user_id: str, date: str, ledger_id: str, ledger_kind: str
 
 
 def _write_ledger(user_id: str, date: str, ledger_id: str, ledger_kind: str, balance: float) -> None:
+    if ledger_id.split(":", 1)[0] in ("sim", "stepwise"):
+        ledger_kind = ledger_id.split(":", 1)[0]  # the dated Replay / Stepwise wallets are labelled by their own id
     try:
         _ensure_ledger_table()
         from app.services.db import get_dynamodb_resource
@@ -208,15 +210,16 @@ def reset_ledger(user_id: str, date: str, ledger_id: str, amount: float, ledger_
     return amount
 
 
-def recalculate_sim_ledger_for_date(user_id: str, date: str) -> float:
-    """Rebuild the shared historical simulation ledger after deleting sessions.
+def recalculate_sim_ledger_for_date(user_id: str, date: str, kind: str = "sim") -> float:
+    """Rebuild a dated historical simulation ledger (``sim`` = Replay, ``stepwise``) after deleting sessions.
 
-    The shared sim ledger is keyed by date, so override cleanup must remove the
-    deleted sessions' cash-flow effects without erasing retained sessions for
-    the same day.
+    The ledger is keyed by date, so override cleanup must remove the deleted
+    sessions' cash-flow effects without erasing retained sessions for the same
+    day. Sessions saved before Stepwise had its own wallet have no ledger id and
+    belong to the Replay (``sim``) ledger.
     """
     from app.services import practice_wallets
-    record = practice_wallets.read(user_id, date, "sim")
+    record = practice_wallets.read(user_id, date, kind)
     # Explicit resets establish the baseline for later runs. Old evidence stays
     # in history but must not be charged to that newly saved starting amount.
     balance = float(record["initial_balance"]) if "initial_balance" in record else None
@@ -226,7 +229,7 @@ def recalculate_sim_ledger_for_date(user_id: str, date: str) -> float:
         from boto3.dynamodb.conditions import Key
         resource = get_dynamodb_resource()
         if balance is None:
-            balance = float(practice_wallets.previous_balance(practice_wallets.table(), user_id, date, "sim"))
+            balance = float(practice_wallets.previous_balance(practice_wallets.table(), user_id, date, kind))
         sessions_table = resource.Table("Sessions")
         trades_table = resource.Table("Trades")
         from boto3.dynamodb.conditions import Attr
@@ -236,7 +239,7 @@ def recalculate_sim_ledger_for_date(user_id: str, date: str) -> float:
             item for item in rows
             if item.get("date") == date
             and item.get("session_type") in ("sim", "stepwise")
-            and (item.get("wallet_ledger_id") or f"sim:{date}") == f"sim:{date}"
+            and (item.get("wallet_ledger_id") or f"sim:{date}") == f"{kind}:{date}"
             and (not reset_at or int(item.get("created_at") or 0) >= reset_at)
         ]
         trades: list[dict] = []
@@ -282,7 +285,7 @@ def recalculate_sim_ledger_for_date(user_id: str, date: str) -> float:
         practice_wallets.storage_error(exc)
     # Do not update the generic/Real wallet when rebuilding Replay/Stepwise.
     try:
-        practice_wallets.table().update_item(Key={"user_id": user_id, "ledger_id": f"sim:{date}"},
+        practice_wallets.table().update_item(Key={"user_id": user_id, "ledger_id": f"{kind}:{date}"},
             UpdateExpression="SET current_balance = :balance",
             ConditionExpression="activity_revision = :revision OR (attribute_not_exists(activity_revision) AND :revision = :zero)",
             ExpressionAttributeValues={":balance": Decimal(str(round(balance, 2))),
@@ -293,7 +296,7 @@ def recalculate_sim_ledger_for_date(user_id: str, date: str) -> float:
         if isinstance(exc, ClientError) and exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise HTTPException(409, "Wallet changed while rebuilding Replay funds; retry with the saved balance") from exc
         practice_wallets.storage_error(exc)
-    _ledgers[(user_id, f"sim:{date}")] = balance
+    _ledgers[(user_id, f"{kind}:{date}")] = balance
     return balance
 
 

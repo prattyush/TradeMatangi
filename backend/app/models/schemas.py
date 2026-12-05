@@ -464,6 +464,7 @@ class UserSettingsResponse(ContractModel):
     target_profit_buffer_ticks: int = 3
     aggr_sl_only_in_profit: bool = False
     auto_start_event_snapshots: bool = False
+    auto_start_recording: bool = False
     trade_labeling_mode_by_type: dict[str, Literal["off", "popup", "button"]] = Field(default_factory=lambda: {"stepwise": "popup", "sim": "button", "paper": "button", "real": "button"})
     trading_roc_ratio_mode: Literal["normalized", "raw"] = "normalized"
     fine_structure_share_emails: str = ""
@@ -519,6 +520,7 @@ class UserSettingsUpdateRequest(ContractModel):
     target_profit_buffer_ticks: int | None = Field(default=None, ge=1, le=5)
     aggr_sl_only_in_profit: bool | None = None
     auto_start_event_snapshots: bool | None = None
+    auto_start_recording: bool | None = None
     trade_labeling_mode_by_type: dict[Literal["stepwise", "sim", "paper", "real"], Literal["off", "popup", "button"]] | None = None
     trading_roc_ratio_mode: Literal["normalized", "raw"] | None = None
     fine_structure_share_emails: str | None = None
@@ -750,6 +752,17 @@ class GuardRailSettingsResponse(ContractModel):
     guardrail_maxentry_value: float = 0.0
     guardrail_mingap_enabled: bool = False
     guardrail_mingap_minutes: int = 5
+    guardrail_timing_enabled: bool = False
+    guardrail_timing_interval_min: int = 3
+    guardrail_timing_window_secs: int = 10
+    # Label before restart: starting a new session of a ticked type is refused while an earlier session of that type has an
+    # unlabelled closed trade. The *_since stamps (epoch ms) are written by the server when a box is ticked, never by a client.
+    guardrail_labels_sim: bool = False
+    guardrail_labels_stepwise: bool = False
+    guardrail_labels_paper: bool = False
+    guardrail_labels_sim_since: int = 0
+    guardrail_labels_stepwise_since: int = 0
+    guardrail_labels_paper_since: int = 0
 
 
 class GuardRailSettingsUpdateRequest(ContractModel):
@@ -774,6 +787,12 @@ class GuardRailSettingsUpdateRequest(ContractModel):
     guardrail_maxentry_value: float | None = Field(default=None, ge=0.0)
     guardrail_mingap_enabled: bool | None = None
     guardrail_mingap_minutes: int | None = Field(default=None, ge=1, le=390)
+    guardrail_timing_enabled: bool | None = None
+    guardrail_timing_interval_min: Literal[3, 5] | None = None
+    guardrail_timing_window_secs: Literal[10, 15, 20, 25, 30] | None = None
+    guardrail_labels_sim: bool | None = None
+    guardrail_labels_stepwise: bool | None = None
+    guardrail_labels_paper: bool | None = None
 
 
 class GuardRailStatusResponse(ContractModel):
@@ -783,6 +802,23 @@ class GuardRailStatusResponse(ContractModel):
     cooldown_enabled: bool
     consecutive_losses: int
     settings: GuardRailSettingsResponse
+    active: dict[str, bool] = Field(default_factory=dict)  # live on / off of every toggleable guardrail (Phase 28)
+    block_rect: dict | None = None                         # the Block Rectangle box, when one was drawn this session
+
+
+class SessionGuardrailToggleRequest(ContractModel):
+    session_id: str = ""
+    guardrails: dict[str, bool] = Field(min_length=1)
+
+
+class BlockRectRequest(ContractModel):
+    session_id: str = ""
+    right: Literal["CE", "PE"] | None = None   # None = the underlying chart
+    strike: float | None = None
+    expiry: str | None = None
+    price_min: float = Field(gt=0)
+    price_max: float = Field(gt=0)
+    interval_secs: int = Field(ge=60, le=3600)
 
 
 class TriggerBlockRequest(ContractModel):

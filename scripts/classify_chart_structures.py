@@ -15,14 +15,12 @@ Usage:
   python scripts/classify_chart_structures.py --symbol ALL --start 2025-01-01 --end 2026-07-10
 """
 import argparse
-import configparser
 import logging
 import os
 import sys
 import uuid
 from datetime import date as _date, datetime, timedelta, timezone
 
-import boto3
 import pandas as pd
 
 PROJECT_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -43,17 +41,9 @@ _EPSILON = 1e-8
 
 
 def _get_db_table():
-    cfg = configparser.ConfigParser()
-    cfg.read(os.path.join(PROJECT_ROOT, "data", "accesskeys.ini"))
-    aws = cfg["aws"]
-    resource = boto3.resource(
-        "dynamodb",
-        endpoint_url=aws.get("url"),
-        region_name=aws.get("region", "us-east-1"),
-        aws_access_key_id=aws.get("access_key"),
-        aws_secret_access_key=aws.get("secret_access_key"),
-    )
-    return resource.Table("ChartStructures")
+    """The backend's own database (app.services.db: USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT, DYNAMODB_REGION)."""
+    from app.services.db import get_dynamodb_resource
+    return get_dynamodb_resource().Table("ChartStructures")
 
 
 def _already_classified(table, symbol: str, date_str: str) -> bool:

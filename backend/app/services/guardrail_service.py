@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -100,6 +101,9 @@ def initialize_guardrails(session: "SimulationSession", user_id: str) -> None:
     session.guardrail_maxentry_value = float(settings.get("guardrail_maxentry_value", 0.0))
     session.guardrail_mingap_enabled = bool(settings.get("guardrail_mingap_enabled", False))
     session.guardrail_mingap_minutes = int(settings.get("guardrail_mingap_minutes", 5))
+    session.guardrail_timing_enabled = bool(settings.get("guardrail_timing_enabled", False))
+    session.guardrail_timing_interval_min = int(settings.get("guardrail_timing_interval_min", 3))
+    session.guardrail_timing_window_secs = _clean_window_secs(settings.get("guardrail_timing_window_secs", TIMING_WINDOW_SECS))
     session.guardrail_block_until_bar = 0
     session.guardrail_ban_active = False
     session.guardrail_consecutive_losses = 0
@@ -580,3 +584,256 @@ def check_min_gap(
             f"(previous entry filled at {filled_at}, minimum gap {int(session.guardrail_mingap_minutes)} min)"
         )
     return False, ""
+
+
+# ── Order timing (manual actions only N s before to N s after a bar close; N is a setting, 10 to 30 s) ──
+
+TIMING_WINDOW_SECS = 10   # the default
+TIMING_WINDOW_MIN, TIMING_WINDOW_MAX = 10, 30
+
+
+def _clean_window_secs(value) -> int:
+    """A usable window: a whole number of seconds kept inside 10 to 30 (anything unreadable falls back to 10)."""
+    try:
+        secs = int(value)
+    except (TypeError, ValueError):
+        return TIMING_WINDOW_SECS
+    return max(TIMING_WINDOW_MIN, min(TIMING_WINDOW_MAX, secs))
+
+
+def timing_window_secs(session: "SimulationSession") -> int:
+    """Seconds either side of a bar close that manual orders are allowed (the session's snapshot of the setting)."""
+    value = getattr(session, "guardrail_timing_window_secs", TIMING_WINDOW_SECS)
+    return _clean_window_secs(value) if isinstance(value, int) and not isinstance(value, bool) else TIMING_WINDOW_SECS
+
+
+def _timing_clock(session: "SimulationSession") -> int | None:
+    """The clock the window is measured on: wall-clock IST-as-UTC for paper and real, the session clock for replay."""
+    if getattr(session, "session_type", "sim") in ("paper", "real"):
+        return int(time.time()) + 19800
+    try:
+        return int(session.current_time) if session.current_time else None
+    except (TypeError, ValueError):
+        return None
+
+
+def timing_window_status(session: "SimulationSession", now_ts: int | None = None) -> tuple[bool, int]:
+    """(allowed_now, seconds_until_the_window_opens) for the session's timing interval. Stepwise sessions are allowed while parked at a
+    bar end: they have no running clock, the pause is the bar close. 0 seconds means the window is open now."""
+    if getattr(session, "stepwise", False) is True:
+        step_event = getattr(session, "step_event", None)
+        if step_event is not None and not step_event.is_set():
+            return True, 0
+    ts = now_ts if now_ts is not None else _timing_clock(session)
+    if ts is None:
+        return True, 0  # no clock yet (session not started): never block on a missing clock
+    interval = max(1, int(session.guardrail_timing_interval_min)) * 60
+    window = timing_window_secs(session)
+    r = ts % interval
+    if r >= interval - window or r < window:
+        return True, 0
+    return False, (interval - window) - r
+
+
+def check_order_timing(session: "SimulationSession", now_ts: int | None = None) -> tuple[bool, str]:
+    """Refuse a manual order, modification or strategy change outside the window around a bar close (10 s either side by default). Placed targets, stoplosses and
+    strategy exits never come through here, and neither do cancels, Flatten / Exit All or AIHelper requests (``X-Order-Source``).
+    Returns (blocked, reason)."""
+    if getattr(session, "guardrail_timing_enabled", False) is not True:
+        return False, ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return False, ""
+    allowed, wait = timing_window_status(session, now_ts)
+    if allowed:
+        return False, ""
+    minutes = int(session.guardrail_timing_interval_min)
+    window = timing_window_secs(session)
+    return True, (
+        f"TIMING: orders only {window}s before to {window}s after a {minutes}-min bar close "
+        f"(opens in {wait}s)"
+    )
+
+
+def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = False) -> None:
+    """Route-level gate for the manual-action guardrails (Order timing, then the Block Rectangle): raises the 403 the UI shows as
+    'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions.
+
+    `skip_timing` is for arming an AutoStop: it only ever fires at a bar boundary, which is inside the Order timing window by
+    construction, so arming it at any time is allowed. The Block Rectangle still applies to it."""
+    blocked, reason = (False, "") if skip_timing else check_order_timing(session)
+    if not blocked:
+        blocked, reason = check_block_rect(session)
+    if blocked:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+
+
+# ── In-session toggles (Phase 28 Sprint 2) ────────────────────────────────────
+
+# Every guardrail whose on / off state is reported to the screens, and the DYNAMIC ones that may be switched during a session. Only
+# Order timing is dynamic (owner, 2026-12-03): Cooldown, Ban, Max size, Max per entry and Min gap are set in Settings and stay as they
+# were when the session started, so they cannot be talked out mid-session. The toggle sets the session's own flag, so every check keeps
+# reading `guardrail_<name>_enabled`; the saved user settings are never changed and the next session starts from them.
+FLAG_NAMES = ("cooldown", "ban", "maxsize", "maxentry", "mingap", "timing")
+DYNAMIC = ("timing",)
+TOGGLEABLE = DYNAMIC
+
+
+def guardrail_flags(session: "SimulationSession") -> dict[str, bool]:
+    """Live on / off state of every guardrail (the dropdown shows the non-dynamic ones locked)."""
+    return {name: getattr(session, f"guardrail_{name}_enabled", False) is True for name in FLAG_NAMES}
+
+
+def set_guardrail_active(session: "SimulationSession", name: str, active: bool) -> dict[str, bool]:
+    """Switch one dynamic guardrail on or off for this session. Raises ValueError for any other name. Returns the live flags."""
+    if name not in DYNAMIC:
+        if name in FLAG_NAMES:
+            raise ValueError(f"'{name}' cannot be changed during a session; change it in Settings > GuardRails for the next session")
+        raise ValueError(f"Unknown guardrail '{name}'")
+    setattr(session, f"guardrail_{name}_enabled", bool(active))
+    overrides = getattr(session, "guardrail_overrides", None)
+    if not isinstance(overrides, dict):
+        overrides = {}
+        session.guardrail_overrides = overrides
+    overrides[name] = bool(active)
+    return guardrail_flags(session)
+
+
+def apply_overrides(session: "SimulationSession", saved: dict | None) -> None:
+    """Re-apply the dynamic toggles saved on the Sessions row after a resume re-read the user's settings. Overrides saved for a guardrail
+    that is no longer dynamic (sessions from before 2026-12-03) are ignored, so a resume never keeps one switched off."""
+    session.guardrail_overrides = {}
+    for name, value in (saved or {}).items():
+        if name in DYNAMIC:
+            setattr(session, f"guardrail_{name}_enabled", bool(value))
+            session.guardrail_overrides[name] = bool(value)
+
+
+# ── Block Rectangle (Phase 28 Sprint 3) ───────────────────────────────────────
+#
+# The user draws a box on a chart (underlying, CE or PE) while the price is inside it. From then on manual orders are refused (the same
+# routes and exemptions as Order timing) until a bar on that chart CLOSES above the top or below the bottom. A bar whose high or low
+# pokes out but whose close stays inside does not lift it. The box lives on the session, so it works the same on every host.
+
+def _rect_active(session: "SimulationSession") -> dict | None:
+    rect = getattr(session, "block_rect", None)
+    return rect if isinstance(rect, dict) and rect.get("active") is True else None
+
+
+def check_block_rect(session: "SimulationSession") -> tuple[bool, str]:
+    """Refuse a manual order, edit or strategy change while the block box is active. AIHelper requests are exempt like Order timing."""
+    rect = _rect_active(session)
+    if rect is None:
+        return False, ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return False, ""
+    return True, (
+        f"RECTANGLE: orders are blocked until a bar closes above {rect['price_max']:.2f} or below {rect['price_min']:.2f}"
+        f"{' on the ' + rect['right'] if rect.get('right') else ''} chart"
+    )
+
+
+def set_block_rect(session: "SimulationSession", *, right: str | None, strike, expiry: str | None, price_min: float, price_max: float,
+                   interval_secs: int, current_price: float | None) -> dict:
+    """Start (or replace) the block box. Raises ValueError when the box is empty or the price is not inside it right now."""
+    if right not in (None, "CE", "PE"):
+        raise ValueError("right must be CE, PE or empty")
+    if not (price_max > price_min > 0):
+        raise ValueError("The box needs a top above its bottom")
+    if interval_secs < 60 or interval_secs % 60:
+        raise ValueError("The chart interval must be whole minutes")
+    if current_price is not None and current_price > 0 and not (price_min <= current_price <= price_max):
+        raise ValueError(f"The price ({current_price:.2f}) must be inside the box when it is drawn")
+    session.block_rect = {
+        "right": right, "strike": strike, "expiry": expiry, "price_min": float(price_min), "price_max": float(price_max),
+        "interval_secs": int(interval_secs), "drawn_at": int(session.current_time) if session.current_time else 0, "active": True,
+    }
+    session._blockrect_tracker = {}
+    return session.block_rect
+
+
+def clear_block_rect(session: "SimulationSession") -> None:
+    session.block_rect = None
+    session._blockrect_tracker = {}
+
+
+def restore_block_rect(session: "SimulationSession", saved: dict | None) -> None:
+    """Re-apply the box saved on the Sessions row after a resume. A box that already lifted is not restored."""
+    session._blockrect_tracker = {}
+    session.block_rect = None
+    if not isinstance(saved, dict) or saved.get("active") is not True:
+        return
+    try:
+        session.block_rect = {
+            "right": saved.get("right"), "strike": saved.get("strike"), "expiry": saved.get("expiry"),
+            "price_min": float(saved["price_min"]), "price_max": float(saved["price_max"]),
+            "interval_secs": int(saved["interval_secs"]), "drawn_at": int(saved.get("drawn_at") or 0), "active": True,
+        }
+    except (KeyError, TypeError, ValueError):
+        session.block_rect = None
+
+
+def _lift_block_rect(session: "SimulationSession", close: float, slot: int) -> None:
+    rect = session.block_rect
+    if not isinstance(rect, dict):
+        return
+    rect["active"] = False
+    session._blockrect_tracker = {}
+    logger.info("Block rectangle lifted on session %s: bar %s closed at %.2f outside %.2f-%.2f",
+                session.session_id, slot, close, rect["price_min"], rect["price_max"])
+    try:
+        session.queue.put_nowait(json.dumps({"type": "block_rect_lifted", "close": close, "bar_time": slot}))
+    except Exception:
+        pass
+    from app.services.simulation import _upsert_session_to_db
+    try:
+        _upsert_session_to_db(session)
+    except Exception:
+        logger.warning("Could not save the lifted block rectangle for session %s", session.session_id)
+
+
+def _closed_bar_outside(session: "SimulationSession", close: float, slot: int) -> None:
+    rect = _rect_active(session)
+    if rect is not None and (close > rect["price_max"] or close < rect["price_min"]):
+        _lift_block_rect(session, close, slot)
+
+
+def on_block_rect_tick(session: "SimulationSession", tick: dict, tick_right: str | None) -> None:
+    """Follow the drawn chart's bars tick by tick; when a new bar starts, the previous bar has closed and its close decides."""
+    rect = _rect_active(session)
+    if rect is None or tick_right != rect.get("right"):
+        return
+    if tick_right and rect.get("strike") is not None and tick.get("strike") is not None:
+        from app.services.instrument_identity import strike_number
+        if strike_number(tick["strike"]) != strike_number(rect["strike"]):
+            return
+    try:
+        interval = int(rect["interval_secs"])
+        slot = (int(tick["time"]) // interval) * interval
+        price = float(tick["close"])
+    except (KeyError, TypeError, ValueError):
+        return
+    tracker = session._blockrect_tracker
+    if "slot" not in tracker:
+        session._blockrect_tracker = {"slot": slot, "close": price}
+    elif slot > tracker["slot"]:
+        closed_slot, closed_close = tracker["slot"], tracker["close"]
+        session._blockrect_tracker = {"slot": slot, "close": price}
+        _closed_bar_outside(session, closed_close, closed_slot)
+    elif slot == tracker["slot"]:
+        tracker["close"] = price
+
+
+def on_block_rect_bar_paused(session: "SimulationSession") -> None:
+    """Stepwise parks at a bar end before the next bar's first tick, so the closed bar is judged here instead of one step later."""
+    rect = _rect_active(session)
+    tracker = session._blockrect_tracker if rect is not None else None
+    if rect is None or not tracker or "slot" not in tracker:
+        return
+    if int(rect["interval_secs"]) != int(getattr(session, "strategy_interval_secs", 0) or 0):
+        return
+    closed_slot, closed_close = tracker["slot"], tracker["close"]
+    session._blockrect_tracker = {}
+    _closed_bar_outside(session, closed_close, closed_slot)

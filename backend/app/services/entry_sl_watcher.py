@@ -106,10 +106,11 @@ def _place_sl_immediately(order: Any, session: Any) -> None:
 
     try:
         from app.services.order_service import place_order
+        from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 
         ts = int(_time.time()) + _IST_OFFSET
         ledger_id = getattr(session, "wallet_ledger_id", "")
-        ledger_kind = "paper" if getattr(session, "session_type", None) == "paper" else "real" if getattr(session, "session_type", None) == "real" else "sim"
+        ledger_kind = "paper" if getattr(session, "session_type", None) == "paper" else "real" if getattr(session, "session_type", None) == "real" else _ledger_kind_of(ledger_id)
         place_order(
             session_id=session.session_id,
             symbol=session.symbol,

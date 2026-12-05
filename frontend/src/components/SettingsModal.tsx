@@ -10,6 +10,8 @@ import { useWebsiteChartRenderer } from '../hooks/useWebsiteChartRenderer'
 import { useAnalysisChartRenderer } from '../hooks/useAnalysisChartRenderer'
 import DisplaySettings from './DisplaySettings'
 import RealBrokerRestrictionSetting from '../../../shared/RealBrokerRestrictionSetting'
+import ScriptsCatalogue from '../../../shared/admin/ScriptsCatalogue'
+import HolidaysAdmin from '../../../shared/admin/HolidaysAdmin'
 import FuturesRiskSettings from "./FuturesRiskSettings"
 import RealSessionList, { type RealBookRequest } from '../../../shared/RealSessionList'
 import { NIFTY_PREMIUM_PRESETS as THRESHOLD_VALUES_NIFTY, SENSEX_PREMIUM_PRESETS as THRESHOLD_VALUES_SENSEX, withSavedPremium } from '../../../shared/optionPremiumPresets'
@@ -142,6 +144,10 @@ const GUARDRAIL_MAXENTRY_PCT_KEY = 'guardrailMaxEntryPct'
 const GUARDRAIL_MAXENTRY_VALUE_KEY = 'guardrailMaxEntryValue'
 const GUARDRAIL_MINGAP_ENABLED_KEY = 'guardrailMinGapEnabled'
 const GUARDRAIL_MINGAP_MINUTES_KEY = 'guardrailMinGapMinutes'
+const GUARDRAIL_TIMING_ENABLED_KEY = 'guardrailTimingEnabled'
+const GUARDRAIL_TIMING_INTERVAL_KEY = 'guardrailTimingIntervalMin'
+const GUARDRAIL_TIMING_WINDOW_KEY = 'guardrailTimingWindowSecs'
+export const GUARDRAIL_TIMING_WINDOW_OPTIONS = [10, 15, 20, 25, 30] as const
 
 const ENTRY_AUTO_SL_DELAY_KEY = 'entryAutoSlDelay'
 
@@ -219,6 +225,19 @@ export function loadGuardRailMinGapEnabled(): boolean {
 export function loadGuardRailMinGapMinutes(): number {
   const v = parseInt(localStorage.getItem(GUARDRAIL_MINGAP_MINUTES_KEY) ?? '')
   return isNaN(v) || v < 1 || v > 390 ? 5 : v
+}
+export function loadGuardRailTimingEnabled(): boolean {
+  return localStorage.getItem(GUARDRAIL_TIMING_ENABLED_KEY) === 'true'
+}
+export function loadGuardRailTimingInterval(): 3 | 5 {
+  return localStorage.getItem(GUARDRAIL_TIMING_INTERVAL_KEY) === '5' ? 5 : 3
+}
+export function cleanGuardRailTimingWindow(value: unknown): number {
+  const n = Number(value)
+  return (GUARDRAIL_TIMING_WINDOW_OPTIONS as readonly number[]).includes(n) ? n : 10
+}
+export function loadGuardRailTimingWindow(): number {
+  return cleanGuardRailTimingWindow(localStorage.getItem(GUARDRAIL_TIMING_WINDOW_KEY))
 }
 
 export function loadEntryAutoSlDelay(): number {
@@ -385,6 +404,8 @@ interface Props {
   isRealTradingUser?: boolean
   sessionActive?: boolean
   onWalletReset: () => void
+  /** 'stepwise' when the Stepwise start switch is on (Replay and Stepwise have separate wallets); omitted for Replay / today. */
+  walletMode?: 'stepwise'
   onAttachRealSession?: (id: string) => Promise<void>
   onSizingModeChange: (mode: SizingMode, fundsRatios: FundsRatios, riskRatios: RiskRatios, defaultSlPct: number, quantityTiers: QuantityTiers) => void
   onTargetDeviationChange: (pct: number) => void  // fraction e.g. 0.01
@@ -394,12 +415,13 @@ interface Props {
   onPnlPctModeChange?: (enabled: boolean) => void
   onGuardRailSettingsChange?: (settings: GuardRailSettingsLocal) => void
   onAutoStartSnapshotsChange?: (enabled: boolean) => void
+  onAutoStartRecordingChange?: (enabled: boolean) => void
   onStepwiseLabelingPopupChange?: (enabled: boolean) => void
   onLabelingModeChange?: (modes: LabelingModeByType) => void
   onTradingIndicatorSettingsChange?: (ratioMode: RocRatioMode) => void
 }
 
-export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
+export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessionActive, onWalletReset, walletMode, onAttachRealSession, onSizingModeChange, onTargetDeviationChange, onBrokerageChange, onStrategySettingsChange, onHistoricalDaysChange, onPnlPctModeChange, onGuardRailSettingsChange, onAutoStartSnapshotsChange, onAutoStartRecordingChange, onStepwiseLabelingPopupChange, onLabelingModeChange, onTradingIndicatorSettingsChange }: Props) {
   const renderer = useWebsiteChartRenderer()
   const analysisRenderer = useAnalysisChartRenderer()
   const [open, setOpen] = useState(false)
@@ -432,11 +454,11 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    api.getWallet(date, undefined, undefined, true).then(wallet => {
+    api.getWallet(date, undefined, walletMode, true).then(wallet => {
       if (!cancelled) { setWalletKind(wallet.ledger_kind ?? null); setWalletResetLocked(wallet.reset_allowed === false); setWalletResetReason(wallet.reset_reason ?? null) }
     }).catch(error => { if (!cancelled) { setWalletResetLocked(true); setWalletResetReason(error instanceof Error ? error.message : 'Could not read wallet status') } })
     return () => { cancelled = true }
-  }, [open, date, sessionActive])
+  }, [open, date, sessionActive, walletMode])
   const [status, setStatus] = useState<string | null>(null)
   useFlashError(status && !/saved|success|connected|added|updated|deleted|^Streaming source set to:|^Reset to /i.test(status) ? status : null, 'Settings')
 
@@ -511,7 +533,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [aggrSlOnlyInProfit, setAggrSlOnlyInProfit] = useState(loadAggrSlOnlyInProfit)
 
   // Active tab
-  const [activeTab, setActiveTab] = useState<'general' | 'display' | 'trading' | 'analytics' | 'strategies' | 'guardrails' | 'admin' | 'profile' | 'sharing'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'display' | 'trading' | 'analytics' | 'strategies' | 'guardrails' | 'admin' | 'holidays' | 'scripts' | 'profile' | 'sharing'>('general')
 
   // GuardRails settings state
   const [grBanEnabled, setGrBanEnabled] = useState(loadGuardRailBanEnabled)
@@ -520,6 +542,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grHighTierThresholdInput, setGrHighTierThresholdInput] = useState('0')
   const [grCooldownEnabled, setGrCooldownEnabled] = useState(loadGuardRailCooldownEnabled)
   const [autoStartSnapshots, setAutoStartSnapshots] = useState(loadAutoStartEventSnapshots)
+  const [autoStartRecording, setAutoStartRecording] = useState(false)
   const [, setStepwiseLabelingPopup] = useState(loadStepwiseLabelingPopupEnabled)
   const [labelingModeByType, setLabelingModeByType] = useState<LabelingModeByType>(loadLabelingModeByType)
   const [entryAutoSlDelay, setEntryAutoSlDelay] = useState(loadEntryAutoSlDelay)
@@ -543,6 +566,11 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grMaxEntryValueInput, setGrMaxEntryValueInput] = useState(() => String(loadGuardRailMaxEntryValue()))
   const [grMinGapEnabled, setGrMinGapEnabled] = useState(loadGuardRailMinGapEnabled)
   const [grMinGapMinutesInput, setGrMinGapMinutesInput] = useState(() => String(loadGuardRailMinGapMinutes()))
+  const [grTimingEnabled, setGrTimingEnabled] = useState(loadGuardRailTimingEnabled)
+  const [grTimingInterval, setGrTimingInterval] = useState<3 | 5>(loadGuardRailTimingInterval)
+  const [grTimingWindow, setGrTimingWindow] = useState<number>(loadGuardRailTimingWindow)
+  // Label before restart: which session types wait for the earlier ones' labels (the server stamps when each box was ticked).
+  const [grLabels, setGrLabels] = useState<Record<'sim' | 'stepwise' | 'paper', boolean>>({ sim: false, stepwise: false, paper: false })
 
   // Admin section — broker tokens
   const [iciciInput, setIciciInput] = useState('')
@@ -599,6 +627,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     onTradingIndicatorSettingsChange?.(s.trading_roc_ratio_mode ?? 'normalized')
     setAutoStartSnapshots(s.auto_start_event_snapshots ?? false)
     onAutoStartSnapshotsChange?.(s.auto_start_event_snapshots ?? false)
+    setAutoStartRecording(s.auto_start_recording ?? false)
+    onAutoStartRecordingChange?.(s.auto_start_recording ?? false)
     const labels = s.trade_labeling_mode_by_type ?? DEFAULT_LABELING_MODE_BY_TYPE
     setLabelingModeByType(labels); onLabelingModeChange?.(labels)
     setStepwiseLabelingPopup(labels.stepwise !== 'off'); onStepwiseLabelingPopupChange?.(labels.stepwise !== 'off')
@@ -741,12 +771,19 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       if (s.guardrail_maxentry_value !== undefined) setGrMaxEntryValueInput(String(s.guardrail_maxentry_value))
       if (s.guardrail_mingap_enabled !== undefined) setGrMinGapEnabled(s.guardrail_mingap_enabled)
       if (s.guardrail_mingap_minutes !== undefined) setGrMinGapMinutesInput(String(s.guardrail_mingap_minutes))
+      if (s.guardrail_timing_enabled !== undefined) setGrTimingEnabled(s.guardrail_timing_enabled)
+      if (s.guardrail_timing_interval_min !== undefined) setGrTimingInterval(s.guardrail_timing_interval_min === 5 ? 5 : 3)
+      if (s.guardrail_timing_window_secs !== undefined) setGrTimingWindow(cleanGuardRailTimingWindow(s.guardrail_timing_window_secs))
+      setGrLabels({ sim: s.guardrail_labels_sim === true, stepwise: s.guardrail_labels_stepwise === true, paper: s.guardrail_labels_paper === true })
       localStorage.setItem(GUARDRAIL_MAXENTRY_ENABLED_KEY, String(s.guardrail_maxentry_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, s.guardrail_maxentry_mode ?? '')
       localStorage.setItem(GUARDRAIL_MAXENTRY_PCT_KEY, String(s.guardrail_maxentry_pct ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(s.guardrail_maxentry_value ?? ''))
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(s.guardrail_mingap_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(s.guardrail_mingap_minutes ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(s.guardrail_timing_enabled ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(s.guardrail_timing_interval_min ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_WINDOW_KEY, String(s.guardrail_timing_window_secs ?? ''))
     }
     if (typeof guardrails.guardrail_ban_capital_pct === 'number') setPnlMaxLoss(guardrails.guardrail_ban_capital_pct)
     onGuardRailSettingsChange?.({ blockBars: guardrails.guardrail_block_bars, cooldownBlockBars: guardrails.guardrail_cooldown_block_bars, cooldownLosses: guardrails.guardrail_cooldown_losses, banCapitalPct: guardrails.guardrail_ban_capital_pct, banLossTradePct: guardrails.guardrail_ban_loss_trade_pct, banMinTrades: guardrails.guardrail_ban_min_trades ?? 5, banEnabled: guardrails.guardrail_ban_enabled, banHalfwayAlertEnabled: guardrails.guardrail_ban_halfway_alert_enabled ?? false, highTierPnlThresholdPct: guardrails.high_tier_pnl_threshold_pct ?? 0, cooldownEnabled: guardrails.guardrail_cooldown_enabled, maxSizeEnabled: guardrails.guardrail_maxsize_enabled ?? false, maxSizeMode: guardrails.guardrail_maxsize_mode ?? 'percentage', maxSizePct: guardrails.guardrail_maxsize_pct ?? 20, maxSizeValue: guardrails.guardrail_maxsize_value ?? 0, maxSizeAlertEnabled: guardrails.guardrail_maxsize_alert_enabled ?? false })
@@ -1042,6 +1079,12 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
         guardrail_maxentry_value: isNaN(maxEntryValue) ? 0 : maxEntryValue,
         guardrail_mingap_enabled: grMinGapEnabled,
         guardrail_mingap_minutes: minGapMinutes,
+        guardrail_timing_enabled: grTimingEnabled,
+        guardrail_timing_interval_min: grTimingInterval,
+        guardrail_timing_window_secs: grTimingWindow as 10 | 15 | 20 | 25 | 30,
+        guardrail_labels_sim: grLabels.sim,
+        guardrail_labels_stepwise: grLabels.stepwise,
+        guardrail_labels_paper: grLabels.paper,
       })
       localStorage.setItem(GUARDRAIL_BLOCK_BARS_KEY, String(blockBars))
       localStorage.setItem(GUARDRAIL_COOLDOWN_BLOCK_BARS_KEY, String(cooldownBlockBars))
@@ -1061,6 +1104,9 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(isNaN(maxEntryValue) ? 0 : maxEntryValue))
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(grMinGapEnabled))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(minGapMinutes))
+      localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(grTimingEnabled))
+      localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(grTimingInterval))
+      localStorage.setItem(GUARDRAIL_TIMING_WINDOW_KEY, String(grTimingWindow))
       onGuardRailSettingsChange?.({ blockBars, cooldownBlockBars, cooldownLosses, banCapitalPct, banLossTradePct, banMinTrades, banEnabled: grBanEnabled, banHalfwayAlertEnabled: grBanHalfwayAlertEnabled, highTierPnlThresholdPct, cooldownEnabled: grCooldownEnabled, maxSizeEnabled: grMaxSizeEnabled, maxSizeMode: grMaxSizeMode, maxSizePct, maxSizeValue, maxSizeAlertEnabled: grMaxSizeAlertEnabled })
       setPnlMaxLoss(banCapitalPct)
       publishTradingDisplaySettings({ guardrail_ban_capital_pct: banCapitalPct, guardrail_maxsize_enabled: grMaxSizeEnabled, guardrail_maxsize_alert_enabled: grMaxSizeAlertEnabled, guardrail_maxsize_mode: grMaxSizeMode, guardrail_maxsize_pct: maxSizePct, guardrail_maxsize_value: maxSizeValue })
@@ -1175,7 +1221,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
     const targetDate = date
     setWalletResetBusy(true)
     try {
-      await api.resetWallet(targetDate, amount)
+      await api.resetWallet(targetDate, amount, walletMode)
       if (walletDate.current !== targetDate) return
       setStatus(amount ? `Reset to ₹${amount.toLocaleString('en-IN')}` : 'Reset to ₹1,50,000')
       onWalletReset()
@@ -1234,7 +1280,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                 borderRight: '1px solid #21262d', paddingRight: 8, overflowY: 'auto',
               }}>
                 {(isAdmin
-                  ? ['general', 'display', 'trading', 'analytics', 'strategies', 'guardrails', 'sharing', 'admin', 'profile'] as const
+                  ? ['general', 'display', 'trading', 'analytics', 'strategies', 'guardrails', 'sharing', 'admin', 'holidays', 'scripts', 'profile'] as const
                   : ['general', 'display', 'trading', 'analytics', 'strategies', 'guardrails', 'sharing', 'profile'] as const
                 ).map(tab => (
                   <button
@@ -1502,7 +1548,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
 
             {/* Wallet */}
             <div style={{ borderTop: '1px solid #21262d', paddingTop: 16 }}>
-              <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>{walletKind === 'paper' ? 'PAPER WALLET' : walletKind === 'sim' ? 'REPLAY / STEPWISE WALLET' : 'WALLET'} — {date}</div>
+              <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>{walletKind === 'paper' ? 'PAPER WALLET' : walletKind === 'sim' ? 'REPLAY WALLET' : walletKind === 'stepwise' ? 'STEPWISE WALLET' : 'WALLET'} — {date}</div>
               <div style={{ opacity: sessionActive ? 0.4 : 1, pointerEvents: sessionActive ? 'none' : 'auto' }}>
                 <button
                   onClick={() => reset()}
@@ -2057,6 +2103,28 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                     Auto-start event capture on session start
                   </label>
                   <SettingHelp text={"When enabled, event snapshots automatically begin when you start any session (sim, paper, or real)"} />
+                </div>
+
+                {/* Auto-start screen recording */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 16, marginTop: 16 }}>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10, fontWeight: 600 }}>SCREEN RECORDING</div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: '#c9d1d9' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Start screen recording when a session starts"
+                      checked={autoStartRecording}
+                      onChange={e => {
+                        const val = e.target.checked
+                        void savePreference({ auto_start_recording: val }, () => {
+                          setAutoStartRecording(val)
+                          onAutoStartRecordingChange?.(val)
+                        })
+                      }}
+                      style={{ width: 16, height: 16, accentColor: '#1f6feb' }}
+                    />
+                    Start screen recording when a session starts
+                  </label>
+                  <SettingHelp text={"When enabled, the browser's screen-share picker opens as soon as you press Start (sim, stepwise, paper or real) so you can choose what to record; recording then stops by itself shortly after the session ends. The picker still has to be answered each time."} />
                 </div>
 
                 {/* Trade Labeling Mode (per session type) */}
@@ -2649,6 +2717,65 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                   </div>
                 </div>
 
+                {/* ORDER TIMING guardrail */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: '#79c0ff', fontWeight: 600, flex: 1 }}>ORDER TIMING</div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={grTimingEnabled} onChange={e => setGrTimingEnabled(e.target.checked)} style={{ cursor: 'pointer' }} data-testid="guardrail-timing-enabled" />
+                      <span style={{ fontSize: 11, color: '#8b949e' }}>Enabled</span>
+                    </label>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
+                    Orders, stoploss and strategy changes are allowed only from {grTimingWindow} seconds before to {grTimingWindow} seconds after each bar closes,
+                    so there are {grTimingWindow * 2} seconds per bar to act. Cancelling, Flatten / Exit All, AI Helper orders and starting an AutoStop (it only fires at a bar boundary) always work, and stoplosses,
+                    targets and strategies already placed still execute. In Stepwise the pause at a bar end counts as inside the window.
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 12, color: '#8b949e', flex: 1 }}>Candle interval</span>
+                    <select
+                      value={grTimingInterval}
+                      onChange={e => setGrTimingInterval(e.target.value === '5' ? 5 : 3)}
+                      data-testid="guardrail-timing-interval"
+                      style={{ background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+                    >
+                      <option value={3}>3 min</option>
+                      <option value={5}>5 min</option>
+                    </select>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 12, color: '#8b949e', flex: 1 }}>Window either side of the bar close</span>
+                    <select
+                      value={grTimingWindow}
+                      onChange={e => setGrTimingWindow(cleanGuardRailTimingWindow(e.target.value))}
+                      data-testid="guardrail-timing-window"
+                      style={{ background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
+                    >
+                      {GUARDRAIL_TIMING_WINDOW_OPTIONS.map(secs => (
+                        <option key={secs} value={secs}>{secs} seconds ({secs * 2} s in all)</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* LABEL BEFORE RESTART guardrail */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 12 }}>
+                  <div style={{ fontSize: 12, color: '#79c0ff', fontWeight: 600, marginBottom: 10 }}>LABEL BEFORE RESTART</div>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
+                    A new session of a ticked type cannot be started while an earlier finished session of the same type has a closed trade
+                    without a label. Label them in Analysis &gt; Label Trades first. Only sessions created after you tick a box count, and
+                    Real trading is never held back.
+                  </div>
+                  <div style={{ display: 'flex', gap: 18 }}>
+                    {([['sim', 'Replay'], ['stepwise', 'Stepwise'], ['paper', 'Paper']] as const).map(([kind, label]) => (
+                      <label key={kind} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={grLabels[kind]} onChange={e => setGrLabels(old => ({ ...old, [kind]: e.target.checked }))} style={{ cursor: 'pointer' }} data-testid={`guardrail-labels-${kind}`} />
+                        <span style={{ fontSize: 12, color: '#e6edf3' }}>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Save */}
                 <div style={{ borderTop: '1px solid #21262d', paddingTop: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
                   <button
@@ -2668,6 +2795,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
             )}
 
             {/* ── Admin tab content (admin only) ── */}
+            {activeTab === 'holidays' && isAdmin && <HolidaysAdmin api={api.holidayAdmin} />}
+            {activeTab === 'scripts' && isAdmin && <ScriptsCatalogue load={() => api.getAdminScripts()} />}
             {activeTab === 'admin' && isAdmin && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 

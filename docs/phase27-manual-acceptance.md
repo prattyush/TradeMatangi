@@ -115,3 +115,117 @@ Status: built on `feat/tools-list-hide`, waiting for your try on Windows (a rebu
 2. Open the Pattern Library and Chart Structures with the list hidden: the charts fill the window and resize to the new width (no strip left on the right, no cut-off chart).
 3. Click **☰** again: the list comes back and the charts shrink to fit.
 4. Close and reopen the app (or switch to another view and back): the list is hidden or shown as you left it. The choice is local to the machine; the drawing-tools rail on a chart (✎) is separate and unchanged.
+
+## K. Stacked or side by side in Pattern view (issue #928)
+Status: built on `feat/pattern-chart-layout`, waiting for your try. Website, webapp and Windows app (a rebuild picks up the shared code). Each screen keeps the look it had until you choose; your choice is remembered in this browser (or this machine), one choice for all the screens below. The Deep Dive's in-depth step keeps its own, separate choice. Under about 1000 px wide the charts stack whatever you chose.
+1. **From your trades**: pick a strategy and an option trade (an underlying-only trade has one chart and no switch). Beside "Save as pattern chart" there is **Charts: Stacked | Side by side**; it opens side by side. Stacked puts the underlying above the contract chart, each tall enough to read; the window scrolls if it is short. Pick another trade: the choice stays.
+2. **Practice review** (an options day): the same switch above the two charts, side by side at first.
+3. **Annotate** (website and Windows app), with CE / PE strike panes: the switch is in the chart area (website) or in the Mark bar (Windows). Website: Stacked is the old look (the underlying above the option panes), Side by side puts every pane in one row. Windows: Side by side is the old look (every pane in a row), Stacked puts them in one column.
+4. **Saved charts** opened from the website's View tab: the same switch.
+5. Maximize on a chart still works in both layouts; Restore brings both back. Marks, drawings and picking a candle work as before.
+
+## L. Drawing tools on the website's Pattern Library, Chart Structures and Fine Structures (issue #927)
+Status: built on `feat/pattern-pages-drawing-tools`, waiting for your try. Website and webapp (the Windows app already has the tools on its KLine charts; the phone still shows saved drawings read-only, as agreed). These pages are Lightweight only: they have no KLine mode on the website.
+1. **Pattern Library > Create and View** (Annotate and Saved charts): every chart (the underlying and each CE / PE pane) has **Indicators ▾** (EMA 9/21, VWAP and Volume when the day has volume) and **Draw ▾** (Horizontal Line, Trend Line, Fib Retracement, Rectangle, Text, Buy Marker, Sell Marker, Risk:Reward). The old Draw menu, whose drawings vanished on reload, is gone.
+2. Draw a line on the CE chart, reload the page and open the same day: the line is there. Open the same CE contract in Browse, Analysis or on the desktop: the same line. A line on the underlying does not appear on the option chart.
+3. While a Draw tool is chosen a click draws; it never adds an Entry / Exit mark. With no tool chosen a click marks a candle as before; a click on a drawing selects it and does not mark. In View mode the marks cannot be changed, the drawings can.
+4. **Chart Structures > Broad**: open a day's chart: Indicators and Draw in the chart's bar (the old EMA button is now in Indicators). Drawings are kept per instrument, as above.
+5. **Chart Structures > Fine**: Builder, equity: tools on the chart; the "Clear" for the transition marker is now **Clear marker** (the drawings have their own Clear). Builder, options: the underlying, CE and PE charts each have the tools; a CE line is saved against the CE contract. Search: the result chart has the tools (an options result is drawn on the ATM contract).
+6. Settings > Analysis and Patterns chart set to KLine does not change these pages (they stay Lightweight).
+
+## M. Start screen recording with the session (issue #929)
+Status: built on `feat/auto-start-recording`, waiting for your try (the Windows app needs a rebuild). Details in `docs/recording-metadata.md` ("Start recording with the session").
+1. Settings > Analytics > **Start screen recording when a session starts**: off by default; tick it on the website and open the Windows app (and the other way round): the same value, it is saved with your user settings.
+2. With it on, press **Start** on a Replay session (website, then Windows app): the screen-share picker opens straight away; choose the screen. The recording runs without pressing REC, and ends by itself about 10 seconds after the session ends; the video and `.rec.json` download as usual.
+3. Same for Stepwise, Paper and Real (use paper first). Press Start, answer the picker slowly (a few seconds): the recording still starts.
+4. Dismiss the picker (Cancel): the session still starts and the record line says "Recording did not start with the session. Use the record button to start it."; the record button still works.
+5. Make the start fail (for example Real with no broker session, or an invalid date): no recording is left running.
+6. With a recording already running, press Start for another session, and add a session to a group: no second recording starts.
+7. A companion screen of the Windows app does not start one; with the setting off nothing changes.
+8. Not covered: Strategy Practice starts and re-attaching to a running session.
+
+## N. Desktop live ticks slow down (issue #925)
+Status: built on `fix/desktop-live-tick-stall` (needs a Windows rebuild). From the attached backend log the server was healthy (the paper start took 0.65 s, wallet polls steady every 2 s); the delay was on the desktop. Changes: the 15 s health snapshot no longer runs inside the one-second tick loop (a slow snapshot froze ticks), a snapshot GET times out after 10 s and the live requests share one HTTP client, the per-tick SQLite write, the stream read and the renderer diagnostics run off the main thread, and the cache schema is set up once (WAL) instead of on every tick.
+1. Start a Browse live session on screen 1, then Paper on a second screen with the same symbol. Watch both for 10 minutes: the paper ticks should move about every second like Browse. Change a strike on the paper screen while it runs: ticks on the other tiles keep moving.
+2. If it still lags, send `%LOCALAPPDATA%\Trade Matangi Charts\logs\desktop-live.ndjson` (and `.previous`): look for `renderer:live_health_snapshot_slow` (a snapshot over 2 s) and `renderer:live_tick_drain_gap` (a gap over 3 s between tick reads).
+
+## O. Category and strategy together in stats
+Status: built on `feat/pattern-name-in-stats` (the backend is live after a deploy; the desktop needs a rebuild and the phone a new APK, but an old client keeps working and shows the strategy alone). A trade's name is "<category> <strategy>", for example "Opening Breakout"; with no category it is the strategy alone.
+1. **Stats > Behavior** (website, desktop, phone): "Your expected strategy labels" and "Your actual strategy labels" list "Opening Breakout", "Trading Range Breakout" and so on, one row per category + strategy pair. Open a row: the trades listed are only that pair's. "Expected setup" in the Entries tab does the same.
+2. A trade's detail shows "Expected: Opening Breakout · Actual: …".
+3. **Summary** day cards and the Deck: "Strategies of the day" shows the pair; "plan followed" counts a different category as not followed.
+4. **Trade History** (website and desktop): the Strategy column shows the pair of the closing trade. Swing Stats shows the pair in the cycle list and in the "expected pattern" / "actual pattern" groups.
+5. The practice badge (toolbar and Analysis card) shows "Practice: <category> <strategy>".
+6. Day score: a repeat entry after a loss counts only when the category and the strategy are both the same (scores are recomputed once).
+7. Stats of a user with many labels now read every page (the totals used to stop at the first 1 MB).
+To shorten long names ("Opening Category") use the rename script (section P).
+
+## P. Rename or merge a category / strategy (script)
+Status: built on `feat/rename-pattern-names-script`; usage in `docs/ddb-maintenance.md`. Try it on a copy of your data first (the local DynamoDB copy), then on the real one with a full backup (`scripts/backup-ddb.py`).
+1. Dry run: `python scripts/rename-pattern-names.py --email you@x.com --kind category --from "Opening Category" --to "Opening"`. It lists the rows per table and changes nothing.
+2. Stop the backend, run it again with `--apply --backend-stopped`, start the backend. Stats, Label Trades, Pattern Library, Deep Dive and a Strategy Practice review show the new name; the name lists have the new name and not the old one.
+3. Do the same for the strategy ("Opening Breakout Strategy" to "Breakout"); Stats then show "Opening Breakout" (section O).
+4. Run the same command again: it reports nothing to change.
+5. Merge: rename one strategy to the name of another; the Deep Dive for the target has the days of both (a day marked in both keeps the target's), the risk/reward of the target stays.
+6. Undo: `python scripts/backup-ddb.py restore data/backups/<file>.json --backend-stopped`.
+
+## Q. Actual setup and guess accuracy (Stats > Entries)
+Status: built on `feat/stats-guess-accuracy` (the backend needs a deploy; the website a redeploy; the desktop a rebuild; the phone a new APK; an older backend simply hides the new cards). A **right guess** is a trade whose expected and actual setup, category and strategy together, are the same ("Opening Breakout" expected and "Trading Range Breakout" actual is a wrong guess). A trade with no expected or no actual strategy is **not compared**.
+1. **Stats > Entries** (website and desktop): below "Expected setup" there is now an **Actual setup** table, one row per actual category + strategy pair.
+2. **Guess accuracy**: one row per setup with Compared, Right and Wrong buttons, Right %, Net when right, Net when wrong and Net total, the worst Right % first. A "Small sample" badge marks fewer than 30 compared trades. Open "N right" or "N wrong": the trades listed are only that setup's right (or wrong) guesses, and their count matches the button.
+3. The switch **By expected setup / By actual setup** regroups the same trades: by expected tells you which setup you call wrongly, by actual which real setup you miss.
+4. **Right guess versus wrong guess**: the totals with win %, mean, median, R and fees for Right guess, Wrong guess and Not compared; the three counts add up to the closed trades in the selection.
+5. Change the date range or the session type: the cards follow the filters.
+
+## R. Day score of a card follows its symbol and type (bug fix)
+Status: built on `feat/stats-guess-accuracy` (backend deploy; the website a redeploy; the desktop a rebuild; the phone is not affected). Found 2026-12-01: two Real sessions of one date, NIFTY labelled and SENSEX not, and the NIFTY card's Notes tab said the day score waits for labels (listing SENSEX).
+1. Analysis, the date with the two Real sessions: open the **NIFTY** card > Notes: the Day score is worked out and its chip shows, although SENSEX has unlabelled trades.
+2. Open the **SENSEX** card > Notes: it says to label the SENSEX trades ("The score covers the Real SENSEX sessions of the day. Still without a label: Real SENSEX N") and lists only SENSEX trades. Label them in Label Trades, return to Notes: the score appears.
+3. A Replay or Paper card of the same date is scored on its own type (as before) and its own symbol.
+4. Stats trend and the Summary chips still use the whole type of a date (every symbol); on this date they stay "waiting" until SENSEX is labelled too.
+5. Collapsed cards show a chip only after their score was read once (a date with a single symbol keeps its chip at once).
+
+## S. A card's Notes chart shows only its own symbol and session type (bug fix)
+Status: built on `fix/notes-chart-own-symbol` (website redeploy, desktop rebuild; no backend change). Found 2026-12-01: the NIFTY Real card's Notes tab drew the SENSEX Real buy and sell markers.
+1. The date with a Real NIFTY and a Real SENSEX session: open the **NIFTY** card > Notes. The chart box says "The day's chart: NIFTY, Real", has no symbol tabs and shows only the NIFTY Real markers. The **SENSEX** card shows only its own.
+2. A Replay or Paper card of the same symbol and date shows only its own type's markers, not the Real ones.
+3. Drawings and texts made there are still kept in the day's Notes namespace, per contract.
+4. **Summary** cards and the Deck follow the same rule (section T).
+
+## T. Summary: a card per date, session type and symbol
+Status: built on `fix/notes-chart-own-symbol` (backend deploy; website redeploy; desktop rebuild). Asked 2026-12-01: a date with two Real sessions (NIFTY and SENSEX) must show both, and Real and Paper stay apart.
+1. **Summary > List** on the date with Real NIFTY and Real SENSEX: two cards one after the other, each with its own Net P&L, Strategies, "Labelled n of m", best and worst, Day P&L journey and score chip ("no score yet" until that symbol's Notes tab was opened). The chip in the header reads "Real · NIFTY".
+2. A Paper session of the same symbol on that date is a third card, listed after the Real ones; nothing is added across them. The date's note is shown on the first card only.
+3. "Show charts" on a card draws that symbol's daily chart and its own Underlying / CE / PE chart with its own markers, no symbol tabs.
+4. **Deck**: it steps card by card (oldest date first; "Real · NIFTY · 4 of 9"), the strip dot's tooltip names the type and symbol, and the arrow keys and Home / End work as before.
+5. The headline still counts a date once ("3 days · 9 closed trades · …").
+
+## U. Desktop: "Unable to display this window (reading 'timestamp')" (bug fix)
+Status: built on `fix/desktop-window-crash` (desktop rebuild; no backend change). Cause: the first view of a chart tile called `chart.scrollToTimestamp` before the chart held any candles (a tile restored with an expired contract or an ended session, whose candles arrive after it is drawn), which KLineCharts cannot do; found by reproducing it in `frontend/tests/phase22/desktop-empty-tile.spec.ts`.
+1. Start the Windows app with the workspace that has the 26-Nov ended session and the 3-Dec contracts open: the window stays up (no "Unable to display this window"), tiles with data open on the previous day from 14:00 to the selected date, tiles without data are empty with their message.
+2. Reload the window and start a Replay: same result.
+3. If a tile still cannot be drawn, only that tile shows "This chart could not be drawn" with the message and a Retry; the toolbar and the other tiles keep working. Send `desktop-live.ndjson`: the `tile_render_failed` line has the stack.
+
+## V. Drawings show no price on the price scale (change)
+Status: built on `fix/no-drawing-price-tag` (website redeploy; desktop rebuild). Asked 2026-12-02: no drawing highlights its price on the price scale, on KLine or Lightweight, website or desktop.
+1. KLine (website, webapp, desktop): draw a horizontal line and a rectangle (also a trend line, ray, Fibonacci, Risk : Reward), click each to select it: no coloured tag appears on the right-hand price scale or on the bottom time axis. The drawing and its handles are as before.
+2. Lightweight (website Day / Swing / Analysis / Patterns): draw a horizontal line and a rectangle: no price tag on the right scale, no time tag on the bottom axis and no price text on the line. (The first version of this change, #950, left the time tags; they were removed on 2026-12-02.)
+3. Order, stop, target and position lines still show their price on the scale (they are not drawings).
+
+## W. Errors and guardrail blocks as toasts (change)
+Status: built on `feat/toast-notifications` (website redeploy; desktop rebuild). Asked 2026-12-02: errors and block notifications appear as a toast that vanishes by itself, no OK button; website first, desktop too. Top centre, 5 seconds; a BAN keeps its corner notice.
+1. Website: cause an error (for example place an order with the backend stopped): a toast under the header shows the source and the whole message, no button, and is gone in about 5 s. Two errors at once stack (three at most). Hold the pointer over one: it stays until you move away. Click one: the message history opens on it. The header shows only the ⚠ history button.
+2. Website, replay: press BLOCK. A toast "Trading Paused · …" appears and goes by itself; there is no dimmed dialog and no "Got it"; trading is blocked as before and the BLOCK button stays. A BAN still shows the corner notice with minimise.
+3. Desktop: the same three checks (a trading error, BLOCK in a replay, a BAN). The red line at the top left no longer appears; the error is in the toast and in the message history.
+
+## X. Guess accuracy: what a guessed setup really was (change)
+Status: built on `feat/guess-breakdown` (backend deploy; website redeploy; desktop rebuild; phone gets it too). Asked 2026-12-02: click a setup in Guess accuracy and see the breakdown by the setup it actually was, to find the costliest confusion.
+1. Stats > Entries > Guess accuracy: every setup name has a ▸. Click one (for example Opening Breakout): a sub-section opens right under it and the rows below move down. It says "Most costly mix-up: actually … (n% of the money lost on wrong guesses)" and lists "Was actually …" setups with trades, share of wrong, net, per trade and win %, costliest first, the right guess last.
+2. The nets of the rows add up to the row's right net plus wrong net (for example +₹2,015 and −₹5,019 for 6 right and 9 wrong).
+3. Click a trade count in the breakdown: "Trades behind “Opening Breakout → Opening Reversal”" lists exactly those trades. Click the name again: the sub-section closes. Several can be open.
+4. Switch to "By actual setup": the rows list what the trade was expected as. Same on the desktop and the phone.
+
+## Y. Desktop Analysis cleanup (issue #974; Windows app and website)
+1. Windows app, Analysis > Sessions: a **☰** button at the left of the top row hides and shows the dates panel. Hide it, pick nothing, close and reopen the app: it stays hidden. The open day's date, symbol and P&L show beside the button while it is hidden. There is no text "Sessions" button in the filter row any more.
+2. Open a day > **Notes** > the chart's **Maximize chart**: the chart fills the whole window below the top bar, with nothing below it. Esc or Restore returns. Do the same with the day card's own Maximize on, and in Label Trades and a Summary chart.
+3. Summary (website and Windows app), List and Deck: the day's figures and the P&L Journey are in a top row, the charts full width below. The chart tabs are **Underlying & CE / PE** and **Daily scale**; the Daily scale is large, with a pale blue band on the day and no solid red or green slab. In the Deck the chosen tab stays when you press Previous / Next.

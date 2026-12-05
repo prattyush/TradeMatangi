@@ -76,7 +76,8 @@ async def get_wallet(
             return WalletResponse(user_id=user_id, date=session.date, ledger_kind="real",
                 **{**snapshot, "session_capital": session.session_capital})
         from app.services.practice_wallets import read
-        kind = "paper" if session.session_type == "paper" else "sim"
+        from app.services.practice_wallets import ledger_kind_of
+        kind = "paper" if session.session_type == "paper" else ledger_kind_of(session.wallet_ledger_id)
         balance = float((await asyncio.to_thread(read, user_id, session.date, kind))["current_balance"])
         date = session.date
         return WalletResponse(user_id=user_id, date=date, balance=balance, ledger_kind=kind, **_session_wallet_metrics(session, balance))

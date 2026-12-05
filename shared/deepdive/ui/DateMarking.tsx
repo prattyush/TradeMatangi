@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { friendlyError } from './errors'
 import { lastPickableDay, monthOf, todayIso, type MonthRef } from '../calendar'
 import { dayMarksByDate, formatDay, removalImpact, sideLabel, toDiveSetup, withSetups } from '../model'
@@ -28,6 +28,13 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
   const [month, setMonth] = useState<MonthRef>(() => monthOf(latest ?? lastPickableDay(today)))
   const [selected, setSelected] = useState<string | null>(latest)
   const [busy, setBusy] = useState<string | null>(null)
+  // Market holidays come from the server's own list; until they load (or if that read fails) the calendar behaves as before and the server still refuses a holiday.
+  const [holidays, setHolidays] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    let live = true
+    void Promise.resolve(api.holidays?.()).then(list => { if (live && Array.isArray(list)) setHolidays(new Set(list)) }).catch(() => undefined)
+    return () => { live = false }
+  }, [api])
   // The calendar and the chart run to the bottom of the window; the calendar and the list of days beside the chart scroll on their own
   // when they are taller, so the chart is always inside the window.
   const row = useRef<HTMLDivElement>(null)
@@ -73,8 +80,8 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
       </div>
       {readOnly && <p className="pl-muted" role="status">This deep dive was shared with you: you can look at it but not change it.</p>}
       {error && <p className="pl-error" role="alert">{error}</p>}
-      <DiveCalendar month={month} onMonthChange={setMonth} today={today} marks={marks} selected={selected} onSelect={select} onToggle={toggle} readOnly={readOnly} busy={busy} />
-      <p className="pl-muted dd-legend"><b>B</b> marks a Buy setup (long / bullish), <b>S</b> a Sell setup (short / bearish); click the day number to see its chart.</p>
+      <DiveCalendar month={month} onMonthChange={setMonth} today={today} marks={marks} selected={selected} onSelect={select} onToggle={toggle} readOnly={readOnly} holidays={holidays} busy={busy} />
+      <p className="pl-muted dd-legend"><b>B</b> marks a Buy setup (long / bullish), <b>S</b> a Sell setup (short / bearish); click the day number to see its chart. Market holidays are struck through and cannot be marked.</p>
       {pending && impact && <div className="dd-confirm" role="alertdialog" aria-label="Remove marked day">
         <p>Remove the {sideLabel(pending.side)} setup on {formatDay(pending.date)}? It has {impact.tagMarks} tag {impact.tagMarks === 1 ? 'mark' : 'marks'}, {impact.chartMarks} chart {impact.chartMarks === 1 ? 'mark' : 'marks'}{impact.hasOutcome ? ', an outcome' : ''}{impact.hasNotes ? ' and notes' : ''}. This cannot be undone.</p>
         <div className="pl-bar"><button className="pl-danger" onClick={() => void remove(pending)}>Remove</button><button onClick={() => setPending(null)}>Keep</button></div>

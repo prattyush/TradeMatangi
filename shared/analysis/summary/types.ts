@@ -44,8 +44,15 @@ export interface SummaryJourney extends JourneyCurve {
 /** One stored day score of a date, for one of the session types the day was traded in. */
 export interface SummaryScore { mode: 'sim' | 'stepwise' | 'paper' | 'real'; score: number; limit_source: 'saved' | 'estimated' | null; partial: boolean }
 export interface SummaryNote { date: string; went_well: string; to_improve: string; specific_points: string; context: string; updated_at: string | null }
+/** One card of the Summary: a market date, session type and symbol (a date with Real NIFTY and Real SENSEX is two cards). */
 export interface SummaryDay {
+  /** Identifies the card: `<date>|<type>|<symbol>|<instrument>`. */
+  key: string
   date: string
+  mode: string
+  symbol: string
+  instrument_type: string | null
+  /** The card's one symbol, with its session ids. */
   symbols: SummarySymbol[]
   open_trades: number
   totals: SummaryTotals
@@ -54,8 +61,9 @@ export interface SummaryDay {
   best: SummaryTrade | null
   worst: SummaryTrade | null
   journeys: SummaryJourney[]
-  /** One per session type the day was traded in that has a stored score (Replay, Stepwise, Paper, Real order); empty when none. */
+  /** The stored score of this card's symbol and session type (at most one); empty when none yet. */
   scores: SummaryScore[]
+  /** The date's note: only on the first card of the date. */
   note: SummaryNote | null
 }
 export interface DaySummary { days: SummaryDay[]; total_days: number; truncated: boolean }

@@ -22,7 +22,19 @@ def kind_for(date, mode=None):
         return "paper" if date == datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat() else "sim"
     if mode not in ("paper", "sim", "replay", "stepwise"):
         raise ValueError("Practice wallet mode must be paper, replay or stepwise")
-    return "paper" if mode == "paper" else "sim"
+    # Replay, Stepwise and Paper each have their own dated wallet (sim:<date>, stepwise:<date>, paper:<date>).
+    return {"paper": "paper", "stepwise": "stepwise"}.get(mode, "sim")
+
+
+def kind_for_session_type(session_type):
+    """Wallet kind a new session of this type uses: Paper, Stepwise and Replay (``sim``) each have their own."""
+    return {"paper": "paper", "stepwise": "stepwise"}.get(session_type, "sim")
+
+
+def ledger_kind_of(ledger_id, default="sim"):
+    """``sim`` / ``stepwise`` / ``paper`` from a ledger id such as ``stepwise:2026-11-10``."""
+    prefix = (ledger_id or "").split(":", 1)[0]
+    return prefix if prefix in ("sim", "stepwise", "paper") else default
 
 
 def table():
@@ -111,6 +123,7 @@ def blocked(user, date, kind):
             continue
         ledger = getattr(session, "wallet_ledger_id", None)
         if not ledger:
+            # A session saved before Stepwise had its own wallet has no ledger id and used the Replay one.
             session_kind = "paper" if session.session_type == "paper" else "sim"
             ledger = f"{session_kind}:{session.date}"
         if ledger == target:
@@ -118,25 +131,25 @@ def blocked(user, date, kind):
     return None
 
 
-def begin_start(user, date):
-    """Revision handoff makes a Replay start and reset mutually exclusive."""
-    read(user, date, "sim")
+def begin_start(user, date, kind="sim"):
+    """Revision handoff makes a Replay / Stepwise start and reset mutually exclusive."""
+    read(user, date, kind)
     try:
-        record = table().update_item(Key={"user_id": user, "ledger_id": f"sim:{date}"},
+        record = table().update_item(Key={"user_id": user, "ledger_id": f"{kind}:{date}"},
             UpdateExpression="ADD activity_revision :one", ExpressionAttributeValues={":one": 1},
             ReturnValues="ALL_NEW")["Attributes"]
         # A reset can complete between initialization and this revision claim.
         from app.services import wallet_service
-        wallet_service._ledgers[(user, f"sim:{date}")] = float(record["current_balance"])
+        wallet_service._ledgers[(user, f"{kind}:{date}")] = float(record["current_balance"])
         return int(record["activity_revision"])
     except Exception as exc:
         storage_error(exc)
 
 
-def confirm_start(user, date, revision):
+def confirm_start(user, date, revision, kind="sim"):
     # The provisional session must already be durably visible before this CAS.
     try:
-        table().update_item(Key={"user_id": user, "ledger_id": f"sim:{date}"},
+        table().update_item(Key={"user_id": user, "ledger_id": f"{kind}:{date}"},
             UpdateExpression="ADD activity_revision :one", ConditionExpression="activity_revision = :revision",
             ExpressionAttributeValues={":one": 1, ":revision": revision})
     except ClientError as exc:

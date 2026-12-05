@@ -69,7 +69,7 @@ The spec defines the OHLC data format as `NIFTY-dd-mm-yyyy.pickle` — a Python 
 
 2. **Portability**: Pickle is a Python-specific binary format. It cannot be read by the frontend directly, cannot be inspected with standard tools, and is not guaranteed to be forward-compatible across pandas or Python versions (a pickle created with pandas 1.x may fail to load in pandas 2.x).
 
-**Recommendation**: Convert the source pickle to a well-defined, safe format before the data/ directory is committed or used. Parquet (efficient, typed, language-agnostic) or JSON Lines are both appropriate. If the pickle file is the only available source format, add a one-time conversion script at `scripts/convert_data.py` that reads the pickle and writes a `.parquet` or `.json` file, and only the converted file is loaded by the backend at runtime. Never call `pd.read_pickle()` in production code paths.
+**Recommendation**: Convert the source pickle to a well-defined, safe format before the data/ directory is committed or used. Parquet (efficient, typed, language-agnostic) or JSON Lines are both appropriate. If the pickle file is the only available source format, add a one-time conversion script (`scripts/convert_data.py`, never built; data is read as pickle and parquet by `data_loader.py`) that reads the pickle and writes a `.parquet` or `.json` file, and only the converted file is loaded by the backend at runtime. Never call `pd.read_pickle()` in production code paths.
 
 ---
 

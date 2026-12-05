@@ -329,7 +329,26 @@ def test_broker_edit_cannot_bypass_unconfirmed_split(monkeypatch,setup):
         asyncio.run(sync_order_edit_async(session,order.model_copy(deep=True),OrderType.LIMIT))
 
 
-def test_atomic_pair_on_local_dynamodb(monkeypatch,setup):
+@pytest.fixture
+def orders_table():
+    """Real DynamoDB Local needs the Orders table; create it when missing and drop it afterwards only if created here."""
+    from app.config import USE_DYNAMODB_LOCAL
+    from app.services.db import get_dynamodb_client
+    if not USE_DYNAMODB_LOCAL:
+        pytest.skip('Local DynamoDB integration only')
+    client=get_dynamodb_client()
+    created='Orders' not in client.list_tables()['TableNames']
+    if created:
+        client.create_table(TableName='Orders',BillingMode='PAY_PER_REQUEST',
+            KeySchema=[{'AttributeName':'session_id','KeyType':'HASH'},{'AttributeName':'order_id','KeyType':'RANGE'}],
+            AttributeDefinitions=[{'AttributeName':'session_id','AttributeType':'S'},{'AttributeName':'order_id','AttributeType':'S'}])
+        client.get_waiter('table_exists').wait(TableName='Orders')
+    yield
+    if created:
+        client.delete_table(TableName='Orders')
+
+
+def test_atomic_pair_on_local_dynamodb(monkeypatch,setup,orders_table):
     from app.config import USE_DYNAMODB_LOCAL
     from app.services.db import get_dynamodb_resource
     if not USE_DYNAMODB_LOCAL:
@@ -351,7 +370,7 @@ def test_atomic_pair_on_local_dynamodb(monkeypatch,setup):
             table.delete_item(Key={'session_id':session.session_id,'order_id':part.order_id})
 
 
-def test_atomic_conflict_does_not_create_child(monkeypatch,setup):
+def test_atomic_conflict_does_not_create_child(monkeypatch,setup,orders_table):
     from app.config import USE_DYNAMODB_LOCAL
     from app.services.db import get_dynamodb_resource
     if not USE_DYNAMODB_LOCAL:

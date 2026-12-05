@@ -70,16 +70,33 @@ def test_an_open_trade_is_not_counted_in_the_totals():
     assert card["symbols"][0]["trades"] == 1
 
 
-def test_symbols_modes_and_one_journey_per_mode():
-    cycles = day(D1, trade(1, 0, +5), trade(2, 300, -2)) + day(D1, trade(3, 0, +3), session_id="s2", symbol="BANKNIFTY") \
+def test_a_date_is_a_card_per_session_type_and_symbol_listed_one_after_the_other():
+    # Real NIFTY (3 trades), Real BANKNIFTY (1) and a Paper NIFTY (1) on one date: three cards, never added together.
+    cycles = day(D1, trade(1, 0, +5), trade(2, 300, -2), trade(5, 600, +1), mode="real") + day(D1, trade(3, 0, +3), session_id="s2", symbol="BANKNIFTY", mode="real") \
         + day(D1, trade(4, 0, +1), session_id="s3", mode="paper")
-    card = svc.build_days(cycles)["days"][0]
-    assert [(s["symbol"], s["trades"], s["modes"], s["session_ids"]) for s in card["symbols"]] == [
-        ("NIFTY", 3, ["paper", "sim"], ["s1", "s3"]), ("BANKNIFTY", 1, ["sim"], ["s2"])]
-    assert [j["mode"] for j in card["journeys"]] == ["paper", "sim"]
-    sim = next(j for j in card["journeys"] if j["mode"] == "sim")
-    assert sim["completed"] == 3 and sim["net_pnl"] == pytest.approx(50 - 20 + 30)
-    assert "sizing" not in sim and sim["points"], "the journey is the chart's data, without the sizing block"
+    cards = svc.build_days(cycles)["days"]
+    assert [(c["date"], c["mode"], c["symbol"], c["totals"]["trades"]) for c in cards] == [(D1, "real", "NIFTY", 3), (D1, "real", "BANKNIFTY", 1), (D1, "paper", "NIFTY", 1)]
+    assert len({c["key"] for c in cards}) == 3
+    assert [[s["symbol"] for s in c["symbols"]] for c in cards] == [["NIFTY"], ["BANKNIFTY"], ["NIFTY"]]
+    assert [(c["symbols"][0]["modes"], c["symbols"][0]["session_ids"]) for c in cards] == [(["real"], ["s1"]), (["real"], ["s2"]), (["paper"], ["s3"])]
+    first = cards[0]
+    assert [j["mode"] for j in first["journeys"]] == ["real"] and first["journeys"][0]["completed"] == 3
+    assert first["journeys"][0]["net_pnl"] == pytest.approx(50 - 20 + 10) and "sizing" not in first["journeys"][0] and first["journeys"][0]["points"]
+    assert sum(c["totals"]["net_pnl"] for c in cards[:2]) != cards[2]["totals"]["net_pnl"]
+    assert svc.build_days(cycles)["total_days"] == 1
+
+
+def test_a_cards_score_is_its_own_symbols_and_the_note_is_on_the_first_card_only():
+    cycles = day(D1, trade(1, 0, +5), mode="real") + day(D1, trade(3, 0, +3), session_id="s2", symbol="BANKNIFTY", mode="real") + day(D1, trade(4, 0, +1), session_id="s3", mode="paper")
+    stored = {D1: [{"mode": "real", "symbol": "NIFTY", "score": 81, "limit_source": "saved", "partial": False},
+                   {"mode": "real", "score": 40, "limit_source": "saved", "partial": False},
+                   {"mode": "paper", "score": 66, "limit_source": "saved", "partial": False}]}
+    note = {D1: {"date": D1, "context": "Trend day", "went_well": "", "to_improve": "", "specific_points": ""}}
+    cards = {(c["mode"], c["symbol"]): c for c in svc.build_days(cycles, stored, note)["days"]}
+    assert [r["score"] for r in cards[("real", "NIFTY")]["scores"]] == [81]
+    assert cards[("real", "BANKNIFTY")]["scores"] == [], "a whole-type score is not shared when the type has two symbols"
+    assert [r["score"] for r in cards[("paper", "NIFTY")]["scores"]] == [66], "a type with one symbol uses the whole-type score"
+    assert [c["note"] is not None for c in svc.build_days(cycles, stored, note)["days"]] == [True, False, False]
 
 
 def test_days_come_newest_first_and_older_ones_are_cut_off():
@@ -123,13 +140,13 @@ def test_the_service_asks_for_own_intraday_cycles_only_and_looks_up_scores_and_n
 
     ranges = {}
     monkeypatch.setattr(performance_service, "load_cycles", load)
-    monkeypatch.setattr(day_score_service, "list_scores", lambda user, start, end: ranges.update(scores=(user, start, end)) or [{"date": D1, "mode": "sim", "score": 70, "limit_source": "saved", "partial": False}])
+    monkeypatch.setattr(day_score_service, "list_scores", lambda user, start, end, *a, by_symbol=False: ranges.setdefault("score_reads", []).append((user, start, end, by_symbol)) or ([] if by_symbol else [{"date": D1, "mode": "sim", "score": 70, "limit_source": "saved", "partial": False}]))
     monkeypatch.setattr(day_notes_service, "notes_between", lambda user, start, end: ranges.update(notes=(user, start, end)) or {D2: {"date": D2, "context": "Trend day", "went_well": "", "to_improve": "", "specific_points": ""}})
     result = svc.day_summary("alice", {"symbol": "NIFTY", "session_type": "sim", "start_date": D1, "end_date": D3, "trading_style": "swing", "include_shared": True})
     assert asked["trading_style"] == "intraday" and asked["include_shared"] is False and asked["include_practice"] is False
     assert asked["symbol"] == "NIFTY" and asked["session_type"] == "sim" and asked["user"] == "alice"
     assert [d["date"] for d in result["days"]] == [D2, D1], "someone else's shared trades are not in the Summary"
-    assert ranges == {"scores": ("alice", D1, D2), "notes": ("alice", D1, D2)}
+    assert ranges["score_reads"] == [("alice", D1, D2, False), ("alice", D1, D2, True)] and ranges["notes"] == ("alice", D1, D2)
     assert result["days"][1]["scores"][0]["score"] == 70 and result["days"][1]["scores"][0]["mode"] == "sim" and result["days"][0]["note"]["context"] == "Trend day"
 
 
@@ -174,7 +191,7 @@ def stubbed(monkeypatch):
         return cycles
 
     monkeypatch.setattr(performance_service, "load_cycles", load)
-    monkeypatch.setattr(day_score_service, "list_scores", lambda user, start, end: [])
+    monkeypatch.setattr(day_score_service, "list_scores", lambda user, start, end, *a, by_symbol=False: [])
     monkeypatch.setattr(day_notes_service, "notes_between", lambda user, start, end: {})
     return seen
 

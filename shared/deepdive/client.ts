@@ -20,6 +20,7 @@ const diveBody = (ref: DiveRef) => ({ category: ref.category, strategy: ref.stra
 export function createDeepDiveClient(request: DeepDiveRequest): DeepDiveApi {
   return {
     listDives: async () => (await request<{ dives: DiveSummary[] }>('deep-dive/dives', 'GET')).dives,
+    holidays: async () => (await request<{ holidays: string[] }>('deep-dive/holidays', 'GET')).holidays,
     getDive: (ref, ownerId) => request('deep-dive/dive' + query({ ...diveBody(ref), owner_id: ownerId }), 'GET'),
     getStats: (ref, side, ownerId) => request('deep-dive/stats' + query({ ...diveBody(ref), side, owner_id: ownerId }), 'GET'),
     getStatsAll: async () => (await request<{ dives: StatsAllEntry[] }>('deep-dive/stats/all', 'GET')).dives,

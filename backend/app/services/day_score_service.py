@@ -18,6 +18,9 @@ straight line. Every number lives in ``CONFIG`` below, in one place, so it can b
 
 A day is scored **per session type**: Paper, Real, Replay (``sim``) and Stepwise each on their own sessions of that market date (found on
 2026-11-22: a Replay run of a date next to a Paper day made the Paper day look unlabelled). Nothing is added up across types.
+The Analysis card of one symbol asks for the score of **that symbol** as well (``symbol``): a Real NIFTY card is scored on the Real NIFTY
+sessions only, so it does not wait for the Real SENSEX trades to be labelled (2026-12-01). Without ``symbol`` the score covers every symbol
+of the type, as before (the Stats trend and the Summary use that one).
 
 The result is stored per user, date and type (``DayScores``, created lazily, sort key ``<date>#<type>``) with a fingerprint of the trades and labels it was computed from,
 so it is recomputed when a fill, a label or a setting of the score changes, and served from the table otherwise. Nothing here changes a
@@ -32,10 +35,12 @@ import math
 import re
 from datetime import datetime, timezone
 
+from app.services.pattern_names import label_pattern
+
 logger = logging.getLogger(__name__)
 
 TABLE = "DayScores"
-CONFIG_VERSION = 2  # 2: a score is per session type, not per date
+CONFIG_VERSION = 4  # 4: a score can be for one symbol; 3: the repeat-entry rule compares category + strategy; 2: a score is per session type, not per date
 
 #: The session types a day is scored for, in the order they are listed.
 MODES = ("sim", "stepwise", "paper", "real")
@@ -134,13 +139,31 @@ def clean_mode(value) -> str:
     return text
 
 
-def _row_key(date: str, mode: str) -> str:
-    return f"{date}#{mode}"
+def clean_symbol(value) -> str | None:
+    """The symbol a score is limited to (``None``: every symbol of the type)."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if len(text) > 40 or "#" in text:
+        raise ValueError("The symbol must be at most 40 characters and must not contain '#'")
+    return text
+
+
+def _row_key(date: str, mode: str, symbol: str | None = None) -> str:
+    return f"{date}#{mode}#{symbol}" if symbol else f"{date}#{mode}"
 
 
 def _split_key(key: str) -> tuple[str, str | None]:
+    """``(date, type)`` of a date-wide row; a row of one symbol (``<date>#<type>#<symbol>``) has no type here (see ``_split_symbol_key``)."""
     date, _, mode = str(key).partition("#")
     return date, (mode if mode in MODES else None)
+
+
+def _split_symbol_key(key: str) -> tuple[str, str | None, str | None]:
+    """``(date, type, symbol)`` of a one-symbol row; the type and symbol are ``None`` for any other row."""
+    date, _, rest = str(key).partition("#")
+    mode, _, symbol = rest.partition("#")
+    return (date, mode, symbol) if mode in MODES and symbol else (date, None, None)
 
 
 # ── Small helpers ────────────────────────────────────────────────────────────
@@ -173,7 +196,7 @@ def _contract(cycle) -> tuple:
 
 def _strategy(cycle) -> str | None:
     label = cycle.get("label") or {}
-    return (label.get("expected_strategy") or "").strip() or None
+    return label_pattern(label, "expected") or None
 
 
 def closed_in_order(cycles) -> list[dict]:
@@ -429,11 +452,13 @@ def session_mode(session: dict) -> str:
     return str(session.get("session_type") or "sim")
 
 
-def _day_sessions(user_id: str, date: str, mode: str | None = None) -> list[dict]:
-    """The user's own intraday sessions of a market date (no swing, no practice, one per broker projection), of one session type when ``mode`` is given."""
+def _day_sessions(user_id: str, date: str, mode: str | None = None, symbol: str | None = None) -> list[dict]:
+    """The user's own intraday sessions of a market date (no swing, no practice, one per broker projection), of one session type when ``mode`` is given and of one symbol when ``symbol`` is."""
     owners, kept = set(), []
     for session in _user_session_rows(user_id):
         if _skip_reason(session, user_id, date) or (mode is not None and session_mode(session) != mode):
+            continue
+        if symbol is not None and str(session.get("symbol") or "").strip() != symbol:
             continue
         owner = session.get("broker_projection_id") or session["session_id"]
         if owner in owners:
@@ -453,13 +478,15 @@ def session_limit(session: dict) -> tuple[float, str]:
     return LEGACY_GUARDRAIL_LIMIT_PCT, "estimated"
 
 
-def _fingerprint(date: str, sessions: list[dict], cycles: list[dict], mode: str | None = None) -> str:
+def _fingerprint(date: str, sessions: list[dict], cycles: list[dict], mode: str | None = None, symbol: str | None = None) -> str:
     parts = [CONFIG_VERSION, json.dumps(CONFIG, sort_keys=True, default=str), date, mode, LEGACY_GUARDRAIL_LIMIT_PCT]
+    if symbol:
+        parts.append(symbol)
     parts += [(s["session_id"], str(session_limit(s))) for s in sessions]
     for c in sorted(cycles, key=lambda c: c["cycle_id"]):
         label = c.get("label") or {}
         parts.append((c["cycle_id"], c.get("state"), round(float(c.get("net_pnl", 0)), 4), c.get("entry_time"), c.get("exit_time"), len(c.get("entries", [])),
-                      label.get("expected_strategy"), bool(label)))
+                      label_pattern(label, "expected"), bool(label)))
     return hashlib.sha256(repr(parts).encode()).hexdigest()[:32]
 
 
@@ -485,18 +512,18 @@ def _unlabelled_by_session(sessions: list[dict], closed: list[dict]) -> list[dic
 
 # ── Diagnostics ──────────────────────────────────────────────────────────────
 
-_LOGGED: dict[tuple[str, str, str | None], str] = {}
+_LOGGED: dict[tuple[str, str, str | None, str | None], str] = {}
 
 
 def _short(value) -> str:
     return str(value)[:10] if value is not None else ""
 
 
-def _log_day(user_id: str, day: str, sessions: list[dict], cycles_by_session: dict[str, list[dict]], result: dict, mode: str | None = None) -> None:
+def _log_day(user_id: str, day: str, sessions: list[dict], cycles_by_session: dict[str, list[dict]], result: dict, mode: str | None = None, symbol: str | None = None) -> None:
     """One ``DAYSCORE-DIAG`` line in the backend log for a day that cannot be scored yet (or is scored): which sessions were read and
     which were left out and why, how many closed trades each has against the round trips Label Trades shows and the label rows saved,
     and exactly which closed trades have no label. Written once per change of the day's data; never raises, never changes a score."""
-    key = (user_id, day, mode)
+    key = (user_id, day, mode, symbol)
     if _LOGGED.get(key) == result.get("fingerprint"):
         return
     _LOGGED[key] = result.get("fingerprint")
@@ -545,25 +572,27 @@ def _log_day(user_id: str, day: str, sessions: list[dict], cycles_by_session: di
         logger.exception("DAYSCORE-DIAG failed for %s", day)
 
 
-def compute_day(user_id: str, date: str, mode: str | None = None, *, load_frame=None) -> dict:
-    """Scores a market date from scratch (no cache): ``status`` is ``no_trades``, ``pending_labels`` (some closed trade has no label yet) or ``scored``."""
+def compute_day(user_id: str, date: str, mode: str | None = None, *, symbol: str | None = None, load_frame=None) -> dict:
+    """Scores a market date from scratch (no cache): ``status`` is ``no_trades``, ``pending_labels`` (some closed trade has no label yet) or ``scored``.
+    With ``symbol`` only that symbol's sessions are read (and only its trades need a label)."""
     from app.services import performance_service
     day = clean_date(date)
     mode = clean_mode(mode) if mode is not None else None
-    sessions = _day_sessions(user_id, day, mode)
+    symbol = clean_symbol(symbol)
+    sessions = _day_sessions(user_id, day, mode, symbol)
     cycles: list[dict] = []
     by_session: dict[str, list[dict]] = {}
     for session in sessions:
         by_session[session["session_id"]] = performance_service.load_session_cycles(session)
         cycles.extend(by_session[session["session_id"]])
     closed = closed_in_order(cycles)
-    base = {"date": day, "mode": mode, "sessions": len(sessions), "closed": len(closed), "labelled": sum(1 for c in closed if c.get("label")), "config_version": CONFIG_VERSION}
-    fingerprint = _fingerprint(day, sessions, cycles, mode)
+    base = {"date": day, "mode": mode, **({"symbol": symbol} if symbol else {}), "sessions": len(sessions), "closed": len(closed), "labelled": sum(1 for c in closed if c.get("label")), "config_version": CONFIG_VERSION}
+    fingerprint = _fingerprint(day, sessions, cycles, mode, symbol)
     if not closed:
         return {**base, "status": "no_trades", "score": None, "fingerprint": fingerprint}
     if base["labelled"] < len(closed):
         pending = {**base, "status": "pending_labels", "score": None, "fingerprint": fingerprint, "unlabelled": _unlabelled_by_session(sessions, closed)}
-        _log_day(user_id, day, sessions, by_session, pending, mode)
+        _log_day(user_id, day, sessions, by_session, pending, mode, symbol)
         return pending
     limits = [session_limit(s) for s in sessions]
     limit_pct = min(pct for pct, _ in limits)
@@ -587,8 +616,8 @@ def day_cycles_flags(user_id: str, date: str) -> dict[str, list[str]]:
 
 # ── Stored scores ────────────────────────────────────────────────────────────
 
-def _stored(user_id: str, date: str, mode: str) -> dict | None:
-    row = _table().get_item(Key={"user_id": user_id, "date": _row_key(date, mode)}).get("Item")
+def _stored(user_id: str, date: str, mode: str, symbol: str | None = None) -> dict | None:
+    row = _table().get_item(Key={"user_id": user_id, "date": _row_key(date, mode, symbol)}).get("Item")
     if not row:
         return None
     try:
@@ -597,32 +626,33 @@ def _stored(user_id: str, date: str, mode: str) -> dict | None:
         return None
 
 
-def get_day_score(user_id: str, date: str, mode: str, *, load_frame=None) -> dict:
-    """The score of a market date for one session type: the stored one when the trades, labels and score settings have not changed since, else recomputed and stored.
+def get_day_score(user_id: str, date: str, mode: str, *, symbol: str | None = None, load_frame=None) -> dict:
+    """The score of a market date for one session type (and one symbol when ``symbol`` is given): the stored one when the trades, labels and score settings have not changed since, else recomputed and stored.
 
     A day that cannot be scored yet (no trades, or labels still missing) is returned, not stored.
     """
-    day, kind = clean_date(date), clean_mode(mode)
+    day, kind, only = clean_date(date), clean_mode(mode), clean_symbol(symbol)
     from app.services import performance_service
-    sessions = _day_sessions(user_id, day, kind)
+    sessions = _day_sessions(user_id, day, kind, only)
     cycles = [c for s in sessions for c in performance_service.load_session_cycles(s)]
-    fingerprint = _fingerprint(day, sessions, cycles, kind)
-    stored = _stored(user_id, day, kind)
+    fingerprint = _fingerprint(day, sessions, cycles, kind, only)
+    stored = _stored(user_id, day, kind, only)
     if stored and stored.get("fingerprint") == fingerprint:
         return stored
-    result = compute_day(user_id, day, kind, load_frame=load_frame)
+    result = compute_day(user_id, day, kind, symbol=only, load_frame=load_frame)
     result["computed_at"] = _now()
     if result["status"] == "scored":
-        _table().put_item(Item={"user_id": user_id, "date": _row_key(day, kind), "payload": json.dumps(result, default=str), "score": int(result["score"]), "computed_at": result["computed_at"]})
+        _table().put_item(Item={"user_id": user_id, "date": _row_key(day, kind, only), "payload": json.dumps(result, default=str), "score": int(result["score"]), "computed_at": result["computed_at"]})
     elif stored:
-        _table().delete_item(Key={"user_id": user_id, "date": _row_key(day, kind)})  # the day is no longer scorable (a label was removed): drop the old score
+        _table().delete_item(Key={"user_id": user_id, "date": _row_key(day, kind, only)})  # the day is no longer scorable (a label was removed): drop the old score
     return result
 
 
-def list_scores(user_id: str, start: str | None = None, end: str | None = None, mode: str | None = None) -> list[dict]:
+def list_scores(user_id: str, start: str | None = None, end: str | None = None, mode: str | None = None, *, by_symbol: bool = False) -> list[dict]:
     """The stored scores in a date range, oldest first, as ``{date, mode, score, limit_source, partial, computed_at}`` (no recompute), of one session type when ``mode`` is given.
 
     Rows from before scores were per type (a plain date as the key) are left out: they were date-wide and are scored again per type.
+    The default lists the scores that cover every symbol of a type; ``by_symbol`` lists the one-symbol scores instead (each row has a ``symbol``).
     """
     from boto3.dynamodb.conditions import Key
     from app.services.performance_service import query_all
@@ -632,16 +662,19 @@ def list_scores(user_id: str, start: str | None = None, end: str | None = None, 
     rows = query_all(_table(), KeyConditionExpression=Key("user_id").eq(user_id) & Key("date").between(lo, f"{hi}#~"))
     out = []
     for row in rows:
-        day, row_mode = _split_key(row["date"])
+        if by_symbol:
+            day, row_mode, row_symbol = _split_symbol_key(row["date"])
+        else:
+            (day, row_mode), row_symbol = _split_key(row["date"]), None
         if row_mode is None or (kind is not None and row_mode != kind):
             continue
         try:
             payload = json.loads(row["payload"])
         except (KeyError, ValueError):
             continue
-        out.append({"date": day, "mode": row_mode, "score": int(row["score"]), "limit_source": payload.get("limit_source"), "partial": bool(payload.get("drawdown", {}).get("partial")),
-                    "computed_at": row.get("computed_at")})
-    return sorted(out, key=lambda r: (r["date"], MODES.index(r["mode"])))
+        out.append({"date": day, "mode": row_mode, **({"symbol": row_symbol} if by_symbol else {}), "score": int(row["score"]), "limit_source": payload.get("limit_source"),
+                    "partial": bool(payload.get("drawdown", {}).get("partial")), "computed_at": row.get("computed_at")})
+    return sorted(out, key=lambda r: (r["date"], MODES.index(r["mode"]), r.get("symbol") or ""))
 
 
 def session_day_modes(user_id: str, start: str | None = None, end: str | None = None, mode: str | None = None) -> list[tuple[str, str]]:

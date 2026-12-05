@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// The Analysis Summary: a card per day (figures, journey, note only when written), the day's charts on demand, and the deck.
+// The Analysis Summary: a card per date, session type and symbol (figures, journey, note only when written), its charts on demand, and the deck.
 const open = async (page: Page, query = "") => {
   const errors: string[] = [];
   page.on("pageerror", (error: Error) => errors.push(error.message));
@@ -12,52 +12,66 @@ const open = async (page: Page, query = "") => {
 const requests = (page: Page) => page.evaluate(() => (window as any).requests as Array<{ method: string; url: string }>);
 
 for (const renderer of ["lightweight", "kline"] as const) {
-  test(`Summary (${renderer}): cards newest first with figures, journey, best and worst, the note only when written`, async ({ page }) => {
+  test(`Summary (${renderer}): cards newest first (a card per symbol of a date) with figures, journey, best and worst, the note only on a date's first card`, async ({ page }) => {
     const errors = await open(page, `?renderer=${renderer}`);
     const cards = page.getByTestId("summary-card");
-    await expect(cards).toHaveCount(3);
+    await expect(cards).toHaveCount(5);
     await expect(cards.nth(0)).toHaveAttribute("data-date", "2026-10-16");
-    await expect(cards.nth(2)).toHaveAttribute("data-date", "2026-10-14");
+    await expect(cards.nth(1)).toHaveAttribute("data-date", "2026-10-16");
+    await expect(cards.nth(4)).toHaveAttribute("data-date", "2026-10-14");
     await expect(page.getByTestId("summary-headline")).toContainText("3 days · 6 closed trades · net ₹390 · 2 up, 1 down");
     const first = cards.nth(0);
     await expect(first.getByRole("heading", { name: /Friday,? 16 Oct 2026/ })).toBeVisible();
-    await expect(first.getByTestId("day-net")).toHaveText("₹380");
-    await expect(first.getByLabel("Strategies of the day").getByRole("row")).toHaveCount(3); // header + Breakout + Unlabelled
-    await expect(first.getByTestId("label-info")).toContainText("Labelled 2 of 3 · plan followed 2 of 2 · 1 still to label");
+    await expect(first).toContainText("Replay · NIFTY");
+    await expect(first.getByTestId("day-net")).toHaveText("₹500");
+    await expect(first.getByLabel("Strategies of the day").getByRole("row")).toHaveCount(2); // header + Breakout
+    await expect(first.getByTestId("label-info")).toContainText("Labelled 2 of 2 · plan followed 2 of 2");
     await expect(first.getByText("Best trade").locator("..")).toContainText("₹400");
-    await expect(first.getByText("Worst trade").locator("..")).toContainText("BANKNIFTY");
     await expect(first.getByTestId("day-score-badge")).toHaveText("Score 68");
     await expect(first.getByTestId("day-note")).toContainText("Gap-up open, trend day");
     await expect(first.getByRole("img", { name: "Cumulative completed-trade net P&L" })).toBeVisible();
-    // 15 Oct: one trade still open and not counted; no note, so no note section; a score of 82.
+    // The second card of the date is the other symbol, on its own: its own figures, no score yet, and the date's note is not repeated.
+    await expect(cards.nth(1)).toContainText("Replay · BANKNIFTY");
+    await expect(cards.nth(1).getByTestId("day-net")).toHaveText("−₹120");
+    await expect(cards.nth(1).getByText("Worst trade").locator("..")).toContainText("BANKNIFTY");
+    await expect(cards.nth(1)).toContainText("no score yet");
     await expect(cards.nth(1).getByTestId("day-note")).toHaveCount(0);
-    await expect(cards.nth(1)).toContainText("+1 open");
-    await expect(cards.nth(1).getByTestId("day-score-badge")).toHaveText("Score 82");
-    // 14 Oct: no best trade, no score yet, no note.
-    await expect(cards.nth(2)).toContainText("no score yet");
-    await expect(cards.nth(2).getByText("Best trade").locator("..")).toContainText("None");
+    // 15 Oct NIFTY: one trade still open and not counted; no note; a score of 82.
     await expect(cards.nth(2).getByTestId("day-note")).toHaveCount(0);
+    await expect(cards.nth(2)).toContainText("+1 open");
+    await expect(cards.nth(2).getByTestId("day-score-badge")).toHaveText("Score 82");
+    // 14 Oct: no best trade, no score yet, no note.
+    await expect(cards.nth(4)).toContainText("no score yet");
+    await expect(cards.nth(4).getByText("Best trade").locator("..")).toContainText("None");
+    await expect(cards.nth(4).getByTestId("day-note")).toHaveCount(0);
     // Closed cards load no charts.
     const sent = (await requests(page)).map((r) => r.url);
     expect(sent.some((u) => u.includes("browse/history"))).toBe(false);
     expect(errors).toEqual([]);
   });
 
-  test(`Summary (${renderer}): opening a card loads its daily chart and the day's chart with the Notes drawings, read only`, async ({ page }) => {
+  test(`Summary (${renderer}): opening a card loads the day's chart with the Notes drawings, read only, and Day and Week are intervals of its Underlying chart`, async ({ page }) => {
     const errors = await open(page, `?renderer=${renderer}`);
     const first = page.getByTestId("summary-card").first();
     await first.getByRole("button", { name: "Show charts" }).click();
-    await expect(first.getByTestId("daily-chart")).toBeVisible();
-    await expect(first.getByTestId("daily-chart")).toContainText("BANKNIFTY · daily");
+    // No static daily chart: Day and Week are intervals of the Underlying chart, read only when chosen.
+    await expect(first.getByTestId("daily-chart")).toHaveCount(0);
+    expect((await requests(page)).some((r) => r.url.includes("browse/history"))).toBe(false);
     const day = first.getByLabel("Charts for 2026-10-16");
-    await expect(day.getByRole("navigation", { name: "Symbol" }).getByRole("button")).toHaveText(["BANKNIFTY", "NIFTY"]);
+    // The card's own symbol and session type only: no symbol tabs, and the other card's session is never read.
+    await expect(day.getByRole("navigation", { name: "Symbol" })).toHaveCount(0);
     await expect(day.locator(".analysis-panels, .desktop-analysis-chart, canvas").first()).toBeVisible({ timeout: 15000 });
-    await day.getByRole("button", { name: "NIFTY", exact: true }).click();
-    await expect(first.getByTestId("daily-chart")).toContainText("NIFTY · daily");
+    expect((await requests(page)).filter((r) => r.url.includes("/api/analysis/sessions/s2"))).toEqual([]);
+    const interval = day.getByLabel("Candle interval");
+    expect(await interval.first().locator("option").allTextContents()).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "Day", "Week"]);
+    expect(await interval.count()).toBe(1); // the CE / PE pane, if any, has no Day or Week
+    await interval.selectOption({ label: "Day" });
+    await expect(day.locator("canvas").first()).toBeVisible({ timeout: 15000 });
+    await expect.poll(async () => (await requests(page)).some((r) => r.url.includes("browse/history") && r.url.includes("interval=1440"))).toBe(true);
+    await interval.selectOption({ label: "Week" });
+    await expect.poll(async () => (await requests(page)).some((r) => r.url.includes("browse/history") && r.url.includes("interval=10080"))).toBe(true);
+    await expect(first.getByTestId("daily-chart")).toHaveCount(0);
     const sent = await requests(page);
-    const daily = sent.find((r) => r.url.includes("browse/history"))!;
-    expect(daily.url).toContain("interval=1440");
-    expect(daily.url).toContain("days=90");
     expect(sent.some((r) => r.url.includes("drawings") && decodeURIComponent(r.url).includes("notes:2026-10-16"))).toBe(true); // the day's Notes drawings
     expect(sent.filter((r) => r.url.includes("/drawings") && r.method !== "GET")).toEqual([]); // the Summary only reads them
     await first.getByRole("button", { name: "Hide charts" }).click();
@@ -66,38 +80,44 @@ for (const renderer of ["lightweight", "kline"] as const) {
   });
 }
 
-test("Summary: the deck steps through the days with the buttons, arrow keys and the strip, and keeps the symbol tab", async ({ page }) => {
+test("Summary: the deck steps through the cards with the buttons, arrow keys and the strip", async ({ page }) => {
   const errors = await open(page);
   await page.getByRole("group", { name: "Summary layout" }).getByRole("button", { name: "Deck" }).click();
   const deck = page.getByTestId("summary-deck");
-  await expect(page.getByTestId("deck-date")).toContainText("16 Oct 2026"); // the newest day first
-  await expect(deck).toContainText("Day 3 of 3");
-  await expect(deck.getByRole("button", { name: "Next day" })).toBeDisabled();
-  // The day's charts are there at once; pick BANKNIFTY, then step back: the same symbol is shown on 15 Oct.
-  const tabs = deck.getByRole("navigation", { name: "Symbol" });
-  await tabs.getByRole("button", { name: "BANKNIFTY" }).click();
-  await deck.getByRole("button", { name: "Previous day" }).click();
+  // Oldest date first, a date's cards in the list's order: 14 NIFTY, 15 NIFTY, 15 BANKNIFTY, 16 NIFTY, 16 BANKNIFTY. It opens on the newest.
+  await expect(page.getByTestId("deck-date")).toContainText("16 Oct 2026");
+  await expect(deck).toContainText("Replay · BANKNIFTY · 5 of 5");
+  await expect(deck.getByRole("button", { name: "Next card" })).toBeDisabled();
+  // Like a card of the list: the day's figures on top, the charts full width below.
+  const figures = (await deck.locator(".sm-deck-side").boundingBox())!;
+  const charts = (await deck.locator(".sm-deck-main").boundingBox())!;
+  expect(figures.y + figures.height).toBeLessThanOrEqual(charts.y + 1);
+  expect(charts.width).toBeGreaterThanOrEqual(figures.width - 1);
+  await expect(deck.getByTestId("daily-chart")).toHaveCount(0);
+  await expect(deck.getByRole("navigation", { name: "Symbol" })).toHaveCount(0);
+  await deck.getByRole("button", { name: "Previous card" }).click();
+  await expect(deck).toContainText("Replay · NIFTY · 4 of 5");
+  await page.keyboard.press("ArrowLeft");
   await expect(page.getByTestId("deck-date")).toContainText("15 Oct 2026");
-  await expect(deck.getByLabel("Charts for 2026-10-15").getByRole("button", { name: "BANKNIFTY" })).toHaveAttribute("aria-pressed", "true");
-  // The arrow keys move one day; 14 Oct only has NIFTY, so the tab falls back to it; the first day stops the left arrow.
+  await expect(deck).toContainText("Replay · BANKNIFTY · 3 of 5");
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByTestId("deck-date")).toContainText("14 Oct 2026");
-  await expect(deck.getByTestId("daily-chart")).toContainText("NIFTY · daily");
+  await expect(deck).toContainText("1 of 5");
   await page.keyboard.press("ArrowLeft");
-  await expect(deck).toContainText("Day 1 of 3");
-  await expect(deck.getByRole("button", { name: "Previous day" })).toBeDisabled();
+  await expect(deck).toContainText("1 of 5");
+  await expect(deck.getByRole("button", { name: "Previous card" })).toBeDisabled();
   await page.keyboard.press("End");
-  await expect(deck).toContainText("Day 3 of 3");
-  // The strip jumps to any day and shows the day you are on.
-  await deck.getByRole("button", { name: /^2026-10-15/ }).click();
+  await expect(deck).toContainText("5 of 5");
+  // The strip jumps to any card and shows the card you are on.
+  await deck.getByRole("button", { name: /^2026-10-15 Replay NIFTY/ }).click();
   await expect(page.getByTestId("deck-date")).toContainText("15 Oct 2026");
-  await expect(deck.getByRole("button", { name: /^2026-10-15/ })).toHaveAttribute("aria-current", "true");
-  await expect(deck.getByRole("button", { name: /^2026-10-15/ })).toHaveAttribute("aria-label", /score Replay 82/);
-  // The figures and the journey sit beside the charts; the page after the first loaded its own charts only when reached.
-  await expect(deck.getByTestId("day-net")).toHaveText("₹100");
+  await expect(deck.getByRole("button", { name: /^2026-10-15 Replay NIFTY/ })).toHaveAttribute("aria-current", "true");
+  await expect(deck.getByRole("button", { name: /^2026-10-15 Replay NIFTY/ })).toHaveAttribute("aria-label", /score Replay 82/);
+  await expect(deck.getByTestId("day-net")).toHaveText("₹150");
   // Esc goes back to the list, and the choice of layout is remembered.
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("summary-card")).toHaveCount(3);
+  await expect(page.getByTestId("summary-card")).toHaveCount(5);
   await page.getByRole("group", { name: "Summary layout" }).getByRole("button", { name: "Deck" }).click();
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /Summary/ }).click();
@@ -105,15 +125,16 @@ test("Summary: the deck steps through the days with the buttons, arrow keys and 
   expect(errors).toEqual([]);
 });
 
-test("Summary: 'Open in deck' on a card starts the deck on that day", async ({ page }) => {
+test("Summary: 'Open in deck' on a card starts the deck on that card", async ({ page }) => {
   await open(page);
-  await page.getByTestId("summary-card").nth(1).getByRole("button", { name: "Open in deck" }).click();
+  await page.getByTestId("summary-card").nth(3).getByRole("button", { name: "Open in deck" }).click();
   await expect(page.getByTestId("deck-date")).toContainText("15 Oct 2026");
+  await expect(page.getByTestId("summary-deck")).toContainText("Replay · BANKNIFTY · 3 of 5");
 });
 
 test("Summary: the filters go to the server as the Stats filters, empty ones left out", async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId("summary-card")).toHaveCount(3);
+  await expect(page.getByTestId("summary-card")).toHaveCount(5);
   await page.getByLabel("Summary mode").selectOption("real");
   await page.getByLabel("Summary from").fill("2026-10-01");
   await page.getByLabel("Summary through").fill("2026-10-20");

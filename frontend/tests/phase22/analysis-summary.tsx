@@ -33,17 +33,26 @@ const point = (n: number, cumulative: number) => ({ time: base + n * 600, cycle_
 const journey = (date: string, net: number) => ({ id: `j-${date}`, date, mode: "sim", capital: 100000, sessions: 1, completed: 1, open_cycles: 0, net_pnl: net, net_pnl_pct: net / 1000, max_drawdown: 0, max_drawdown_pct: 0, points: [point(1, net)] });
 const trade = (id: string, symbol: string, net: number, strategy: string | null) => ({ cycle_id: id, session_id: "s1", mode: "sim", symbol, right: null, strike: null, direction: "LONG", entry_time: base + 120, exit_time: base + 600, net_pnl: net, pnl_pct: net / 1000, strategy });
 const symbol = (name: string, trades: number, net: number, ids: string[]) => ({ symbol: name, instrument_type: "equity", trades, net_pnl: net, modes: ["sim"], session_ids: ids });
+const strat = (rows: any[]) => rows;
+// One card per date, session type and symbol, newest date first, the larger card of a type first.
+const card = (date: string, name: string, ids: string[], rest: any) => ({ key: `${date}|sim|${name}|equity`, date, mode: "sim", symbol: name, instrument_type: "equity", ...rest });
 const days: any[] = [
-  { date: "2026-10-16", symbols: [symbol("BANKNIFTY", 1, -120, ["s2"]), symbol("NIFTY", 2, 500, ["s1"])], open_trades: 0, totals: totals(3, 2, 380, 0.38),
-    strategies: [{ strategy: "Breakout", ...totals(2, 2, 500, 0.5) }, { strategy: "Unlabelled", ...totals(1, 0, -120, -0.12) }], labels: { closed: 3, labelled: 2, plan_followed: 2, plan_not_followed: 0, plan_unknown: 0 },
-    best: trade("c1", "NIFTY", 400, "Breakout"), worst: trade("c3", "BANKNIFTY", -120, null), journeys: [journey("2026-10-16", 380)], scores: [{ mode: "sim", score: 68, limit_source: "saved", partial: false }],
-    note: { date: "2026-10-16", context: "Gap-up open, trend day", went_well: "Waited for the retest", to_improve: "", specific_points: "", updated_at: "t" } },
-  { date: "2026-10-15", symbols: [symbol("BANKNIFTY", 1, -50, ["s4"]), symbol("NIFTY", 1, 150, ["s3"])], open_trades: 1, totals: totals(2, 1, 100, 0.1),
-    strategies: [{ strategy: "Reversal", ...totals(2, 1, 100, 0.1) }], labels: { closed: 2, labelled: 2, plan_followed: 1, plan_not_followed: 1, plan_unknown: 0 },
-    best: trade("c4", "NIFTY", 150, "Reversal"), worst: trade("c5", "BANKNIFTY", -50, "Reversal"), journeys: [journey("2026-10-15", 100)], scores: [{ mode: "sim", score: 82, limit_source: "saved", partial: false }], note: null },
-  { date: "2026-10-14", symbols: [symbol("NIFTY", 1, -90, ["s5"])], open_trades: 0, totals: totals(1, 0, -90, -0.09),
+  card("2026-10-16", "NIFTY", ["s1"], { symbols: [symbol("NIFTY", 2, 500, ["s1"])], open_trades: 0, totals: totals(2, 2, 500, 0.5),
+    strategies: strat([{ strategy: "Breakout", ...totals(2, 2, 500, 0.5) }]), labels: { closed: 2, labelled: 2, plan_followed: 2, plan_not_followed: 0, plan_unknown: 0 },
+    best: trade("c1", "NIFTY", 400, "Breakout"), worst: null, journeys: [journey("2026-10-16", 500)], scores: [{ mode: "sim", score: 68, limit_source: "saved", partial: false }],
+    note: { date: "2026-10-16", context: "Gap-up open, trend day", went_well: "Waited for the retest", to_improve: "", specific_points: "", updated_at: "t" } }),
+  card("2026-10-16", "BANKNIFTY", ["s2"], { symbols: [symbol("BANKNIFTY", 1, -120, ["s2"])], open_trades: 0, totals: totals(1, 0, -120, -0.12),
+    strategies: [{ strategy: "Unlabelled", ...totals(1, 0, -120, -0.12) }], labels: { closed: 1, labelled: 0, plan_followed: 0, plan_not_followed: 0, plan_unknown: 0 },
+    best: null, worst: trade("c3", "BANKNIFTY", -120, null), journeys: [journey("2026-10-16", -120)], scores: [], note: null }),
+  card("2026-10-15", "NIFTY", ["s3"], { symbols: [symbol("NIFTY", 1, 150, ["s3"])], open_trades: 1, totals: totals(1, 1, 150, 0.15),
+    strategies: [{ strategy: "Reversal", ...totals(1, 1, 150, 0.15) }], labels: { closed: 1, labelled: 1, plan_followed: 1, plan_not_followed: 0, plan_unknown: 0 },
+    best: trade("c4", "NIFTY", 150, "Reversal"), worst: null, journeys: [journey("2026-10-15", 150)], scores: [{ mode: "sim", score: 82, limit_source: "saved", partial: false }], note: null }),
+  card("2026-10-15", "BANKNIFTY", ["s4"], { symbols: [symbol("BANKNIFTY", 1, -50, ["s4"])], open_trades: 0, totals: totals(1, 0, -50, -0.05),
+    strategies: [{ strategy: "Reversal", ...totals(1, 0, -50, -0.05) }], labels: { closed: 1, labelled: 1, plan_followed: 0, plan_not_followed: 1, plan_unknown: 0 },
+    best: null, worst: trade("c5", "BANKNIFTY", -50, "Reversal"), journeys: [journey("2026-10-15", -50)], scores: [], note: null }),
+  card("2026-10-14", "NIFTY", ["s5"], { symbols: [symbol("NIFTY", 1, -90, ["s5"])], open_trades: 0, totals: totals(1, 0, -90, -0.09),
     strategies: [{ strategy: "Unlabelled", ...totals(1, 0, -90, -0.09) }], labels: { closed: 1, labelled: 0, plan_followed: 0, plan_not_followed: 0, plan_unknown: 0 },
-    best: null, worst: trade("c6", "NIFTY", -90, null), journeys: [journey("2026-10-14", -90)], scores: [], note: null },
+    best: null, worst: trade("c6", "NIFTY", -90, null), journeys: [journey("2026-10-14", -90)], scores: [], note: null }),
 ];
 const original = window.fetch.bind(window);
 window.fetch = async (input: any, options: any = {}) => {
@@ -55,8 +64,8 @@ window.fetch = async (input: any, options: any = {}) => {
   if (path === "/api/analysis/day-summary") {
     if (params.get("fail") === "1") return json({ detail: "The day summary could not be read; retry later" }, 503);
     const wanted = url.searchParams.get("symbol");
-    const found = params.get("empty") === "1" ? [] : days.filter((day) => !wanted || day.symbols.some((s: any) => s.symbol === wanted));
-    return json({ days: found, total_days: params.get("truncated") === "1" ? 90 : found.length, truncated: params.get("truncated") === "1" });
+    const found = params.get("empty") === "1" ? [] : days.filter((day) => !wanted || day.symbol === wanted);
+    return json({ days: found, total_days: params.get("truncated") === "1" ? 90 : new Set(found.map((day: any) => day.date)).size, truncated: params.get("truncated") === "1" });
   }
   if (path === "/api/analysis/sessions") return json(sessions);
   const detail = /^\/api\/analysis\/sessions\/(s\d)$/.exec(path);
@@ -72,8 +81,17 @@ window.fetch = async (input: any, options: any = {}) => {
   if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", chart_type: "index" }, { symbol: "BANKNIFTY", chart_type: "index" }] });
   if (path === "/api/desktop/v1/chart-settings") return json({ settings: {} });
   if (path === "/api/desktop/v1/browse/history") {
-    const daily = Array.from({ length: 100 }, (_, i) => { const t = Date.parse("2026-07-01T00:00:00Z") / 1000 + i * 86400; return { time: t, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: 24040 + i * 5 }; });
-    return json({ interval: 1440, candles: daily, more: false });
+    const interval = Number(url.searchParams.get("interval"));
+    if (url.searchParams.get("before")) return json({ interval, candles: [], more: false, before: null }); // nothing older in the mock
+    // 108 days from 1 July reach 16 Oct, the card's day; the last one is a down day.
+    const start = Date.parse("2026-07-01T00:00:00Z") / 1000;
+    const daily = Array.from({ length: 108 }, (_, i) => ({ time: start + i * 86400, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: i === 107 ? 24000 + i * 5 - 20 : 24000 + i * 5 + 20, volume: 0 }));
+    if (interval === 10080) {
+      // Monday-start weeks (1 July 2026 is a Wednesday, so the first Monday is 29 June).
+      const weeks = Array.from({ length: 16 }, (_, i) => ({ time: Date.parse("2026-06-29T00:00:00Z") / 1000 + i * 7 * 86400, open: 24000 + i * 30, high: 24200 + i * 30, low: 23900 + i * 30, close: 24100 + i * 30, volume: 0 }));
+      return json({ interval, candles: weeks, more: false, before: weeks[0].time });
+    }
+    return json({ interval: 1440, candles: daily, more: true, before: daily[0].time });
   }
   if (path === "/api/desktop/v1/drawings") return json({ drawing_id: "d1", revision: 1, drawing: JSON.parse(options.body ?? "{}").drawing });
   if (path.startsWith("/api/desktop/v1/drawings")) return json({ version: 1, drawings: [] });

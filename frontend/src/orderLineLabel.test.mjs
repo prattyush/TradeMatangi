@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { exitOrderLineLabel } from './orderLineLabel.ts'
+import { exitOrderLineLabel, milestoneExitCrossesRisk } from './orderLineLabel.ts'
 
 const long = { side: 'LONG', quantity: 100, avg_entry_price: 100, entry_commission: 0 }
 
@@ -23,4 +23,13 @@ test('value mode and missing session inputs', () => {
 test('short position moves the other way', () => {
   const short = { side: 'SHORT', quantity: 50, avg_entry_price: 100, entry_commission: 0 }
   assert.equal(exitOrderLineLabel('SL', 110, 25, short, true, 10000), 'SL -2.5% | -5.0%')
+})
+
+test('Milestones: a line whose fill takes the day to half of Max loss switches to the % label', () => {
+  // capital 20000, Max loss 10%: half is -1000. Long 100 from 100, price now 110, day P&L +1000.
+  assert.equal(milestoneExitCrossesRisk(95, long, 20000, 1000, 110, 0, 10), false)
+  assert.equal(milestoneExitCrossesRisk(85, long, 20000, 1000, 110, 0, 10), true)
+  assert.equal(milestoneExitCrossesRisk(85, long, 20000, 1000, 110, 0, undefined), false)
+  assert.equal(milestoneExitCrossesRisk(85, long, 20000, undefined, 110, 0, 10), false)
+  assert.match(exitOrderLineLabel('SL', 85, 40, long, true, 20000, 1000, 110, 0), /^SL -3\.0% \| -7\.5% \| -7\.\d%$/)
 })

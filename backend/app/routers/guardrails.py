@@ -13,6 +13,8 @@ from fastapi import Depends
 
 from app.models.schemas import (
     TriggerBlockRequest,
+    SessionGuardrailToggleRequest,
+    BlockRectRequest,
     GuardRailStatusResponse,
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
@@ -40,6 +42,75 @@ def trigger_block(req: TriggerBlockRequest):
     return {"status": "blocked", "reason": reason, "until_bar": until_bar}
 
 
+def toggle_session_guardrails(session, guardrails: dict[str, bool]) -> dict[str, bool]:
+    """Apply in-session toggles (shared by the website and desktop routes). Only dynamic guardrails (Order timing) may change; nothing
+    is applied unless every name is allowed."""
+    from app.services.guardrail_service import DYNAMIC, FLAG_NAMES, guardrail_flags, set_guardrail_active
+    unknown = [name for name in guardrails if name not in FLAG_NAMES]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown guardrail: {', '.join(sorted(unknown))}")
+    fixed = [name for name in guardrails if name not in DYNAMIC]
+    if fixed:
+        raise HTTPException(status_code=409, detail=f"{', '.join(sorted(fixed))} cannot be changed during a session; change it in Settings > GuardRails for the next session")
+    for name, active in guardrails.items():
+        set_guardrail_active(session, name, active)
+    sim_svc._upsert_session_to_db(session)
+    return guardrail_flags(session)
+
+
+@router.put("/session")
+def set_session_guardrails(req: SessionGuardrailToggleRequest, user_id: str = Depends(get_request_user_id)):
+    """Switch guardrails on or off for the running session only; the saved settings are not changed."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"active": toggle_session_guardrails(session, req.guardrails)}
+
+
+def draw_block_rect(session, req: BlockRectRequest) -> dict:
+    """Start the Block Rectangle on a session (shared by the website and desktop routes)."""
+    from app.routers.trading import _get_price_for_right
+    from app.services.guardrail_service import set_block_rect
+    if getattr(session, "guardrail_ban_active", False) is True:
+        raise HTTPException(status_code=409, detail="BAN guardrail is already active")
+    if session.current_time is None:
+        raise HTTPException(status_code=400, detail="Simulation has not started yet")
+    price = _get_price_for_right(session, req.right)
+    try:
+        rect = set_block_rect(
+            session, right=req.right, strike=req.strike, expiry=req.expiry, price_min=req.price_min, price_max=req.price_max,
+            interval_secs=req.interval_secs, current_price=price if isinstance(price, (int, float)) else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sim_svc._upsert_session_to_db(session)
+    return rect
+
+
+def remove_block_rect(session) -> None:
+    from app.services.guardrail_service import clear_block_rect
+    clear_block_rect(session)
+    sim_svc._upsert_session_to_db(session)
+
+
+@router.put("/block-rect")
+def put_block_rect(req: BlockRectRequest, user_id: str = Depends(get_request_user_id)):
+    """Draw the block box for the running session (replaces the previous one)."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"block_rect": draw_block_rect(session, req)}
+
+
+@router.delete("/block-rect")
+def delete_block_rect(session_id: str, user_id: str = Depends(get_request_user_id)):
+    """Clear the block box: the user can always take their own box away."""
+    session = sim_svc.get_session(session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    remove_block_rect(session)
+    return {"block_rect": None}
+
+
 @router.get("/status")
 def get_status(session_id: str):
     """Return current guardrail state for a session."""
@@ -55,7 +126,10 @@ def get_status(session_id: str):
         and current_slot <= session.guardrail_block_until_bar
     )
 
+    from app.services.guardrail_service import guardrail_flags
     return GuardRailStatusResponse(
+        active=guardrail_flags(session),
+        block_rect=getattr(session, "block_rect", None) if isinstance(getattr(session, "block_rect", None), dict) else None,
         block_active=block_active,
         block_until_bar=session.guardrail_block_until_bar,
         ban_active=session.guardrail_ban_active,
@@ -82,6 +156,9 @@ def get_status(session_id: str):
             guardrail_maxentry_value=getattr(session, "guardrail_maxentry_value", 0.0),
             guardrail_mingap_enabled=getattr(session, "guardrail_mingap_enabled", False),
             guardrail_mingap_minutes=getattr(session, "guardrail_mingap_minutes", 5),
+            guardrail_timing_enabled=getattr(session, "guardrail_timing_enabled", False),
+            guardrail_timing_interval_min=getattr(session, "guardrail_timing_interval_min", 3),
+            guardrail_timing_window_secs=getattr(session, "guardrail_timing_window_secs", 10),
         ),
     )
 
@@ -112,6 +189,15 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
         guardrail_maxentry_value=s.get("guardrail_maxentry_value", 0.0),
         guardrail_mingap_enabled=s.get("guardrail_mingap_enabled", False),
         guardrail_mingap_minutes=s.get("guardrail_mingap_minutes", 5),
+        guardrail_timing_enabled=s.get("guardrail_timing_enabled", False),
+        guardrail_timing_interval_min=s.get("guardrail_timing_interval_min", 3),
+        guardrail_timing_window_secs=s.get("guardrail_timing_window_secs", 10),
+        guardrail_labels_sim=s.get("guardrail_labels_sim", False),
+        guardrail_labels_sim_since=s.get("guardrail_labels_sim_since", 0),
+        guardrail_labels_stepwise=s.get("guardrail_labels_stepwise", False),
+        guardrail_labels_stepwise_since=s.get("guardrail_labels_stepwise_since", 0),
+        guardrail_labels_paper=s.get("guardrail_labels_paper", False),
+        guardrail_labels_paper_since=s.get("guardrail_labels_paper_since", 0),
     )
 
 
@@ -119,6 +205,8 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
 def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(get_request_user_id)):
     """Update guardrail settings for the current user."""
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
+    from app.services.label_gate_service import stamp_label_baselines
+    stamp_label_baselines(updates, settings_svc.get_settings(user_id))
     updated = settings_svc.update_settings(user_id, updates)
     return GuardRailSettingsResponse(
         guardrail_block_bars=updated.get("guardrail_block_bars", 3),
@@ -142,4 +230,13 @@ def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(
         guardrail_maxentry_value=updated.get("guardrail_maxentry_value", 0.0),
         guardrail_mingap_enabled=updated.get("guardrail_mingap_enabled", False),
         guardrail_mingap_minutes=updated.get("guardrail_mingap_minutes", 5),
+        guardrail_timing_enabled=updated.get("guardrail_timing_enabled", False),
+        guardrail_timing_interval_min=updated.get("guardrail_timing_interval_min", 3),
+        guardrail_timing_window_secs=updated.get("guardrail_timing_window_secs", 10),
+        guardrail_labels_sim=updated.get("guardrail_labels_sim", False),
+        guardrail_labels_sim_since=updated.get("guardrail_labels_sim_since", 0),
+        guardrail_labels_stepwise=updated.get("guardrail_labels_stepwise", False),
+        guardrail_labels_stepwise_since=updated.get("guardrail_labels_stepwise_since", 0),
+        guardrail_labels_paper=updated.get("guardrail_labels_paper", False),
+        guardrail_labels_paper_since=updated.get("guardrail_labels_paper_since", 0),
     )

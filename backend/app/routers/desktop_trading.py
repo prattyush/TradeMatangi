@@ -5,6 +5,7 @@ existing simulation, order, strategy, wallet, and trade services as the source
 of truth for Stepwise and desktop Replay trading.
 """
 from __future__ import annotations
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.services import performance_diagnostics as diagnostics
 from app.routers.execution_brokers import AllocationRequest as RealAllocationRequest
 from app.services.real_recovery import CloseRequest
@@ -32,6 +33,8 @@ from app.config import EQUITY_MIS_MARGIN_RATE, LOT_SIZES
 from app.models.schemas import (
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
+    SessionGuardrailToggleRequest,
+    BlockRectRequest,
     CancelAllStrategiesRequest,
     ConvertOrderRequest,
     Order,
@@ -1630,6 +1633,8 @@ async def place_chart_order(session_id: str, intent: ChartOrderIntent, user_id: 
 @router.patch("/{session_id}/orders/bulk-convert")
 async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = _closing_orders(session, right, strike, expiry)
     if not closing_orders:
@@ -1648,6 +1653,8 @@ async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: s
 @router.patch("/{session_id}/orders/bulk-update-sl")
 async def bulk_update_sl(session_id: str, req: BulkChartUpdateSLRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = [order for order in _closing_orders(session, right, strike, expiry) if order.is_stoploss]
     if not closing_orders:
@@ -1763,7 +1770,9 @@ async def update_strategy_size(session_id: str, strategy_id: str, req: UpdateTar
 
 @router.patch("/{session_id}/strategies/{strategy_id}/target-profit")
 async def update_target_profit(session_id: str, strategy_id: str, req: UpdateTargetProfitRequest, user_id: str = Depends(get_desktop_user_id)):
-    _require_session(session_id, user_id)
+    session = _require_session(session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     req.session_id = session_id
     found = strategy_service.update_target_profit(
         session_id, strategy_id, req.target_profit_value, req.target_profit_is_pct
@@ -1835,7 +1844,7 @@ async def flatten(session_id: str, req: FlattenRequest, user_id: str = Depends(g
                 is_stoploss=True,
                 margin_rate=EQUITY_MIS_MARGIN_RATE if right is None and session.instrument_type == "equity" else 1.0,
                 wallet_ledger_id=session.wallet_ledger_id,
-                wallet_ledger_kind="paper" if session.session_type == "paper" else "real" if session.session_type == "real" else "sim",
+                wallet_ledger_kind="paper" if session.session_type == "paper" else "real" if session.session_type == "real" else _ledger_kind_of(session.wallet_ledger_id),
             )
             if session.session_type == "real":
                 try:
@@ -1893,8 +1902,8 @@ async def pre_session_wallet(
             logger.warning("desktop real wallet read failed user_id=%s error=%s", user_id, exc)
             raise HTTPException(status_code=502, detail=f"Could not read broker funds: {exc}") from exc
         return {"user_id": user_id, "date": date, "balance": balance, "locked": True, "reset_reason": "Real broker funds are read-only"}
-    ledger_kind = "paper" if desktop_mode == "paper" else "sim"
-    from app.services.practice_wallets import read, blocked
+    from app.services.practice_wallets import read, blocked, kind_for
+    ledger_kind = kind_for(date, desktop_mode)
     balance = float((await asyncio.to_thread(read, user_id, date, ledger_kind))["current_balance"])
     reason = await asyncio.to_thread(blocked, user_id, date, ledger_kind)
     return {"user_id": user_id, "date": date, "balance": balance, "locked": bool(reason), "reset_reason": reason}
@@ -1911,7 +1920,8 @@ async def reset_pre_session_wallet(
     if desktop_mode == "real":
         raise HTTPException(status_code=403, detail="Real broker funds cannot be reset")
     from app.services.practice_wallets import reset
-    kind = "paper" if desktop_mode == "paper" else "sim"
+    from app.services.practice_wallets import kind_for
+    kind = kind_for(date, desktop_mode)
     balance = await asyncio.to_thread(reset, user_id, date, kind, req.amount)
     return {"user_id": user_id, "date": date, "balance": balance, "locked": False}
 
@@ -1924,8 +1934,8 @@ async def reset_wallet(session_id: str, req: WalletResetRequest, user_id: str = 
         raise HTTPException(403, "Real broker funds cannot be reset")
     if session.state != sim_svc.SimulationState.ENDED:
         raise HTTPException(status_code=409, detail="Wallet cannot be changed during an active desktop session")
-    from app.services.practice_wallets import reset
-    balance = await asyncio.to_thread(reset, user_id, session.date, "paper" if session.session_type == "paper" else "sim", req.amount)
+    from app.services.practice_wallets import reset, ledger_kind_of
+    balance = await asyncio.to_thread(reset, user_id, session.date, "paper" if session.session_type == "paper" else ledger_kind_of(session.wallet_ledger_id), req.amount)
     return {"user_id": user_id, "date": session.date, "balance": balance}
 
 
@@ -2044,11 +2054,18 @@ async def update_desktop_settings(req: DesktopSettingsUpdateRequest, user_id: st
 
 
 def _guardrail_snapshot(session):
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, guardrail_flags, timing_window_status
     blocked, reason = check_guardrails(session)
     if blocked:
         reason = getattr(session, "guardrail_last_reason", reason)
-    return {"blocked": blocked, "reason": reason,
+    timing_enabled = getattr(session, "guardrail_timing_enabled", False) is True
+    allowed_now, opens_in = timing_window_status(session) if timing_enabled else (True, 0)
+    rect = getattr(session, "block_rect", None)
+    return {"blocked": blocked, "reason": reason, "active": guardrail_flags(session),
+            "block_rect": rect if isinstance(rect, dict) else None,
+            "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
+                       "window_secs": int(getattr(session, "guardrail_timing_window_secs", 10)),
+                       "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
             "ban_active": session.guardrail_ban_active,
             "block_until_bar": session.guardrail_block_until_bar,
@@ -2067,6 +2084,30 @@ async def desktop_guardrail_settings(user_id: str = Depends(get_desktop_user_id)
 async def desktop_save_guardrails(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(get_desktop_user_id)):
     from app.routers.guardrails import update_settings as shared_update
     return shared_update(req, user_id)
+
+
+@router.put("/{session_id}/guardrails/active")
+async def desktop_set_guardrails(session_id: str, req: SessionGuardrailToggleRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import toggle_session_guardrails
+    toggle_session_guardrails(session, req.guardrails)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.put("/{session_id}/guardrails/block-rect")
+async def desktop_draw_block_rect(session_id: str, req: BlockRectRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import draw_block_rect
+    draw_block_rect(session, req)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.delete("/{session_id}/guardrails/block-rect")
+async def desktop_clear_block_rect(session_id: str, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import remove_block_rect
+    remove_block_rect(session)
+    return {"snapshot": _snapshot(session, user_id)}
 
 
 @router.post("/{session_id}/guardrails/block")

@@ -26,6 +26,35 @@ export interface Comparison extends Metrics {
   associated?: Metrics;
   mean_interval?: number[] | null;
 }
+/** What a guessed setup really was (or was expected as, grouped by actual): one other-side setup of a guess row. */
+export interface GuessBreakdown {
+  key: string;
+  /** "<expected> → <actual>", whichever side the row is; the same string `labelDimensionValue(label, "guess_pair")` gives. */
+  pair: string;
+  right: boolean;
+  count: number;
+  net_pnl: number;
+  mean: number | null;
+  win_pct: number | null;
+  /** This group's trades as % of the row's wrong trades; null for the right group. */
+  share_of_wrong: number | null;
+}
+/** One setup's row of the guess accuracy table (trades labelled on both sides only). */
+export interface GuessRow {
+  key: string;
+  compared: number;
+  right: number;
+  wrong: number;
+  right_pct: number;
+  right_net: number;
+  wrong_net: number;
+  right_mean: number | null;
+  wrong_mean: number | null;
+  net_pnl: number;
+  exploratory?: boolean;
+  /** Costliest confusion first, the right guess last. Absent on an older backend. */
+  breakdown?: GuessBreakdown[];
+}
 export interface Excursion {
   interval_seconds?: number;
   status: string;
@@ -190,6 +219,8 @@ export interface PerformanceReport {
     mean_interval: number[] | null;
   };
   comparisons: Record<string, Comparison[]>;
+  /** Right guess = expected and actual setup agree. Absent on an older backend. */
+  guessing?: { by_expected: GuessRow[]; by_actual: GuessRow[] };
   behavior: Comparison[];
   curve: { time: number; pnl: number; drawdown: number; cycle_id: string }[];
   daily: { date: string; net_pnl: number; fees: number; cycles: number }[];

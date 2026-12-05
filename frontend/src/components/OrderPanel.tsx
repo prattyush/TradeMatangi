@@ -79,7 +79,7 @@ interface Props {
   onBulkConvert?: (newOrderType: 'TARGET' | 'LIMIT' | 'STOPLOSS', right: string | null, price: number | undefined, merge: boolean) => Promise<{ converted: number; results?: { order_id: string; state: string; message?: string | null }[]; merged_from?: number; merged_to?: number; cancelled_order_ids?: string[] }>
   onRequestLpPick?: (right?: 'CE' | 'PE') => void
   injectedLpPrice?: number | null
-  onGuardRailBlocked?: (type: 'BLOCK' | 'COOLDOWN' | 'BAN', reason: string) => void
+  onGuardRailBlocked?: (type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING', reason: string) => void
   onSnapshotEvent?: (event: { type: string; description: string; details: Record<string, unknown> }) => void
 }
 
@@ -414,7 +414,7 @@ export default function OrderPanel({
       const msg = e instanceof Error ? e.message : 'Failed to place order'
       if (msg.startsWith('GUARDRAIL:') && onGuardRailBlocked) {
         const reason = msg.slice('GUARDRAIL:'.length).trim()
-        const type = reason.startsWith('BAN') ? 'BAN' : reason.startsWith('COOLDOWN') ? 'COOLDOWN' : 'BLOCK'
+        const type = reason.startsWith('BAN') ? 'BAN' : reason.startsWith('COOLDOWN') ? 'COOLDOWN' : reason.startsWith('TIMING') ? 'TIMING' : 'BLOCK'
         onGuardRailBlocked(type, reason)
       } else {
         setError(msg)

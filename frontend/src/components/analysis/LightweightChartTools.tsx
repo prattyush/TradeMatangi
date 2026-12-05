@@ -55,6 +55,9 @@ export function useLightweightDrawing(store: LwStore | null) {
   return {
     attach, state,
     setMode: (mode: LwDrawMode) => controller.current?.setMode(mode),
+    setIntervalSecs: (secs: number) => { if (controller.current) controller.current.intervalSecs = secs },
+    snapToBars: (on: boolean) => controller.current?.setSnapping(on),
+    redrawToBars: () => controller.current?.rebuild(),
     clearLast: () => controller.current?.clearLast(),
     submitText: (text: string) => controller.current?.submitText(text),
     cancelText: () => controller.current?.cancelText(),

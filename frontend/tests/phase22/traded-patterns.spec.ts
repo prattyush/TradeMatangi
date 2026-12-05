@@ -57,6 +57,19 @@ for (const renderer of ["lightweight", "kline"] as const) {
     await page.getByRole("button", { name: /Restore .* chart/ }).click();
     await expect(boxes.nth(0)).toBeVisible();
     expect(Math.abs((await boxes.nth(1).boundingBox())!.width - normal.width)).toBeLessThan(4);
+    // The Charts: switch puts the two charts one above the other and back; the choice is remembered for the next trade.
+    const sideBySide = async () => page.evaluate(() => { const [a, b] = [...document.querySelectorAll(".td-chartbox")].map((el) => el.getBoundingClientRect()); return b.left >= a.right - 1 && Math.abs(a.top - b.top) < 4; });
+    expect(await sideBySide()).toBe(true);
+    await page.getByRole("group", { name: "Chart layout" }).getByRole("button", { name: "Stacked" }).click();
+    await expect(page.locator(".td-charts")).toHaveAttribute("data-layout", "stacked");
+    expect(await sideBySide()).toBe(false);
+    const stacked = await page.evaluate(() => { const [a, b] = [...document.querySelectorAll(".td-chartbox")].map((el) => el.getBoundingClientRect()); return { below: b.top >= a.bottom - 1, tall: a.height >= 290 && b.height >= 290 }; });
+    expect(stacked).toEqual({ below: true, tall: true });
+    await rows.nth(1).getByRole("button").click();
+    await expect(page.locator(".td-charts")).toHaveAttribute("data-layout", "stacked");
+    await page.getByRole("group", { name: "Chart layout" }).getByRole("button", { name: "Side by side" }).click();
+    expect(await sideBySide()).toBe(true);
+    await rows.nth(0).getByRole("button").click();
     // The short PE: its contract chart is the PE.
     await rows.nth(1).getByRole("button").click();
     await expect(page.locator(".td-chartbox").nth(1)).toContainText("NIFTY PE 24400");

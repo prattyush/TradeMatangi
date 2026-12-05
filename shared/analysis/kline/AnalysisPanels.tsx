@@ -3,12 +3,12 @@ import type { AnalysisTrade } from '../api'
 import { useAnalysisEnvironment } from '../environment'
 import DesktopAnalysisChart from './AnalysisChart'
 
-import { contractTabs } from './analysisContracts'
+import { contractTabs, type ExtraContract } from './analysisContracts'
 import type { WhatIfChartExtras } from '../whatif/chartExtras'
 export { contractTabs } from './analysisContracts'
-export default function AnalysisPanels({ symbol, date, allTrades, historicalDays=2, getMarkerText, focusTime, labelContractMarkers, layout, pickTarget, onPick, onPickCancel, pickHint, whatIfMarkers, drawingScope, drawingsReadOnly }: {drawingScope?:string;drawingsReadOnly?:boolean;symbol:string;date:string;allTrades:AnalysisTrade[];historicalDays?:number;getMarkerText?:(t:AnalysisTrade,forOption?:boolean)=>string;focusTime?:number;labelContractMarkers?:boolean;layout?:'single'|'split'} & WhatIfChartExtras) {
+export default function AnalysisPanels({ symbol, date, allTrades, historicalDays=2, getMarkerText, focusTime, labelContractMarkers, layout, pickTarget, onPick, onPickCancel, pickHint, whatIfMarkers, drawingScope, drawingsReadOnly, extraContracts, dayWeek }: {dayWeek?:boolean;extraContracts?:ExtraContract[];drawingScope?:string;drawingsReadOnly?:boolean;symbol:string;date:string;allTrades:AnalysisTrade[];historicalDays?:number;getMarkerText?:(t:AnalysisTrade,forOption?:boolean)=>string;focusTime?:number;labelContractMarkers?:boolean;layout?:'single'|'split'} & WhatIfChartExtras) {
   const environment = useAnalysisEnvironment()
-  const tabs = useMemo(()=>contractTabs(allTrades),[allTrades])
+  const tabs = useMemo(()=>contractTabs(allTrades,extraContracts),[allTrades,extraContracts])
   const [selected,setSelected] = useState('')
   const [pane,setPane] = useState<'underlying'|'option'>('underlying')
   const [max,setMax] = useState<'underlying'|'option'|null>(null)
@@ -29,7 +29,7 @@ export default function AnalysisPanels({ symbol, date, allTrades, historicalDays
   return <div ref={root} className={`analysis-panels ${tabs.length?'has-options':''} ${max?'chart-maximized':''} ${layout==='single'?'is-single':''}`} data-pane={pane} data-max={max??''} style={{'--analysis-chart-split':`${ratio}%`} as React.CSSProperties}>
     {tabs.length>0 && <nav className="analysis-pane-navigation" aria-label="Chart pane"><button aria-pressed={pane==='underlying'} onClick={()=>setPane('underlying')}>Underlying</button><button aria-pressed={pane==='option'} onClick={()=>setPane('option')}>Option</button></nav>}
     <div className="analysis-underlying-pane" hidden={max==='option'}>
-      {environment.active !== false && <DesktopAnalysisChart symbol={symbol} date={date} trades={allTrades} historicalDays={historicalDays} getMarkerText={getMarkerText} focusTime={focusTime} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly} pickMode={pickTarget==='underlying'} onPick={onPick} onPickCancel={onPickCancel} pickHint={pickHint} whatIfMarkers={whatIfMarkers} isMaximized={max==='underlying'} onMaximize={()=>setMax(value=>value==='underlying'?null:'underlying')} />}
+      {environment.active !== false && <DesktopAnalysisChart symbol={symbol} date={date} trades={allTrades} historicalDays={historicalDays} getMarkerText={getMarkerText} focusTime={focusTime} title="Underlying" dayWeek={dayWeek} drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly} pickMode={pickTarget==='underlying'} onPick={onPick} onPickCancel={onPickCancel} pickHint={pickHint} whatIfMarkers={whatIfMarkers} isMaximized={max==='underlying'} onMaximize={()=>setMax(value=>value==='underlying'?null:'underlying')} />}
     </div>
     {tabs.length>0 && <>
       <div className="analysis-chart-separator" role="separator" aria-label="Resize chart split" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={ratio} tabIndex={0} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setRatio(n=>Math.max(25,Math.min(75,n+(e.key==='ArrowLeft'?-5:5))))}}} onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))drag(e.clientX)}} />

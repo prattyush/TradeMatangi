@@ -30,7 +30,7 @@ import { PositionPnlPrimitive } from '../indicators/positionPnlPrimitive'
 import { attachVolumeStudies, type VolumeStudies } from '../indicators/volumeStudies'
 import { VWAP_COLOR, type VolumeCandle } from '../indicators/vwap'
 import { positionPnlLevels, projectedTotalPnlPctAtTarget, pnlTargetLevels, parsePnlTargets } from '../indicators/positionPnlLevels'
-import { exitOrderLineLabel } from '../orderLineLabel'
+import { exitOrderLineLabel, milestoneExitCrossesRisk } from '../orderLineLabel'
 import { replayAsOfTime } from '../replayAsOf'
 import {
   computeOptionsRocComparison,
@@ -545,6 +545,8 @@ export default function Chart({
   const drawingTools = useLightweightDrawing(persistDrawings ? drawingStore ?? null : null)
   const drawingToolsRef = useRef(drawingTools)
   drawingToolsRef.current = drawingTools
+  // The rectangle "Draw block rectangle" reports needs this chart's candle length.
+  useEffect(() => { drawingTools.setIntervalSecs(intervalMinutes * 60) })
   const sharedDrawModeRef = useRef(drawingTools.state.mode)
   sharedDrawModeRef.current = drawingTools.state.mode
   useEffect(() => {
@@ -751,6 +753,7 @@ export default function Chart({
     ema9Ref.current = e9
     ema21Ref.current = e21
     const detachSharedDrawings = persistDrawingsRef.current ? drawingToolsRef.current.attach(chart, series) : null
+    if (detachSharedDrawings) drawingToolsRef.current.setIntervalSecs(intervalMinutes * 60)
     volumeStudiesRef.current = attachVolumeStudies(chart, { vwap: showVwap, volume: showVolume, onAvailableChange: setVolumeAvailable })
 
     chart.subscribeClick((param: MouseEventParams) => {
@@ -781,7 +784,7 @@ export default function Chart({
       if (mode === 'hline') {
         const line = seriesRef.current.createPriceLine({
           price, color: '#e6edf3', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: price.toFixed(0),
+          axisLabelVisible: false, title: '',
         })
         drawingsRef.current.push({ type: 'hline', ref: line })
         setDrawingCount(c => c + 1)
@@ -1044,7 +1047,7 @@ export default function Chart({
       const saved: SavedDrawing[] = lightweightState?.current.drawings ?? JSON.parse(drawingStorageKey ? localStorage.getItem(drawingStorageKey) ?? '[]' : '[]')
       for (const d of saved) {
         if (d.type === 'hline') {
-          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '', ...d.options, price: d.price })
+          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, ...d.options, axisLabelVisible: false, title: '', price: d.price })
           drawingsRef.current.push({ type: 'hline', ref })
         } else if (d.type === 'rect') {
           if (d.p1 && d.p2) drawingsRef.current.push({ type: 'rect', ref: attachRectangle(seriesRef.current, d.p1, d.p2) })
@@ -1469,10 +1472,14 @@ export default function Chart({
       const price = orderDisplayPrice(order)
       let label = (order.side === 'BUY' ? 'B' : 'S') + (order.order_type === 'LIMIT' ? 'L' : 'T')
 
-      if (isExitOrderForPosition(order, position) && pnlDisplay?.mode === 'milestones') {
-        label = `${orderLineTypeLabel(order)} ${order.quantity}`
-      } else if (isExitOrderForPosition(order, position)) {
-        label = exitOrderLineLabel(orderLineTypeLabel(order), price, order.quantity, position, pnlPctMode, sessionCapital, aggregatePnl, latestTick?.close ?? liveWindowRef.current?.close, brokeragePerOrder)
+      if (isExitOrderForPosition(order, position)) {
+        const markPrice = latestTick?.close ?? liveWindowRef.current?.close
+        // Milestones hides the P&L text, except on a line whose fill would take the day's total to half of Max loss (the risk switch point).
+        const milestoneQuiet = pnlDisplay?.mode === 'milestones'
+          && !milestoneExitCrossesRisk(price, position, sessionCapital, aggregatePnl, markPrice, brokeragePerOrder, pnlDisplay.maxLossPct)
+        label = milestoneQuiet
+          ? `${orderLineTypeLabel(order)} ${order.quantity}`
+          : exitOrderLineLabel(orderLineTypeLabel(order), price, order.quantity, position, pnlPctMode || pnlDisplay?.mode === 'milestones', sessionCapital, aggregatePnl, markPrice, brokeragePerOrder)
       }
 
       try {
@@ -1489,7 +1496,7 @@ export default function Chart({
         }
       } catch { /* disposed */ }
     }
-  }, [openOrders, paneType, right, strike, expiry, position, pnlPctMode, pnlDisplay?.mode, sessionCapital, aggregatePnl, latestTick?.close, brokeragePerOrder])
+  }, [openOrders, paneType, right, strike, expiry, position, pnlPctMode, pnlDisplay?.mode, pnlDisplay?.maxLossPct, sessionCapital, aggregatePnl, latestTick?.close, brokeragePerOrder])
 
   // Running profit strategies use their own lines, separate from pending orders.
   useEffect(() => {

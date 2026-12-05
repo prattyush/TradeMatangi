@@ -36,6 +36,7 @@ Tick each item; note the session type, client and anything odd.
 - [ ] Compare → Custom with "Run on" ranges selects the right sessions; "Last N sessions vs before" needs more than N sessions.
 - [ ] Same checks in the rebuilt Windows app (no Rust change, the shared component carries it). Sessions created before 2026-10-01 are not supported by this filter.
 - [ ] Time to load Habits on your full history is acceptable (benchmark: about the same as opening Stats).
+- [ ] **Analysis > Run on: from / to** (website, webapp and Windows app): pick the day you ran some replays; only those sessions list whatever market date they replayed, each Replay / Stepwise card shows "Run <day>", and From / To go blank. Choosing Paper or Real disables the two inputs. Needs the rebuilt Windows app.
 
 ## E. Phone / webapp
 

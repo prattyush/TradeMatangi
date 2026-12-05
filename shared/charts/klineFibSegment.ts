@@ -22,8 +22,8 @@ export function registerFibSegmentOverlay() {
     name: FIB_SEGMENT_OVERLAY,
     totalStep: 3,
     needDefaultPointFigure: true,
-    needDefaultXAxisFigure: true,
-    needDefaultYAxisFigure: true,
+    needDefaultXAxisFigure: false,
+    needDefaultYAxisFigure: false,
     createPointFigures: ({ chart, coordinates, overlay, yAxis }) => {
       const points = overlay.points;
       if (coordinates.length < 2 || typeof points[0]?.value !== "number" || typeof points[1]?.value !== "number") return [];
