@@ -55,13 +55,24 @@ export function DayJourneys({ day }: { day: SummaryDay }) {
 }
 
 /**
- * The card's charts: the daily-scale chart of its symbol, then the day chart (Underlying and CE / PE, with the card's own markers and
- * the drawings and texts made in the day's Notes), read only. Mounted only when wanted, so a closed card costs nothing.
+ * The card's charts, one tab at a time: the day chart (Underlying and CE / PE side by side, with the card's own markers and the drawings and
+ * texts made in the day's Notes), read only, or the daily-scale chart of its symbol. Mounted only when wanted, so a closed card costs nothing,
+ * and the daily chart asks for its candles only when its tab is chosen.
  */
-export function DayCharts({ day }: { day: SummaryDay }) {
+export type ChartTab = 'day' | 'daily'
+
+export function DayCharts({ day, tab, onTab }: { day: SummaryDay; tab?: ChartTab; onTab?: (tab: ChartTab) => void }) {
+  const [own, setOwn] = useState<ChartTab>('day')
+  const shown = tab ?? own
+  const choose = (next: ChartTab) => { setOwn(next); onTab?.(next) }
   return <div className="sm-charts">
-    <DailyChart symbol={day.symbol} date={day.date} />
-    <DayChart date={day.date} readOnly only={{ symbol: day.symbol, sessionType: day.mode, instrumentType: day.instrument_type ?? 'equity' }} />
+    <nav className="sm-chart-tabs" aria-label="Chart">
+      <button type="button" aria-pressed={shown === 'day'} onClick={() => choose('day')}>Underlying &amp; CE / PE</button>
+      <button type="button" aria-pressed={shown === 'daily'} onClick={() => choose('daily')}>Daily scale</button>
+    </nav>
+    {shown === 'daily'
+      ? <DailyChart symbol={day.symbol} date={day.date} />
+      : <DayChart date={day.date} readOnly only={{ symbol: day.symbol, sessionType: day.mode, instrumentType: day.instrument_type ?? 'equity' }} />}
   </div>
 }
 

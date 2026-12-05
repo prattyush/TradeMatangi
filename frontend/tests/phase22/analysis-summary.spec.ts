@@ -54,13 +54,22 @@ for (const renderer of ["lightweight", "kline"] as const) {
     const errors = await open(page, `?renderer=${renderer}`);
     const first = page.getByTestId("summary-card").first();
     await first.getByRole("button", { name: "Show charts" }).click();
-    await expect(first.getByTestId("daily-chart")).toBeVisible();
-    await expect(first.getByTestId("daily-chart")).toContainText("NIFTY · daily");
+    // The day chart is the first tab; the daily-scale chart is its own tab and is read only when chosen.
+    await expect(first.getByTestId("daily-chart")).toHaveCount(0);
+    expect((await requests(page)).some((r) => r.url.includes("browse/history"))).toBe(false);
     const day = first.getByLabel("Charts for 2026-10-16");
     // The card's own symbol and session type only: no symbol tabs, and the other card's session is never read.
     await expect(day.getByRole("navigation", { name: "Symbol" })).toHaveCount(0);
     await expect(day.locator(".analysis-panels, .desktop-analysis-chart, canvas").first()).toBeVisible({ timeout: 15000 });
     expect((await requests(page)).filter((r) => r.url.includes("/api/analysis/sessions/s2"))).toEqual([]);
+    await first.getByRole("button", { name: "Daily scale" }).click();
+    await expect(first.getByTestId("daily-chart")).toBeVisible();
+    await expect(first.getByTestId("daily-chart")).toContainText("NIFTY · daily");
+    // The highlighted day is a translucent band, not a solid red or green slab, and the chart is wide enough to read.
+    const band = first.getByTestId("daily-chart").locator(".sm-daily-band");
+    await expect(band).toHaveCount(1);
+    expect(await band.evaluate((node) => getComputedStyle(node).fill)).toMatch(/rgba\(88, 166, 255, 0\.22\)/);
+    expect((await first.getByTestId("daily-chart").boundingBox())!.height).toBeGreaterThan(200);
     const sent = await requests(page);
     const daily = sent.find((r) => r.url.includes("browse/history"))!;
     expect(daily.url).toContain("interval=1440");
@@ -81,6 +90,13 @@ test("Summary: the deck steps through the cards with the buttons, arrow keys and
   await expect(page.getByTestId("deck-date")).toContainText("16 Oct 2026");
   await expect(deck).toContainText("Replay · BANKNIFTY · 5 of 5");
   await expect(deck.getByRole("button", { name: "Next card" })).toBeDisabled();
+  // Like a card of the list: the day's figures on top, the charts full width below, the daily chart a tab beside the day chart.
+  const figures = (await deck.locator(".sm-deck-side").boundingBox())!;
+  const charts = (await deck.locator(".sm-deck-main").boundingBox())!;
+  expect(figures.y + figures.height).toBeLessThanOrEqual(charts.y + 1);
+  expect(charts.width).toBeGreaterThanOrEqual(figures.width - 1);
+  await expect(deck.getByTestId("daily-chart")).toHaveCount(0);
+  await deck.getByRole("button", { name: "Daily scale" }).click();
   await expect(deck.getByTestId("daily-chart")).toContainText("BANKNIFTY · daily");
   await expect(deck.getByRole("navigation", { name: "Symbol" })).toHaveCount(0);
   await deck.getByRole("button", { name: "Previous card" }).click();

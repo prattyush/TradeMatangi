@@ -225,3 +225,7 @@ Status: built on `feat/guess-breakdown` (backend deploy; website redeploy; deskt
 3. Click a trade count in the breakdown: "Trades behind “Opening Breakout → Opening Reversal”" lists exactly those trades. Click the name again: the sub-section closes. Several can be open.
 4. Switch to "By actual setup": the rows list what the trade was expected as. Same on the desktop and the phone.
 
+## Y. Desktop Analysis cleanup (issue #974; Windows app and website)
+1. Windows app, Analysis > Sessions: a **☰** button at the left of the top row hides and shows the dates panel. Hide it, pick nothing, close and reopen the app: it stays hidden. The open day's date, symbol and P&L show beside the button while it is hidden. There is no text "Sessions" button in the filter row any more.
+2. Open a day > **Notes** > the chart's **Maximize chart**: the chart fills the whole window below the top bar, with nothing below it. Esc or Restore returns. Do the same with the day card's own Maximize on, and in Label Trades and a Summary chart.
+3. Summary (website and Windows app), List and Deck: the day's figures and the P&L Journey are in a top row, the charts full width below. The chart tabs are **Underlying & CE / PE** and **Daily scale**; the Daily scale is large, with a pale blue band on the day and no solid red or green slab. In the Deck the chosen tab stays when you press Previous / Next.

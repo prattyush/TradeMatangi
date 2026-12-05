@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAnalysisEnvironment } from '../environment'
 import { dailyCandles, dailyGeometry, shortDate, type DailyCandle } from './summaryModel'
 
-const WIDTH = 420
-const HEIGHT = 120
+const WIDTH = 960
+const HEIGHT = 300
 const DAYS = 90
 const cache = new Map<string, Promise<DailyCandle[]>>()
 
@@ -44,9 +44,10 @@ export default function DailyChart({ symbol, date }: { symbol: string; date: str
   const first = geometry.bars[0].date
   return <figure className="sm-daily" data-testid="daily-chart" aria-label={`${symbol} on the daily scale`}>
     <figcaption>{symbol} · daily · {shortDate(first)} to {shortDate(date)}</figcaption>
-    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Daily candles of ${symbol}, ${date} highlighted`} preserveAspectRatio="none">
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Daily candles of ${symbol}, ${date} highlighted`}>
+      {/* The highlight is not inside an up / down group: those colour every rect in them, which made the band a solid red or green slab. */}
+      {geometry.bars.filter(bar => bar.highlighted).map(bar => <rect key={`band-${bar.date}`} x={bar.x - geometry.step * 0.9} y={0} width={geometry.step * 1.8} height={HEIGHT} className="sm-daily-band" />)}
       {geometry.bars.map(bar => <g key={bar.date} className={`${bar.up ? 'up' : 'down'}${bar.highlighted ? ' day' : ''}`}>
-        {bar.highlighted && <rect x={bar.x - geometry.step * 0.9} y={0} width={geometry.step * 1.8} height={HEIGHT} className="sm-daily-band" />}
         <line x1={bar.x} x2={bar.x} y1={bar.wickTop} y2={bar.wickBottom} />
         <rect x={bar.x - Math.max(0.8, geometry.step * 0.34)} y={bar.bodyTop} width={Math.max(1.6, geometry.step * 0.68)} height={Math.max(1, bar.bodyBottom - bar.bodyTop)} />
       </g>)}

@@ -44,4 +44,5 @@
 .dn-banner ul { margin: 2px 0 0; padding-left: 18px; }
 
 /* The day's chart keeps a good height, also in a maximized card (the panels have no height of their own there). */
-.dn-chartbox .analysis-panels { flex: none; height: clamp(420px, 62vh, 680px); }
+/* :not(.chart-maximized): the chart's own Maximize must fill the window (a fixed panel that kept this height left the page showing below it); the extra .dn beats the maximized card's rule. */
+.dn .dn-chartbox .analysis-panels:not(.chart-maximized) { flex: none; height: clamp(420px, 62vh, 680px); }

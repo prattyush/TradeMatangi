@@ -81,7 +81,8 @@ window.fetch = async (input: any, options: any = {}) => {
   if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", chart_type: "index" }, { symbol: "BANKNIFTY", chart_type: "index" }] });
   if (path === "/api/desktop/v1/chart-settings") return json({ settings: {} });
   if (path === "/api/desktop/v1/browse/history") {
-    const daily = Array.from({ length: 100 }, (_, i) => { const t = Date.parse("2026-07-01T00:00:00Z") / 1000 + i * 86400; return { time: t, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: 24040 + i * 5 }; });
+    // 108 days from 1 July reach 16 Oct, the card's day; the last one is a down day (a red candle is what showed the highlight as a solid slab).
+    const daily = Array.from({ length: 108 }, (_, i) => { const t = Date.parse("2026-07-01T00:00:00Z") / 1000 + i * 86400; return { time: t, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: i === 107 ? 23960 + i * 5 : 24040 + i * 5 }; });
     return json({ interval: 1440, candles: daily, more: false });
   }
   if (path === "/api/desktop/v1/drawings") return json({ drawing_id: "d1", revision: 1, drawing: JSON.parse(options.body ?? "{}").drawing });
