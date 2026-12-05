@@ -106,3 +106,7 @@
 4. **Deep Dive**: the Mark days chart, the day workspace and Compare have Day and Week on the Underlying chart (marking only on minute intervals).
 5. **Chart Structures**: the website's chart modal has a `3m / Day / Week` choice and scrolls back; the desktop chart has the full interval list with Day and Week. The desktop **Fine Builder** and **Fine Search** underlying charts have Day and Week too (the website's Fine Structures builder does not).
 6. Switching Prev / Next in a modal keeps the chosen view; drawings stay on the instrument.
+
+## H3. History tools setting (Sprint 12a; the Windows app needs a rebuild)
+1. Settings > General (website and Windows app) has **History tools on trading charts**: Off by default (website: three buttons; Windows: a choice under Sessions). Nothing else changes yet; the Day / Week view and the extra scroll-back on trading charts arrive in 12b to 12d.
+2. Pick **Replay, Stepwise and Paper only**, close and reopen Settings (and reload the page): the choice is kept. Pick **All sessions including Real** and **Off**: also kept. The Windows app shows the same value as the website for the same account.

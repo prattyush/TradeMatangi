@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict = {
     "auto_start_recording": False,
     "trade_labeling_mode_by_type": {"stepwise": "popup", "sim": "button", "paper": "button", "real": "button"},
     "trading_roc_ratio_mode": "normalized",
+    "history_tools_on_trading_charts": "off",
     "historical_days": 2,
     "guardrail_block_bars": 3,
     "guardrail_cooldown_block_bars": 3,

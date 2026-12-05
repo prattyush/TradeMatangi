@@ -42,3 +42,23 @@ test('an admin sees the list, searches it and opens an example', async ({ page }
   await expect(modal.getByText('backend stopped')).toBeVisible()
   expect(requests).toBeLessThanOrEqual(2) // StrictMode runs the load effect twice in development
 })
+
+test('History tools on trading charts: Off by default, a choice is saved to the user settings', async ({ page }) => {
+  const saved: unknown[] = []
+  await page.route('**/api/users/settings', async route => {
+    if (route.request().method() === 'PUT') { saved.push(route.request().postDataJSON()); return route.fulfill({ json: { ...route.request().postDataJSON() } }) }
+    return route.fulfill({ json: { historical_days: 2 } })
+  })
+  await page.goto('/tests/phase22/admin-scripts.html')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await modal.getByRole('button', { name: 'general', exact: true }).click()
+  const group = modal.getByRole('group', { name: 'History tools on trading charts' })
+  await expect(group.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await group.getByRole('button', { name: 'Replay, Stepwise and Paper only' }).click()
+  await expect(group.getByRole('button', { name: 'Replay, Stepwise and Paper only' })).toHaveAttribute('aria-pressed', 'true')
+  expect(saved).toContainEqual({ history_tools_on_trading_charts: 'sim' })
+  await group.getByRole('button', { name: 'Off', exact: true }).click()
+  await expect(group.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(saved).toContainEqual({ history_tools_on_trading_charts: 'off' })
+})

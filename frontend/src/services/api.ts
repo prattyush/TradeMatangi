@@ -295,6 +295,7 @@ export interface UserSettingsResponse {
   auto_start_recording?: boolean
   trade_labeling_mode_by_type?: Record<'stepwise' | 'sim' | 'paper' | 'real', 'off' | 'popup' | 'button'>
   trading_roc_ratio_mode?: 'normalized' | 'raw'
+  history_tools_on_trading_charts?: 'off' | 'sim' | 'all'
   historical_days: number
   target_deviation_pct?: number
   target_deviation_configured?: boolean
