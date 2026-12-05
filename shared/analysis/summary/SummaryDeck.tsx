@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import DayScoreBadge from '../dayScore/DayScoreBadge'
-import { DayCharts, DayFigures, DayJourneys, type ChartTab } from './SummaryDay'
+import { DayCharts, DayFigures, DayJourneys } from './SummaryDay'
 import { chronological, deckStep, longDate, modeName, money, percent, scoreWords, shortDate, stripTone, tone } from './summaryModel'
 import type { SummaryDay } from './types'
 
@@ -16,7 +16,6 @@ export default function SummaryDeck({ days, start, onList }: { days: readonly Su
   const ordered = useMemo(() => chronological(days), [days])
   const [index, setIndex] = useState(() => { const found = ordered.findIndex(day => day.key === start); return found >= 0 ? found : Math.max(0, ordered.length - 1) })
   const root = useRef<HTMLDivElement>(null)
-  const [chartTab, setChartTab] = useState<ChartTab>('day')
   // The deck keeps the day it is on when the filter's result changes under it; otherwise it lands on the newest day.
   const current = ordered[Math.min(index, ordered.length - 1)]
   const keyRef = useRef(current?.key)
@@ -60,7 +59,7 @@ export default function SummaryDeck({ days, start, onList }: { days: readonly Su
     <div className="sm-deck-page" key={current.key}>
       {/* The same rows as a card of the list: the day's figures and journey on top, the charts full width below. */}
       <div className="sm-deck-side sm-card-body"><DayFigures day={current} /><DayJourneys day={current} /></div>
-      <div className="sm-deck-main"><DayCharts day={current} tab={chartTab} onTab={setChartTab} /></div>
+      <div className="sm-deck-main"><DayCharts day={current} /></div>
     </div>
   </div>
 }

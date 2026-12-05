@@ -2,7 +2,6 @@ import { useState } from 'react'
 import DayJourneyChart from '../DayJourneyChart'
 import DayChart from '../notes/DayChart'
 import DayScoreBadge from '../dayScore/DayScoreBadge'
-import DailyChart from './DailyChart'
 import { clock, longDate, modeName, money, noteParts, percent, tone, tradeName } from './summaryModel'
 import type { SummaryDay, SummaryTrade } from './types'
 
@@ -55,24 +54,13 @@ export function DayJourneys({ day }: { day: SummaryDay }) {
 }
 
 /**
- * The card's charts, one tab at a time: the day chart (Underlying and CE / PE side by side, with the card's own markers and the drawings and
- * texts made in the day's Notes), read only, or the daily-scale chart of its symbol. Mounted only when wanted, so a closed card costs nothing,
- * and the daily chart asks for its candles only when its tab is chosen.
+ * The card's charts: the day chart (Underlying and CE / PE side by side, with the card's own markers and the drawings and texts made in the
+ * day's Notes), read only. The Underlying chart's interval list ends with Day and Week, so the daily and weekly picture is the same dynamic
+ * chart (pan, scroll back, indicators, the saved drawings), not a separate static one. Mounted only when wanted, so a closed card costs nothing.
  */
-export type ChartTab = 'day' | 'daily'
-
-export function DayCharts({ day, tab, onTab }: { day: SummaryDay; tab?: ChartTab; onTab?: (tab: ChartTab) => void }) {
-  const [own, setOwn] = useState<ChartTab>('day')
-  const shown = tab ?? own
-  const choose = (next: ChartTab) => { setOwn(next); onTab?.(next) }
+export function DayCharts({ day }: { day: SummaryDay }) {
   return <div className="sm-charts">
-    <nav className="sm-chart-tabs" aria-label="Chart">
-      <button type="button" aria-pressed={shown === 'day'} onClick={() => choose('day')}>Underlying &amp; CE / PE</button>
-      <button type="button" aria-pressed={shown === 'daily'} onClick={() => choose('daily')}>Daily scale</button>
-    </nav>
-    {shown === 'daily'
-      ? <DailyChart symbol={day.symbol} date={day.date} />
-      : <DayChart date={day.date} readOnly only={{ symbol: day.symbol, sessionType: day.mode, instrumentType: day.instrument_type ?? 'equity' }} />}
+    <DayChart date={day.date} readOnly only={{ symbol: day.symbol, sessionType: day.mode, instrumentType: day.instrument_type ?? 'equity' }} />
   </div>
 }
 

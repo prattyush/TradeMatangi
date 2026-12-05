@@ -51,6 +51,6 @@ export default function DayChart({ date, readOnly = false, symbol: pinned, onSym
       {symbols.map(symbol => <button key={symbol} type="button" aria-pressed={symbol === chosen} onClick={() => choose(symbol)}>{symbol}</button>)}
     </nav>}
     <Panel key={`${date}:${chosen}`} symbol={chosen} date={date} allTrades={trades} isOptions={trades.some(trade => trade.right)}
-      drawingScope={notesScope(date)} drawingsReadOnly={readOnly} extraContracts={extraContracts} />
+      drawingScope={notesScope(date)} drawingsReadOnly={readOnly} extraContracts={extraContracts} dayWeek />
   </div>
 }

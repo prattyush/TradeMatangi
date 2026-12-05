@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { chartSymbol, chronological, clock, dailyCandles, dailyGeometry, deckStep, money, noteParts, percent, scoreWords, stripTone, summaryQuery, totalsOf, tradeName, tone } from '../../shared/analysis/summary/summaryModel'
+import { chartSymbol, chronological, clock, deckStep, money, noteParts, percent, scoreWords, stripTone, summaryQuery, totalsOf, tradeName, tone } from '../../shared/analysis/summary/summaryModel'
 import { createDaySummarySource } from '../../shared/analysis/summary/source'
 import { validAnalysisPath } from './analysisApi'
 
@@ -95,38 +95,12 @@ describe('the scores of a day', () => {
   })
 })
 
-describe('the daily chart', () => {
-  const at = (iso: string, close: number) => ({ time: Date.parse(`${iso}T00:00:00Z`) / 1000, open: close - 2, high: close + 5, low: close - 5, close })
-  it('keeps the candles up to the day, oldest first, at most the wanted number', () => {
-    const raw = [at('2026-10-16', 110), at('2026-10-13', 100), at('2026-10-14', 104), at('2026-10-17', 120), at('2026-10-15', 108)]
-    expect(dailyCandles(raw, '2026-10-16').map(c => c.close)).toEqual([100, 104, 108, 110])
-    expect(dailyCandles(raw, '2026-10-16', 2).map(c => c.close)).toEqual([108, 110])
-    expect(dailyCandles([{ time: 0, open: 1, high: 1, low: 1, close: 1 }, { time: 5, open: NaN, high: 1, low: 1, close: 1 }], '2026-10-16')).toEqual([])
-  })
-  it('fits the candles into the box and marks the day', () => {
-    const candles = dailyCandles([at('2026-10-14', 100), at('2026-10-15', 120), at('2026-10-16', 110)], '2026-10-16')
-    const { bars, low, high } = dailyGeometry(candles, '2026-10-16', 100, 50, 0)
-    expect([low, high]).toEqual([95, 125])
-    expect(bars.map(b => b.highlighted)).toEqual([false, false, true])
-    expect(bars.map(b => b.up)).toEqual([true, true, true])
-    expect(bars[1].wickTop).toBeCloseTo(0) // the highest high touches the top
-    expect(bars[0].wickBottom).toBeCloseTo(50) // the lowest low touches the bottom
-    expect(dailyGeometry([], '2026-10-16', 100, 50).bars).toEqual([])
-  })
-})
-
 describe('the Summary layout', () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-  it('keeps the daily chart highlight out of the up / down groups (those rules colour every rect in them)', () => {
-    const source = read('../../shared/analysis/summary/DailyChart.tsx')
-    const groupStart = source.indexOf("<g key={bar.date}")
-    expect(source.indexOf('sm-daily-band')).toBeGreaterThan(-1)
-    expect(source.indexOf('sm-daily-band')).toBeLessThan(groupStart)
-    expect(source).not.toContain('preserveAspectRatio="none"')
-  })
-  it('puts the chart on a tab beside the day chart, and the deck is a details row above full-width charts', () => {
+  it('has no static daily chart (Day and Week are intervals of the Underlying chart), and the deck is a details row above full-width charts', () => {
     const day = read('../../shared/analysis/summary/SummaryDay.tsx')
-    expect(day).toContain("'day' | 'daily'")
+    expect(day).not.toContain('DailyChart')
+    expect(read('../../shared/analysis/notes/DayChart.tsx')).toContain('dayWeek')
     const deck = read('../../shared/analysis/summary/SummaryDeck.tsx')
     expect(deck.indexOf('sm-deck-side')).toBeLessThan(deck.indexOf('sm-deck-main'))
   })

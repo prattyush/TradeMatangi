@@ -60,6 +60,8 @@ export type AnalysisChartPanelProps = {
   drawingsReadOnly?: boolean
   /** CE / PE contracts to chart even though nothing was traded on them (the day's Notes chart shows both sides). */
   extraContracts?: ExtraContract[]
+  /** The Underlying chart offers Day and Week (Notes and Summary). */
+  dayWeek?: boolean
 }
 
 export type SnapshotChartProps = {

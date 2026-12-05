@@ -78,30 +78,3 @@ export function totalsOf(days: readonly SummaryDay[]) {
     winning_days: nets.filter(net => net > 0.005).length, losing_days: nets.filter(net => net < -0.005).length }
 }
 
-// ── The small daily chart ────────────────────────────────────────────────────
-
-export interface DailyCandle { timestamp: number; open: number; high: number; low: number; close: number }
-export interface DailyBar { x: number; wickTop: number; wickBottom: number; bodyTop: number; bodyBottom: number; up: boolean; highlighted: boolean; date: string }
-
-/** The raw candles of `browse/history` as daily candles, oldest first, ending at the day itself (nothing after it). */
-export function dailyCandles(raw: ReadonlyArray<{ time?: number; timestamp?: number; open: number; high: number; low: number; close: number }>, date: string, count = 90): DailyCandle[] {
-  const candles = raw.map(c => ({ timestamp: c.timestamp ?? c.time ?? 0, open: c.open, high: c.high, low: c.low, close: c.close }))
-    .filter(c => c.timestamp > 0 && [c.open, c.high, c.low, c.close].every(Number.isFinite))
-    .sort((a, b) => a.timestamp - b.timestamp)
-  const until = candles.filter(c => new Date(c.timestamp * 1000).toISOString().slice(0, 10) <= date)
-  return until.slice(-count)
-}
-
-/** Bars of a daily chart in a `width` by `height` box (the price axis fitted to the candles, a little padding). */
-export function dailyGeometry(candles: readonly DailyCandle[], date: string, width: number, height: number, pad = 4): { bars: DailyBar[]; low: number; high: number; step: number } {
-  if (!candles.length) return { bars: [], low: 0, high: 0, step: 0 }
-  const low = Math.min(...candles.map(c => c.low)), high = Math.max(...candles.map(c => c.high))
-  const range = high - low || 1
-  const y = (price: number) => pad + (1 - (price - low) / range) * (height - 2 * pad)
-  const step = (width - 2 * pad) / candles.length
-  const bars = candles.map((c, index) => ({
-    x: pad + step * (index + 0.5), wickTop: y(c.high), wickBottom: y(c.low), bodyTop: y(Math.max(c.open, c.close)), bodyBottom: y(Math.min(c.open, c.close)),
-    up: c.close >= c.open, highlighted: new Date(c.timestamp * 1000).toISOString().slice(0, 10) === date, date: new Date(c.timestamp * 1000).toISOString().slice(0, 10),
-  }))
-  return { bars, low, high, step }
-}

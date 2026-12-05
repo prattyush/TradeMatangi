@@ -89,3 +89,12 @@
 5. Change the reason of an added day and press **Save note** (or Enter): the note is kept after closing and reopening Settings. Type the same date in the form again: the button says **Update note** and no second row appears.
 6. **Remove** an added day and confirm: it disappears and the day is a trading day again (Mark days no longer strikes it through).
 7. Sessions you already saved on a day that you then marked as a holiday are still there in Analysis.
+
+## H. Day / Week candles and scroll-back in Analysis (Sprint 10; the Windows app needs a rebuild)
+1. Analysis > a day card > **Notes** tab and Summary > **Show charts**: the Underlying chart's interval list ends with **Day** and **Week**; the CE / PE chart has minute intervals only.
+2. Pick **Week**: about two years of weekly candles, each starting on a Monday; the selected day's week is the last bar when the day is in the past. Pick **Day**: daily candles up to the selected day; drag left and earlier days load (a short "loading" and the chart keeps its place).
+3. On Day, add an EMA and an RSI: they follow the daily candles. VWAP is not offered. The header says "Day · IST" or "Week · IST".
+4. Draw a line and a text on the 3m chart, switch to Day and Week: they are there (on the bar of their time); change one on Day, switch back to 3m: it is where it was drawn. Do this on the Lightweight and the KLine setting.
+5. Open a chart of Trades, Label Trades, Walkthrough or What If (3m): drag left past the first loaded day: earlier days appear without a jump. The CE / PE chart does not scroll back. With Historical Days set to 0 nothing extra loads.
+6. The buy and sell markers of the day sit on the right bar on Day and on Week (one bar per day or week).
+7. The Summary card and the deck have no "Daily scale" tab any more.
