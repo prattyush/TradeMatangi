@@ -581,6 +581,9 @@ export interface SessionSummary {
   instrument_type: string
   session_type: string
   strike: number | null
+  /** The session's own CE / PE strikes (options sessions; absent on an older backend). */
+  strike_ce?: number | null
+  strike_pe?: number | null
   expiry: string | null
   session_capital: number
   net_pnl: number

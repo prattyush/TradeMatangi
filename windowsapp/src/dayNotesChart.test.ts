@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { daySessions, daySymbols, tradesBySymbol } from '../../shared/analysis/notes/dayChartModel'
+import { contractTabs, missingSideContracts } from '../../shared/analysis/kline/analysisContracts'
 import { eventTimes } from '../../shared/analysis/dayScore/model'
 import { baseHelp, ruleHelp, RULE_NUMBERS } from '../../shared/analysis/dayScore/ruleHelp'
 
@@ -22,6 +23,33 @@ describe('the day chart (all symbols of a date)', () => {
     const bySymbol = tradesBySymbol(sessions, [[trade('a2', 200), trade('a1', 100)], [trade('b1', 50)], [trade('c1', 150)]])
     expect(bySymbol.get('NIFTY')!.map(t => t.trade_id)).toEqual(['a1', 'c1', 'a2'])
     expect(bySymbol.get('BANKNIFTY')!.map(t => t.trade_id)).toEqual(['b1'])
+  })
+})
+
+describe('both option sides on the day chart', () => {
+  const leg = (right: string, strike: number, expiry = '2026-12-10') => ({ trade_id: `${right}${strike}`, right, strike, expiry }) as any
+  const sess = { strike: 24500, strike_ce: 24500, strike_pe: 24400, expiry: '2026-12-10' }
+  it("adds the session's own PE when only a CE was traded", () => {
+    expect(missingSideContracts([leg('CE', 24500)], [sess]).map(c => `${c.right} ${c.strike}`)).toEqual(['PE 24400'])
+  })
+  it("adds the session's own CE when only a PE was traded", () => {
+    expect(missingSideContracts([leg('PE', 24400)], [sess]).map(c => `${c.right} ${c.strike}`)).toEqual(['CE 24500'])
+  })
+  it('uses the session strike when its CE / PE strikes are not stored, and the traded strike with no session', () => {
+    expect(missingSideContracts([leg('CE', 24500)], [{ strike: 24450, expiry: '2026-12-10' }]).map(c => c.strike)).toEqual([24450])
+    expect(missingSideContracts([leg('CE', 24500)]).map(c => `${c.right} ${c.strike}`)).toEqual(['PE 24500'])
+  })
+  it('ignores a session of another expiry', () => {
+    expect(missingSideContracts([leg('CE', 24500)], [{ ...sess, expiry: '2026-12-17' }]).map(c => c.strike)).toEqual([24500])
+  })
+  it('adds nothing when both sides were traded, or for equity', () => {
+    expect(missingSideContracts([leg('CE', 24500), leg('PE', 24300)], [sess])).toEqual([])
+    expect(missingSideContracts([{ trade_id: 'x' } as any])).toEqual([])
+  })
+  it('makes the extra contract a tab with no trades, after the traded one', () => {
+    const trades = [leg('CE', 24500)]
+    const tabs = contractTabs(trades, missingSideContracts(trades, [sess]))
+    expect(tabs.map(t => [t.label, t.trades.length])).toEqual([['CE 24500', 1], ['PE 24400', 0]])
   })
 })
 

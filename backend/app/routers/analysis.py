@@ -30,6 +30,8 @@ class SessionSummary(BaseModel):
     instrument_type: str = "equity"
     session_type: str = "sim"
     strike: int | float | None = None
+    strike_ce: int | float | None = None  # the session's own CE / PE strikes (options); the Notes chart shows both sides
+    strike_pe: int | float | None = None
     expiry: str | None = None
     session_capital: float = 0.0
     net_pnl: float = 0.0
