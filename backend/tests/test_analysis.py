@@ -500,3 +500,28 @@ class TestComputeSessionSummary:
         assert summary["trade_count"] == 0
         assert summary["buy_count"] == 0
         assert summary["sell_count"] == 0
+
+
+class TestSessionOwnStrikes:
+    """The Notes chart charts the session's own CE and PE, so the summary carries both strikes."""
+
+    def test_summary_carries_the_ce_and_pe_strikes(self):
+        from decimal import Decimal
+        from app.services.analysis_service import compute_session_summary
+        summary = compute_session_summary({**SESSION_A, "strike": Decimal("24500"), "strike_ce": Decimal("24500"), "strike_pe": Decimal("24400")}, TRADES_A)
+        assert summary["strike_ce"] == 24500 and summary["strike_pe"] == 24400
+
+    def test_older_session_without_them_gives_none(self):
+        from app.services.analysis_service import compute_session_summary
+        summary = compute_session_summary(SESSION_A, TRADES_A)
+        assert summary["strike_ce"] is None and summary["strike_pe"] is None
+
+    def test_sessions_route_returns_them(self):
+        from app.services.analysis_service import compute_session_summary
+        session = {**SESSION_A, "strike_ce": 24500, "strike_pe": 24400}
+        with patch("app.services.analysis_service.get_sessions_for_user", return_value=[session]), \
+             patch("app.services.analysis_service.get_trades_for_session", return_value=TRADES_A):
+            resp = client.get("/api/analysis/sessions")
+        assert resp.status_code == 200
+        row = resp.json()[0]
+        assert row["strike_ce"] == 24500 and row["strike_pe"] == 24400

@@ -9,7 +9,7 @@ import { daySessions, daySymbols, tradesBySymbol, type CardScope } from './dayCh
  * The chart of a market date, all its symbols at once: a tab per symbol, and under it the usual Underlying and CE / PE charts with the
  * buy and sell markers of that symbol's trades (the chart panel of the active renderer, KLine or Lightweight). The drawings and texts on it
  * belong to the day's Notes (`notesScope(date)`): they start from the other charts' drawings and everything changed here stays here.
- * For options the other side is always charted too: a CE-only day also gets the PE (same strike and expiry), with no markers, so both can be annotated.
+ * For options the other side is always charted too: a CE-only day also gets the session's own PE, with no markers, so both can be annotated.
  * `readOnly` shows them without tools (the Summary). With `only` (an Analysis card's Notes tab) the chart is of that card's symbol, session
  * type and instrument type alone, so there is no symbol tab and no marker of another symbol or type.
  */
@@ -40,7 +40,7 @@ export default function DayChart({ date, readOnly = false, symbol: pinned, onSym
   const choose = (symbol: string) => { setOwn(symbol); onSymbolChange?.(symbol) }
   const trades = useMemo(() => (loaded ? tradesBySymbol(loaded.sessions, loaded.trades).get(chosen) ?? [] : []), [loaded, chosen])
 
-  const extraContracts = useMemo(() => missingSideContracts(trades), [trades])
+  const extraContracts = useMemo(() => missingSideContracts(trades, loaded?.sessions.filter(session => session.symbol === chosen) ?? []), [trades, loaded, chosen])
 
   if (!Panel) return null
   if (error) return <p role="alert" className="pl-error">The day's chart could not be loaded: {error}</p>

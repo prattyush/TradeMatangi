@@ -146,6 +146,8 @@ def compute_session_summary(session: dict, trades: list[dict], cycles: list[dict
         "instrument_type": session.get("instrument_type", "equity"),
         "session_type": session.get("session_type", "sim"),
         "strike": session.get("strike"),
+        "strike_ce": strike_number(session.get("strike_ce")),
+        "strike_pe": strike_number(session.get("strike_pe")),
         "expiry": session.get("expiry"),
         "session_capital": round(session_capital, 2),
         "net_pnl": round(net_pnl, 2),
