@@ -10,6 +10,7 @@ import { useWebsiteChartRenderer } from "./hooks/useWebsiteChartRenderer";
 import { chartEntryError, chartMarketPrice, matchesChartContract } from "./services/chartOrderContext";
 import TradingChartHost from './components/TradingChartHost'
 import { useTradingDisplaySettings } from './hooks/useTradingDisplaySettings'
+import { historyToolsAllowed } from '../../shared/charts/historyTools'
 import { useCandleAlert, type CandleAlertClock } from '../../shared/useCandleAlert'
 import { headerAlertColor, maxSizeAlertActive, type SizedPosition } from '../../shared/maxSizeAlert'
 import { effectiveDisplayMode } from '../../shared/pnlMilestone'
@@ -2054,6 +2055,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           realTrading={sim.sessionType==='real'}
           onBrokerSnapshot={(sessionId,snapshot)=>{if(simRef.current.sessionId!==sessionId)return;sim.applyBrokerSnapshot(sessionId,snapshot);setBrokerOrdersSnapshot({sessionId,orders:snapshot.orders});setBrokerError(snapshot.wallet_error??null)}}
           onOrderDrag={async (order,price)=>{ if(order.session_id!==simRef.current.sessionId)throw new Error('Session changed'); return await sim.updateOrder(order.order_id,order.order_type==='LIMIT'?undefined:price,order.order_type==='LIMIT'?price:undefined,targetDeviationPct) }}
+          historyEnabled={!draft && historyToolsAllowed(tradingDisplay.historyTools, sim.sessionType)}
           pendingStrategyIds={chartPendingStrategyIds}
           onStrategyDrag={handleUpdateStrategyPrice}
           onStrategyCancel={handleCancelStrategy}

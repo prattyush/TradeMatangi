@@ -11,6 +11,9 @@ export interface BlockRectDrawn {
   intervalSecs: number;
 }
 
+/** Bar sizes from a day up are never a block box. */
+export const BLOCK_RECT_MAX_INTERVAL_SECS = 86400;
+
 type Handler = (drawn: BlockRectDrawn) => void;
 let armed: Handler | null = null;
 const listeners = new Set<() => void>();
@@ -36,7 +39,8 @@ export function onBlockRectArmChange(listener: () => void) {
 /** Called by a chart when a rectangle is finished. Returns true when it was taken as the block box (one box per arming). */
 export function reportBlockRect(drawn: BlockRectDrawn): boolean {
   const handler = armed;
-  if (!handler || drawn.points.length < 2 || !(drawn.intervalSecs >= 60)) return false;
+  // A Day or Week chart (the trading charts' History view) never defines a block: the backend judges bar closes of the box's own bar size.
+  if (!handler || drawn.points.length < 2 || !(drawn.intervalSecs >= 60) || drawn.intervalSecs >= BLOCK_RECT_MAX_INTERVAL_SECS) return false;
   armed = null;
   notify();
   handler(drawn);

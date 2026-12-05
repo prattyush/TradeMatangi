@@ -1,7 +1,7 @@
 import { ChartHistoryStatus, type HistoryState } from '../../../../shared/analysis/ChartHistoryStatus'
 import { applyDefaultView } from '../chartViewport'
 import { CandleInterval } from '../../../../shared/analysis/CandleInterval'
-import { candleBucket, isCoarse } from '../../../../shared/charts/chartInterval'
+import { DAY, candleBucket, isCoarse } from '../../../../shared/charts/chartInterval'
 import { loadCoarseHistory, makeLoadOlder } from '../../../../shared/browse/underlyingPaging'
 import { useScrollBack } from './useScrollBack'
 import { useState, useEffect, useRef, useMemo } from 'react'
@@ -55,7 +55,8 @@ function computeEMA(closes: number[], period: number): (number | null)[] {
 
 // ── Chart toolbar ─────────────────────────────────────────────────────────────
 
-function ChartToolbar({ title, isMaximized = false, onMaximize, tools, coarse, onCoarse }: {
+function ChartToolbar({ title, isMaximized = false, onMaximize, tools, coarse, onCoarse, coarseOnly }: {
+  coarseOnly?: boolean
   coarse?: number | null
   onCoarse?: (interval: number | null) => void
   title: string
@@ -71,7 +72,7 @@ function ChartToolbar({ title, isMaximized = false, onMaximize, tools, coarse, o
     }}>
       <span style={{ fontSize: 11, color: '#8b949e', fontWeight: 600 }}>{title}</span>
       {tools && <LightweightChartTools tools={tools} />}
-      <CandleInterval {...(onCoarse ? { coarse, onCoarse } : {})} />
+      <CandleInterval {...(onCoarse ? { coarse, onCoarse } : {})} coarseOnly={coarseOnly} />
       {onMaximize && (
         <button
           onClick={onMaximize}
@@ -96,8 +97,10 @@ function ChartToolbar({ title, isMaximized = false, onMaximize, tools, coarse, o
 export function WebsiteAnalysisChart({
   symbol, date, trades, historicalDays = 2, title = 'Underlying',
   isMaximized = false, onMaximize,
-  getMarkerText, fill = false, focusTime, drawingScope, drawingsReadOnly, dayWeek = false,
+  getMarkerText, fill = false, focusTime, drawingScope, drawingsReadOnly, dayWeek: dayWeekProp = false, historyView = false,
 }: {
+  /** A trading chart's History view: starts on Day, Day and Week only (implies `dayWeek`). */
+  historyView?: boolean
   /** Offer Day and Week in the interval list (a choice local to this chart; Notes and Summary). */
   dayWeek?: boolean
   drawingScope?: string
@@ -116,7 +119,8 @@ export function WebsiteAnalysisChart({
   const fillContainer = isMaximized || fill
   const api = useAnalysisApi()
   const environment = useAnalysisEnvironment()
-  const [coarse, setCoarse] = useState<number | null>(null)
+  const dayWeek = dayWeekProp || historyView
+  const [coarse, setCoarse] = useState<number | null>(historyView ? DAY : null)
   const intervalMinutes = (dayWeek && coarse) || (environment.intervalMinutes ?? 3)
   const coarseView = isCoarse(intervalMinutes)
   // Scroll-back like Browse: the candles before the oldest one held, requested once when the left edge is reached (not for a chart set to this day only).
@@ -351,7 +355,7 @@ export function WebsiteAnalysisChart({
       overflow: 'hidden'
     }}>
       <ChartHistoryStatus state={historyState==='ready'&&loadedInterval!==intervalMinutes?'loading':historyState} interval={intervalMinutes} retry={()=>setHistoryRetry(n=>n+1)}/>
-      <ChartToolbar title={title} isMaximized={isMaximized} onMaximize={onMaximize} tools={tools} {...(dayWeek ? { coarse, onCoarse: setCoarse } : {})} />
+      <ChartToolbar title={title} isMaximized={isMaximized} onMaximize={onMaximize} tools={tools} {...(dayWeek ? { coarse, onCoarse: setCoarse } : {})} coarseOnly={historyView} />
       {hasOptions && (
         <div style={{ display: 'flex', gap: 4, padding: '4px 8px', background: '#161b22', flexShrink: 0 }}>
           {(['all', 'CE', 'PE'] as const).map(f => (
