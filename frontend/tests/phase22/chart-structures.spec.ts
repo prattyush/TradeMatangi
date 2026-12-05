@@ -51,3 +51,20 @@ test("Fine > Builder: the equity chart and the CE and PE charts have the drawing
   expect((await savedDrawings(page))[1].body.instrument).toMatchObject({ kind: "option", underlying: "NIFTY", right: "CE", expiry: "2026-10-20" });
   expect(errors).toEqual([]);
 });
+
+test("Broad: a structure's chart can be read on Day and Week, and back on 3m", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/tests/phase22/chart-structures.html", { waitUntil: "domcontentloaded" });
+  await page.getByText("NIFTY").first().click();
+  const interval = page.getByLabel("Candle interval");
+  await expect(interval.locator("option")).toHaveText(["3m", "Day", "Week"]);
+  const history = async () => (await requests(page, "/api/desktop/v1/browse/history")).map((r: any) => r.query.interval);
+  await interval.selectOption({ label: "Day" });
+  await expect.poll(history).toContain("1440");
+  await interval.selectOption({ label: "Week" });
+  await expect.poll(history).toContain("10080");
+  await interval.selectOption({ label: "3m" });
+  await expect(page.locator("canvas").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

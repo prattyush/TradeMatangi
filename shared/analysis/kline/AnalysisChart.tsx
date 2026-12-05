@@ -99,9 +99,11 @@ export default function DesktopAnalysisChart(props: Props) {
   const coarseOn=Boolean(props.dayWeek)&&!props.right
   const intervalMinutes=(coarseOn&&coarse)||(environment.intervalMinutes??3)
   const coarseView=isCoarse(intervalMinutes)
+  // Day and Week are for reading: a mark or a pick on a daily bar would be saved at midnight and sit wrong on the minute charts.
+  const picking=!!props.pickMode&&!coarseView
   const historicalDays=props.historicalDays??environment.historicalDays??2
   const container=useRef<HTMLDivElement>(null); const chartRef=useRef<Chart|null>(null)
-  const pickRef=useRef({active:false,onPick:props.onPick,onCancel:props.onPickCancel}); pickRef.current={active:!!props.pickMode,onPick:props.onPick,onCancel:props.onPickCancel}
+  const pickRef=useRef({active:false,onPick:props.onPick,onCancel:props.onPickCancel}); pickRef.current={active:picking,onPick:props.onPick,onCancel:props.onPickCancel}
   // Scroll-back: a host's own `loadOlder` (the phone's Browse) wins; every other Underlying chart pages back through `browse/history` like Browse does.
   // CE / PE charts and a chart set to this day only (historicalDays 0) keep what they fetched.
   const ownLoadOlder=useMemo(()=>makeLoadOlder({request:environment.drawingRequest,symbol:props.symbol,interval:intervalMinutes,date:props.date,enabled:!props.right&&(coarseView||(props.historicalDays??environment.historicalDays??2)>0)}),[environment.drawingRequest,props.symbol,intervalMinutes,props.date,props.right,props.historicalDays,environment.historicalDays,coarseView])
@@ -373,7 +375,7 @@ export default function DesktopAnalysisChart(props: Props) {
     const levels=[...(props.openOrders??[]).map(order=>({price:order.trigger_price||order.limit_price,text:`${order.side} ${order.order_type} ${order.quantity}`})), ...(props.position?[{price:props.position.avg_entry_price,text:`Captured ${props.position.side} ${props.position.quantity}`}]:[]), ...(props.barTime!=null&&props.currentPrice!=null?[{price:props.currentPrice,text:'Captured current price'}]:[])]
     for(const order of levels){const price=order.price;if(!price||!candles.length)continue;const id=chart.createOverlay({name:'analysisLevel',lock:true,points:[{timestamp:candles[candles.length-1].time*1000,value:price}],extendData:{text:order.text}});if(typeof id==='string')overlays.current.push(id)}
   },[candles,loading,snapshotPending,filter,trades,props.annotations,props.activeStrategy,props.activeCategory,props.topPatterns,props.riskRewardRatios,props.openOrders,props.position,props.currentPrice,intervalMinutes])
-  return <section aria-label={`${props.title??props.right??'Underlying'} chart`} className={`desktop-analysis-chart ${props.isMaximized?'maximized':''} ${props.pickMode?'picking':''} ${toolsAvailable&&toolsVisible?'has-tools-rail':''}`} data-contract-labels={props.right?(props.labelContractMarkers?'on':'off'):undefined} onPointerEnter={()=>setHovered(true)} onPointerLeave={()=>setHovered(false)}>
+  return <section aria-label={`${props.title??props.right??'Underlying'} chart`} className={`desktop-analysis-chart ${props.isMaximized?'maximized':''} ${picking?'picking':''} ${toolsAvailable&&toolsVisible?'has-tools-rail':''}`} data-contract-labels={props.right?(props.labelContractMarkers?'on':'off'):undefined} onPointerEnter={()=>setHovered(true)} onPointerLeave={()=>setHovered(false)}>
     <header>{props.toolbarStart}<strong>{props.title??(props.right?`${props.right} ${props.strike} · ${props.expiry}`:'Underlying')} · {intervalLabel(intervalMinutes)} · IST</strong>
       {!props.right&&trades.some(t=>t.right)&&(['all','CE','PE'] as const).map(f=><button key={f} type="button" className="marker-filter" aria-pressed={filter===f} title={f==='all'?'Show all markers':`Show only ${f} markers`} aria-label={f==='all'?'All markers':`${f} markers only`} onClick={()=>setFilter(f)}>{f==='all'?'All':f}</button>)}
       <CandleInterval {...(coarseOn?{coarse,onCoarse:setCoarse}:{})} />
@@ -384,7 +386,7 @@ export default function DesktopAnalysisChart(props: Props) {
     </header>
     {toolsAvailable&&toolsVisible&&<KLineToolsRail drawings={drawings} />}
     {drawings.textPrompt&&<ChartTextPrompt {...drawings.textPrompt} />}
-    {props.pickMode&&<div className="analysis-pick-hint" role="status">{props.pickHint??'Click the chart to set the price'} · Esc cancels</div>}
+    {props.pickMode&&<div className="analysis-pick-hint" role="status">{coarseView?'Day and Week are for viewing: choose a minute interval to mark':`${props.pickHint??'Click the chart to set the price'} · Esc cancels`}</div>}
     <div ref={container} className="analysis-kline" />
     {barTime!=null&&intervalMinutes!==3&&<small>Full historical event candle</small>}
     {loading&&<div role="status">Loading candles…</div>}{error&&<div role="alert">{error}<button onClick={()=>setRefresh(n=>n+1)}>Retry</button></div>}
@@ -405,5 +407,5 @@ export function ComparisonChart(props: ComparisonProps) {
   const right=isPattern?(props.instFilter==='CE'||props.instFilter==='PE'?props.instFilter:undefined):tab?.right
   const strike=isPattern?(right==='CE'?props.patternStrike?.ce:props.patternStrike?.pe):tab?.strike
   const expiry=isPattern?props.patternStrike?.exp:tab?.expiry
-  return <div className={`analysis-comparison-chart ${maximized?'comparison-chart-maximized':''}`}><nav><button onClick={()=>{setActive('');props.setInstFilter?.('underlying')}}>Underlying</button>{isPattern?(['CE','PE']as const).filter(r=>r==='CE'?props.patternStrike?.ce:props.patternStrike?.pe).map(r=><button key={r} onClick={()=>props.setInstFilter?.(r)}>{r}</button>):tabs.map(t=><button key={t.key} title={`${t.right} ${t.strike} · ${t.expiry} · ${t.exchange??''} · ${t.product??''}`} onClick={()=>setActive(t.key)}>{t.label}</button>)}</nav><DesktopAnalysisChart {...props} isMaximized={maximized} onMax={()=>setMaximized(n=>!n)} trades={tab?.trades??props.trades} right={right} exchange={tab?.exchange} product={tab?.product} strike={strike??undefined} expiry={expiry??undefined}/></div>
+  return <div className={`analysis-comparison-chart ${maximized?'comparison-chart-maximized':''}`}><nav><button onClick={()=>{setActive('');props.setInstFilter?.('underlying')}}>Underlying</button>{isPattern?(['CE','PE']as const).filter(r=>r==='CE'?props.patternStrike?.ce:props.patternStrike?.pe).map(r=><button key={r} onClick={()=>props.setInstFilter?.(r)}>{r}</button>):tabs.map(t=><button key={t.key} title={`${t.right} ${t.strike} · ${t.expiry} · ${t.exchange??''} · ${t.product??''}`} onClick={()=>setActive(t.key)}>{t.label}</button>)}</nav><DesktopAnalysisChart {...props} dayWeek isMaximized={maximized} onMax={()=>setMaximized(n=>!n)} trades={tab?.trades??props.trades} right={right} exchange={tab?.exchange} product={tab?.product} strike={strike??undefined} expiry={expiry??undefined}/></div>
 }

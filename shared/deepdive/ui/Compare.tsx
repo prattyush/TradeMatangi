@@ -103,7 +103,7 @@ function ComparePane({ id, dives, initial, maximized, hidden, onToggle }: PanePr
       <AnalysisIntervalScope key={dayKey(setup)} initial={setup.interval_minutes}>
         {shownLeg === 'underlying'
           ? <Chart key={`${dayKey(setup)}-ul`} symbol={setup.symbol} date={setup.date} title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`}
-            historicalDays={settings.historicalDays} annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={summary.strategy} activeCategory={summary.category} />
+            historicalDays={settings.historicalDays} dayWeek annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={summary.strategy} activeCategory={summary.category} />
           : strikes.state === 'ready' && strike !== undefined
             ? <Chart key={`${dayKey(setup)}-${shownLeg}-${strike}`} symbol={setup.symbol} date={setup.date} title={`${setup.symbol} ${shownLeg} ${strike} · ${formatDay(setup.date)} · ${markCount(setup, shownLeg)} marks`}
               strike={strike} right={shownLeg} expiry={strikes.expiry} historicalDays={settings.historicalDays}

@@ -175,3 +175,34 @@ test("Annotate: every chart has the drawing tools and a drawing is saved against
   await expect(page.getByRole("button", { name: /Clear All/ })).toBeDisabled(); // no annotation was added
   expect(errors).toEqual([]);
 });
+
+test("the Underlying pane offers Day and Week (a view only, marks off); the option panes do not", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page);
+  await page.getByRole("button", { name: "Load Chart" }).click();
+  await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15000 });
+  const history = async () => (await requests(page, "/api/desktop/v1/browse/history")).map((r: any) => r.query.interval);
+  expect(await history()).not.toContain("1440"); // no Day or Week candles are read until one is chosen (a short chart may already page back a minute interval)
+  expect(await history()).not.toContain("10080");
+  await page.getByRole("button", { name: /^3m/ }).first().click();
+  await expect(page.getByText("Week", { exact: true })).toBeVisible();
+  await page.getByText("Day", { exact: true }).click();
+  await expect.poll(history).toContain("1440");
+  await page.getByRole("button", { name: /^Day/ }).first().click();
+  await page.getByText("Week", { exact: true }).click();
+  await expect.poll(history).toContain("10080");
+  // Back to a minute interval: the page's own candles again, no new history request.
+  const before = (await history()).filter((v: string) => v === "1440" || v === "10080").length;
+  await page.getByRole("button", { name: /^Week/ }).first().click();
+  await page.getByText("3 min", { exact: true }).click();
+  await page.waitForTimeout(300);
+  expect((await history()).filter((v: string) => v === "1440" || v === "10080").length).toBe(before);
+  // The option panes keep minute intervals only.
+  await page.getByRole("button", { name: "Options", exact: true }).click();
+  await page.getByRole("button", { name: "Load Chart" }).click();
+  await expect(page.getByText("ATM: 24500")).toBeVisible();
+  await page.getByRole("button", { name: /^3m/ }).nth(1).click();
+  await expect(page.getByText("Week", { exact: true })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
