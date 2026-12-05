@@ -54,16 +54,6 @@
 .sm-journeys .day-journey { margin: 0; }
 
 .sm-charts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.sm-daily { margin: 0; display: flex; flex-direction: column; gap: 2px; }
-.sm-daily figcaption { font-size: 11px; color: #94a3b8; }
-.sm-daily svg { width: 100%; height: auto; aspect-ratio: 960 / 300; max-height: 56vh; background: #0d1117; border: 1px solid #21262d; border-radius: 6px; }
-.sm-chart-tabs { display: flex; gap: 6px; }
-.sm-chart-tabs button { padding: 3px 12px; border-radius: 12px; font-size: 12px; }
-.sm-chart-tabs button[aria-pressed="true"] { background: #1f3a5f; border-color: #58a6ff; color: #79c0ff; }
-.sm-daily .up line { stroke: #3fb950; } .sm-daily .up rect { fill: #3fb950; }
-.sm-daily .down line { stroke: #f85149; } .sm-daily .down rect { fill: #f85149; }
-.sm-daily .sm-daily-band { fill: rgba(88, 166, 255, .22); stroke: none; }
-.sm-daily-axis { display: flex; justify-content: space-between; font-size: 10px; color: #6e7681; }
 .sm-charts .dn-chart .analysis-panels:not(.chart-maximized) { flex: none; height: clamp(360px, 52vh, 600px); }
 
 /* The deck */

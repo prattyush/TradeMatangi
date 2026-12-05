@@ -81,9 +81,17 @@ window.fetch = async (input: any, options: any = {}) => {
   if (path === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", chart_type: "index" }, { symbol: "BANKNIFTY", chart_type: "index" }] });
   if (path === "/api/desktop/v1/chart-settings") return json({ settings: {} });
   if (path === "/api/desktop/v1/browse/history") {
-    // 108 days from 1 July reach 16 Oct, the card's day; the last one is a down day (a red candle is what showed the highlight as a solid slab).
-    const daily = Array.from({ length: 108 }, (_, i) => { const t = Date.parse("2026-07-01T00:00:00Z") / 1000 + i * 86400; return { time: t, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: i === 107 ? 23960 + i * 5 : 24040 + i * 5 }; });
-    return json({ interval: 1440, candles: daily, more: false });
+    const interval = Number(url.searchParams.get("interval"));
+    if (url.searchParams.get("before")) return json({ interval, candles: [], more: false, before: null }); // nothing older in the mock
+    // 108 days from 1 July reach 16 Oct, the card's day; the last one is a down day.
+    const start = Date.parse("2026-07-01T00:00:00Z") / 1000;
+    const daily = Array.from({ length: 108 }, (_, i) => ({ time: start + i * 86400, open: 24000 + i * 5, high: 24080 + i * 5, low: 23950 + i * 5, close: i === 107 ? 24000 + i * 5 - 20 : 24000 + i * 5 + 20, volume: 0 }));
+    if (interval === 10080) {
+      // Monday-start weeks (1 July 2026 is a Wednesday, so the first Monday is 29 June).
+      const weeks = Array.from({ length: 16 }, (_, i) => ({ time: Date.parse("2026-06-29T00:00:00Z") / 1000 + i * 7 * 86400, open: 24000 + i * 30, high: 24200 + i * 30, low: 23900 + i * 30, close: 24100 + i * 30, volume: 0 }));
+      return json({ interval, candles: weeks, more: false, before: weeks[0].time });
+    }
+    return json({ interval: 1440, candles: daily, more: true, before: daily[0].time });
   }
   if (path === "/api/desktop/v1/drawings") return json({ drawing_id: "d1", revision: 1, drawing: JSON.parse(options.body ?? "{}").drawing });
   if (path.startsWith("/api/desktop/v1/drawings")) return json({ version: 1, drawings: [] });

@@ -136,6 +136,8 @@ export class LightweightDrawingController {
   private stopWatching: (() => void) | null = null
   private retry: number | undefined
   private known = new Set<string>()
+  /** Day / Week: drawings made on other intervals are shown on the bar that holds their time (a time that is not a bar leaves a gap and no x). */
+  private snapping = false
 
   constructor(private chart: IChartApi, private series: ISeriesApi<'Candlestick'>, store: LwStore | null) {
     chart.subscribeClick(this.onClick)
@@ -222,6 +224,41 @@ export class LightweightDrawingController {
       else if ('refs' in drawing) drawing.refs.forEach(ref => this.chart.removeSeries(ref))
       else this.chart.removeSeries(drawing.ref)
     } catch { /* already removed */ }
+  }
+  /** Turn the snapping on (a Day or Week chart) or off and redraw what is there. The saved records are never changed by it. */
+  setSnapping(on: boolean) {
+    if (this.snapping === on && !on) return
+    this.snapping = on
+    this.rebuild()
+  }
+  /** Redraw every drawing from its own spec, e.g. after the chart's candles changed. */
+  rebuild() {
+    if (this.disposed) return
+    this.clearSelection(false)
+    const old = this.drawings
+    old.forEach(drawing => this.remove(drawing))
+    this.drawings = []
+    for (const before of old) {
+      const drawing = this.build(before.spec)
+      if (!drawing) continue
+      drawing.rec = before.rec
+      drawing.locked = before.locked
+      drawing.busy = before.busy
+      this.drawings.push(drawing)
+    }
+    this.notify()
+  }
+  /** The time of the last bar at or before `time` (the first bar when it is earlier than all of them). */
+  private snap(time: number): number {
+    const bars = this.series.data() as unknown as { time: number }[]
+    if (!bars.length) return time
+    let low = 0, high = bars.length - 1
+    if (time <= bars[0].time) return bars[0].time
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (bars[mid].time <= time) low = mid; else high = mid - 1
+    }
+    return bars[low].time
   }
   private removeAll() {
     this.drawings.forEach(drawing => this.remove(drawing))
@@ -543,7 +580,12 @@ export class LightweightDrawingController {
   }
 
   /** Draw a drawing from its spec (new, restored from the database or copied up from the browser). */
-  private build(spec: LwSpec): Drawing | null {
+  private build(source: LwSpec): Drawing | null {
+    const drawing = this.draw(this.snapping ? { ...source, pts: source.pts.map(point => ({ ...point, time: this.snap(point.time) })) } : source)
+    if (drawing) drawing.spec = source // what is saved is what was drawn, not where it is shown
+    return drawing
+  }
+  private draw(spec: LwSpec): Drawing | null {
     const [first, second] = spec.pts
     const line = (color: string, width: 1 | 2 | 3 = 1) => this.chart.addLineSeries({ color, lineWidth: width, ...LINE })
     const levelLine = (color: string, width: 1 | 2 | 3, start: number, end: number, price: number) => {

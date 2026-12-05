@@ -1,5 +1,7 @@
 import { ToolbarIcon } from './ToolbarIcon'
 import { CandleInterval } from '../CandleInterval'
+import { candleBucket, intervalLabel, isCoarse, klinePeriod, viewportInterval } from '../../charts/chartInterval'
+import { loadCoarseHistory, makeLoadOlder } from '../../browse/underlyingPaging'
 import { contractTabs } from './analysisContracts'
 import { snapshotCandles, snapshotBarTime, resolveSnapshotExecutions } from './analysisSnapshot'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -33,6 +35,8 @@ interface Props {
    * pans to the left edge; `more` false stops asking. Absent = the chart shows what it fetched, as before.
    */
   loadOlder?: (before: number) => Promise<{ candles: OHLCCandle[]; more: boolean }>
+  /** Underlying chart only: offer Day and Week in the interval list (a choice local to this chart; the shared minute interval is untouched). */
+  dayWeek?: boolean
   /** What If: while true a click or tap on the chart reports the time and price under it (and is not passed on to the chart). Escape cancels. */
   pickMode?: boolean
   onPick?: (point: { time: number; price: number }) => void
@@ -91,11 +95,17 @@ const viewports = new Map<string,{barSpace:number; anchor:number}>()
 export function clearAnalysisViewports() { viewports.clear() }
 export default function DesktopAnalysisChart(props: Props) {
   const api=useAnalysisApi(); const environment=useAnalysisEnvironment()
-  const intervalMinutes=environment.intervalMinutes??3
+  const [coarse,setCoarse]=useState<number|null>(null)
+  const coarseOn=Boolean(props.dayWeek)&&!props.right
+  const intervalMinutes=(coarseOn&&coarse)||(environment.intervalMinutes??3)
+  const coarseView=isCoarse(intervalMinutes)
   const historicalDays=props.historicalDays??environment.historicalDays??2
   const container=useRef<HTMLDivElement>(null); const chartRef=useRef<Chart|null>(null)
   const pickRef=useRef({active:false,onPick:props.onPick,onCancel:props.onPickCancel}); pickRef.current={active:!!props.pickMode,onPick:props.onPick,onCancel:props.onPickCancel}
-  const loadOlderRef=useRef(props.loadOlder); loadOlderRef.current=props.loadOlder
+  // Scroll-back: a host's own `loadOlder` (the phone's Browse) wins; every other Underlying chart pages back through `browse/history` like Browse does.
+  // CE / PE charts and a chart set to this day only (historicalDays 0) keep what they fetched.
+  const ownLoadOlder=useMemo(()=>makeLoadOlder({request:environment.drawingRequest,symbol:props.symbol,interval:intervalMinutes,date:props.date,enabled:!props.right&&(coarseView||(props.historicalDays??environment.historicalDays??2)>0)}),[environment.drawingRequest,props.symbol,intervalMinutes,props.date,props.right,props.historicalDays,environment.historicalDays,coarseView])
+  const loadOlderRef=useRef(props.loadOlder??ownLoadOlder); loadOlderRef.current=props.loadOlder??ownLoadOlder
   const olderMore=useRef(true)
   const whatIfOverlays=useRef<string[]>([])
   const candlesRef=useRef<OHLCCandle[]>([]); const overlays=useRef<string[]>([])
@@ -134,7 +144,7 @@ export default function DesktopAnalysisChart(props: Props) {
   useEffect(()=>{
     if(!container.current)return
     ensureKLineExtensions(); registerFibSegmentOverlay(); registerTextOverlay(); registerRiskRewardOverlay(); registerMarkerOverlays(); registerAnalysisOverlays(); const chart=init(container.current); if(!chart)return
-    chartRef.current=chart; chart.setTimezone('Etc/UTC'); chart.setStyles('dark'); chart.setStyles({candle:{tooltip:{showRule:chartInfoRef.current}},indicator:{tooltip:{showRule:chartInfoRef.current}}}); chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0}); chart.setPeriod({span:intervalMinutes,type:'minute'})
+    chartRef.current=chart; chart.setTimezone('Etc/UTC'); chart.setStyles('dark'); chart.setStyles({candle:{tooltip:{showRule:chartInfoRef.current}},indicator:{tooltip:{showRule:chartInfoRef.current}}}); chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0}); chart.setPeriod(klinePeriod(intervalMinutes))
     let lastWidth=container.current.clientWidth
     let resizeRevision=0
     const observer=new ResizeObserver(()=>{
@@ -181,7 +191,7 @@ export default function DesktopAnalysisChart(props: Props) {
   // Details over the chart follow the environment setting (default: always, as before).
   const chartInfo=environment.chartInfo??'always'; const chartInfoRef=useRef(chartInfo); chartInfoRef.current=chartInfo
   useEffect(()=>{chartRef.current?.setStyles({candle:{tooltip:{showRule:chartInfo}},indicator:{tooltip:{showRule:chartInfo}}})},[chartInfo])
-  const indicators=useKLineIndicators(chartRef,`analysis-kline-indicators:${environment.accountKey??''}:${props.right?'option':'underlying'}`,{hasVolume:candles.some(c=>c.volume!=null)})
+  const indicators=useKLineIndicators(chartRef,`analysis-kline-indicators:${environment.accountKey??''}:${props.right?'option':'underlying'}`,{hasVolume:coarseView?candles.some(c=>(c.volume??0)>0):candles.some(c=>c.volume!=null),interval:viewportInterval(intervalMinutes)})
   const [toolsVisible,toggleTools]=useToolsRailVisible()
   const toolsAvailable=Boolean(environment.drawingRequest)&&!environment.drawingsReadOnly&&!props.drawingsReadOnly
   // The bars the chart asks for: everything fetched on init, and (Browse) older pages on the left edge via `loadOlder`.
@@ -218,10 +228,15 @@ export default function DesktopAnalysisChart(props: Props) {
     }
     void (async()=>{
       let rows:OHLCCandle[]
-      if(props.right&&props.strike&&props.expiry) rows=(await api.getOptionsHistorical(props.symbol,props.date,props.strike,props.expiry,props.right,intervalMinutes,Math.max(1,historicalDays))).candles
+      let coarseMore=true
+      if(coarseView&&!props.right){
+        if(!environment.drawingRequest)throw new Error('Day and Week candles need the history service')
+        const page=await loadCoarseHistory(environment.drawingRequest,props.symbol,props.date,intervalMinutes); rows=page.candles; coarseMore=page.more
+      }
+      else if(props.right&&props.strike&&props.expiry) rows=(await api.getOptionsHistorical(props.symbol,props.date,props.strike,props.expiry,props.right,intervalMinutes,Math.max(1,historicalDays))).candles
       else { const [history,day]=await Promise.all([api.getHistorical(props.symbol,props.date,intervalMinutes,historicalDays),api.getPreSession(props.symbol,props.date,'15:30:00',intervalMinutes)]); rows=[...history.candles,...day] }
       if(request!==generation.current)return
-      if(historicalDays===0) rows=rows.filter(c=>new Date(c.time*1000).toISOString().slice(0,10)===props.date)
+      if(historicalDays===0&&!coarseView) rows=rows.filter(c=>new Date(c.time*1000).toISOString().slice(0,10)===props.date)
       let eventCandle:OHLCCandle|null=null
       if(intervalMinutes===3&&props.snapshotEventId&&props.sessionId&&api.getSnapshotCandle){
         try {
@@ -243,12 +258,12 @@ export default function DesktopAnalysisChart(props: Props) {
       const anchorPoint=continuing&&saved ? chart.convertToPixel({timestamp:saved.anchor},{paneId:'candle_pane'}) : undefined
       const anchorX=anchorPoint&&!Array.isArray(anchorPoint) ? anchorPoint.x : undefined
       loadedKey.current=chartKey;loadedEventKey.current=key;candlesRef.current=sorted;setCandles(sorted);setLoading(false)
-      if(!continuing){chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0});chart.setPeriod({span:intervalMinutes,type:'minute'})}
+      if(!continuing){chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0});chart.setPeriod(klinePeriod(intervalMinutes))}
       // Reuse the loader on event changes so KLine also retains a manual price scale.
       if(continuing)chart.resetData()
-      else { olderMore.current=true; chart.setDataLoader(analysisLoader()) }
+      else { olderMore.current=coarseMore; chart.setDataLoader(analysisLoader()) }
       // First view of a day chart (no saved viewport, no focus, not a snapshot): previous trading day from 14:00 to the selected date.
-      const view=!saved&&!continuing&&barTime==null&&focusRef.current==null ? defaultViewRange(sorted.map(c=>c.time),props.date,`${intervalMinutes}m`) : null
+      const view=!saved&&!continuing&&barTime==null&&focusRef.current==null ? defaultViewRange(sorted.map(c=>c.time),props.date,viewportInterval(intervalMinutes)) : null
       const viewRows=view ? sorted.filter(c=>c.time>=view.from&&c.time<=view.to).length : 0
       const restoreViewport=()=>{
         if(request!==generation.current||chartRef.current!==chart)return
@@ -259,8 +274,7 @@ export default function DesktopAnalysisChart(props: Props) {
             if(!Array.isArray(point)&&typeof point.x==='number')chart.scrollByDistance(anchorX-point.x,0)
           }
         } else if(focusRef.current!=null&&barTime==null){
-          const bar=intervalMinutes*60
-          restoreAnchor(chart,Math.floor(focusRef.current/bar)*bar*1000)
+          restoreAnchor(chart,candleBucket(focusRef.current,intervalMinutes)*1000)
         } else if(saved&&barTime==null)restoreAnchor(chart,saved.anchor)
         else if(view&&view.to!==sorted[sorted.length-1].time)chart.scrollToTimestamp(view.to*1000,0)
         else chart.scrollToRealTime(0)
@@ -288,14 +302,14 @@ export default function DesktopAnalysisChart(props: Props) {
     if(incremental){subscribeBar.current!(toBar(live[live.length-1]));return}
     const first=loadedKey.current!==chartKey
     loadedKey.current=chartKey
-    if(first){chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0});chart.setPeriod({span:intervalMinutes,type:'minute'})}
+    if(first){chart.setSymbol({ticker:props.symbol,pricePrecision:2,volumePrecision:0});chart.setPeriod(klinePeriod(intervalMinutes))}
     chart.setDataLoader({
       getBars:({type,callback})=>callback(type==='init'?candlesRef.current.map(toBar):[],{forward:false,backward:false}),
       subscribeBar:({callback})=>{subscribeBar.current=callback},
       unsubscribeBar:()=>{subscribeBar.current=null},
     })
     if(first){
-      const view=defaultViewRange(live.map(c=>c.time),props.date,`${intervalMinutes}m`)
+      const view=defaultViewRange(live.map(c=>c.time),props.date,viewportInterval(intervalMinutes))
       const viewRows=view?live.filter(c=>c.time>=view.from&&c.time<=view.to).length:0
       requestAnimationFrame(()=>{if(chartRef.current!==chart)return;chart.setBarSpace(Math.max(2,(container.current?.clientWidth??800)/(viewRows||Math.min(150,Math.max(1,live.length)))));chart.scrollToRealTime(0)})
     }
@@ -311,11 +325,10 @@ export default function DesktopAnalysisChart(props: Props) {
     const chart=chartRef.current;if(!chart)return
     whatIfOverlays.current.forEach(id=>chart.removeOverlay({id}));whatIfOverlays.current=[]
     if(!candles.length)return
-    const slot=intervalMinutes*60
     for(const marker of props.whatIfMarkers??[]){
       const here=props.right?marker.right===props.right&&marker.strike===(props.strike??null):marker.right==null
       if(!here)continue
-      const id=chart.createOverlay({name:'analysisWhatIf',lock:true,points:[{timestamp:Math.floor(marker.time/slot)*slot*1000,value:marker.price}],extendData:{color:marker.side==='BUY'?'#f0b429':'#d36bff',text:marker.text,removed:marker.removed}})
+      const id=chart.createOverlay({name:'analysisWhatIf',lock:true,points:[{timestamp:candleBucket(marker.time,intervalMinutes)*1000,value:marker.price}],extendData:{color:marker.side==='BUY'?'#f0b429':'#d36bff',text:marker.text,removed:marker.removed}})
       if(typeof id==='string')whatIfOverlays.current.push(id)
     }
   },[candles,props.whatIfMarkers,props.right,props.strike,intervalMinutes])
@@ -323,7 +336,7 @@ export default function DesktopAnalysisChart(props: Props) {
   useEffect(()=>{
     const chart=chartRef.current
     if(!chart||props.focusTime==null||loading||loadedKey.current!==chartKey||!candlesRef.current.length)return
-    const bar=intervalMinutes*60,slot=Math.floor(props.focusTime/bar)*bar
+    const slot=candleBucket(props.focusTime,intervalMinutes)
     const frame=requestAnimationFrame(()=>{if(chartRef.current===chart)restoreAnchor(chart,slot*1000)})
     return()=>cancelAnimationFrame(frame)
   },[props.focusTime])
@@ -353,7 +366,7 @@ export default function DesktopAnalysisChart(props: Props) {
     const candleAt=new Map(candles.map(c=>[c.time,c]))
     // An Entry's arrow and text hang below the candle's low: leave room under the lowest candle so they are not cut off at the edge of the plot.
     chart.overrideYAxis({paneId:'candle_pane',gap:{top:0.2,bottom:annotations.length?0.2:0.1}})
-    annotations.sort((a,b)=>a.time-b.time).forEach(a=>{const style=buildMarkers([a],props.activeStrategy??null,props.activeCategory??null,props.topPatterns,props.riskRewardRatios)[0];const slot=Math.floor(a.time/(intervalMinutes*60))*(intervalMinutes*60);const candle=candleAt.get(slot);const position=style?.position??(a.type==='entry'?'belowBar':'aboveBar');
+    annotations.sort((a,b)=>a.time-b.time).forEach(a=>{const style=buildMarkers([a],props.activeStrategy??null,props.activeCategory??null,props.topPatterns,props.riskRewardRatios)[0];const slot=candleBucket(a.time,intervalMinutes);const candle=candleAt.get(slot);const position=style?.position??(a.type==='entry'?'belowBar':'aboveBar');
       // Like the Lightweight chart: an arrow just outside the marked candle (below its low for an entry, above its high for an exit) with the text beyond it, no box.
       const value=candle?(position==='belowBar'?candle.low:candle.high):a.price
       const id=chart.createOverlay({name:'analysisAnnotation',lock:true,points:[{timestamp:slot*1000,value}],extendData:{color:style?.color??'#fbbf24',text:style?.text??a.text,position,shape:style?.shape??(position==='belowBar'?'arrowUp':'arrowDown')}});if(typeof id==='string')overlays.current.push(id)})
@@ -361,9 +374,9 @@ export default function DesktopAnalysisChart(props: Props) {
     for(const order of levels){const price=order.price;if(!price||!candles.length)continue;const id=chart.createOverlay({name:'analysisLevel',lock:true,points:[{timestamp:candles[candles.length-1].time*1000,value:price}],extendData:{text:order.text}});if(typeof id==='string')overlays.current.push(id)}
   },[candles,loading,snapshotPending,filter,trades,props.annotations,props.activeStrategy,props.activeCategory,props.topPatterns,props.riskRewardRatios,props.openOrders,props.position,props.currentPrice,intervalMinutes])
   return <section aria-label={`${props.title??props.right??'Underlying'} chart`} className={`desktop-analysis-chart ${props.isMaximized?'maximized':''} ${props.pickMode?'picking':''} ${toolsAvailable&&toolsVisible?'has-tools-rail':''}`} data-contract-labels={props.right?(props.labelContractMarkers?'on':'off'):undefined} onPointerEnter={()=>setHovered(true)} onPointerLeave={()=>setHovered(false)}>
-    <header>{props.toolbarStart}<strong>{props.title??(props.right?`${props.right} ${props.strike} · ${props.expiry}`:'Underlying')} · {intervalMinutes}m · IST</strong>
+    <header>{props.toolbarStart}<strong>{props.title??(props.right?`${props.right} ${props.strike} · ${props.expiry}`:'Underlying')} · {intervalLabel(intervalMinutes)} · IST</strong>
       {!props.right&&trades.some(t=>t.right)&&(['all','CE','PE'] as const).map(f=><button key={f} type="button" className="marker-filter" aria-pressed={filter===f} title={f==='all'?'Show all markers':`Show only ${f} markers`} aria-label={f==='all'?'All markers':`${f} markers only`} onClick={()=>setFilter(f)}>{f==='all'?'All':f}</button>)}
-      <CandleInterval />
+      <CandleInterval {...(coarseOn?{coarse,onCoarse:setCoarse}:{})} />
       {toolsAvailable&&<button className="kline-tools-toggle" type="button" aria-pressed={toolsVisible} aria-label={toolsVisible?'Hide drawing tools':'Show drawing tools'} title={toolsVisible?'Hide drawing tools':'Show drawing tools'} onClick={toggleTools}>✎</button>}
       <KLineIndicatorMenu names={indicators.names} toggle={indicators.toggle} clear={indicators.clear} />
       <button aria-label="Fit chart" title="Fit chart" onClick={()=>{const chart=chartRef.current;if(chart&&container.current){chart.setBarSpace(Math.max(1,container.current.clientWidth/Math.max(1,candles.length)));chart.scrollToRealTime(0)}}}><ToolbarIcon name="Fit" /></button>

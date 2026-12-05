@@ -15,7 +15,7 @@ export const LEGACY_HORIZON_DAYS = 13;
  * as the server (`HORIZON_DAYS` in backend/app/services/browse_history.py): it bounds memory and the chart's indicator cost,
  * and a tile's own date moves the window anywhere.
  */
-export const BROWSE_HORIZON_DAYS: Record<number, number> = { 1: 90, 3: 365, 5: 365, 15: 550, 30: 550, 60: 550, 1440: 550 };
+export const BROWSE_HORIZON_DAYS: Record<number, number> = { 1: 90, 3: 365, 5: 365, 10: 365, 15: 550, 30: 550, 60: 550, 1440: 800, 10080: 800 };
 export const browseHorizonDays = (intervalMinutes: number): number => BROWSE_HORIZON_DAYS[intervalMinutes] ?? 365;
 
 export function historyLowerBound(anchor: string, horizonDays = LEGACY_HORIZON_DAYS): number {

@@ -36,15 +36,17 @@ from app.utils import is_trading_day
 
 logger = logging.getLogger(__name__)
 
-INTERVALS = (1, 3, 5, 15, 30, 60, 1440)
+#: 1440 is Day and 10080 is Week (Monday-start bars built from the daily file, IST-as-UTC like every other time here).
+WEEK = 10080
+INTERVALS = (1, 3, 5, 10, 15, 30, 60, 1440, WEEK)
 
 #: Calendar days back from the anchor a pane can scroll (bounds memory and the chart's indicator cost). The pane's own
 #: date lets the user jump anywhere, so a deeper look at minutes is a date change away.
-HORIZON_DAYS = {1: 90, 3: 365, 5: 365, 15: 550, 30: 550, 60: 550, 1440: 550}
+HORIZON_DAYS = {1: 90, 3: 365, 5: 365, 10: 365, 15: 550, 30: 550, 60: 550, 1440: 800, WEEK: 800}
 #: Trading days in a page after the first, by interval (roughly 1,000 to 2,000 bars).
-PAGE_DAYS = {1: 5, 3: 15, 5: 20, 15: 60, 30: 120, 60: 120, 1440: 400}
+PAGE_DAYS = {1: 5, 3: 15, 5: 20, 10: 20, 15: 60, 30: 120, 60: 120, 1440: 400, WEEK: 400}
 #: Trading days in the first page: today's Browse view (the day and two before) for fine intervals, more for coarse ones.
-FIRST_PAGE_DAYS = {1: 3, 3: 3, 5: 3, 15: 10, 30: 20, 60: 40, 1440: 250}
+FIRST_PAGE_DAYS = {1: 3, 3: 3, 5: 3, 10: 3, 15: 10, 30: 20, 60: 40, 1440: 250, WEEK: 600}
 #: Calendar days one provider call may span.
 WINDOW_DAYS = {"kite": 60, "breeze": 2, "kotak": 30}
 _COOLDOWN_SECONDS = 60
@@ -303,6 +305,13 @@ def _records(frame: pd.DataFrame) -> list[dict]:
     ]
 
 
+def _weekly(frame: pd.DataFrame) -> pd.DataFrame:
+    """Daily rows (tz-naive IST dates) as Monday-start weeks: open of the first day, highest high, lowest low, close of the last day, summed volume."""
+    weeks = frame.index.to_period("W").start_time  # a week runs Monday to Sunday
+    out = frame.groupby(weeks).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    return out
+
+
 def _bucketed(frames: list[pd.DataFrame], interval: int) -> pd.DataFrame:
     frame = pd.concat(frames).sort_index()
     frame = frame[~frame.index.duplicated(keep="last")]
@@ -356,6 +365,11 @@ def page(symbol: str, interval: int, anchor: Date, before: int | None = None, da
     if anchor > today:
         raise ValueError("Browse cannot use a future date")
     lower = anchor - timedelta(days=HORIZON_DAYS[interval])
+    if interval == WEEK:
+        lower -= timedelta(days=lower.weekday())  # start on a Monday, so the oldest week is whole
+        if before is not None:  # one page holds the whole horizon: there is nothing older to ask for
+            return {"interval": interval, "date": anchor.isoformat(), "candles": [], "more": False, "before": None, "oldest_date": None,
+                    "provider": "cache", "partial": False, "stale": False}
     end_day = anchor
     cutoff = None
     if before is not None:
@@ -364,7 +378,7 @@ def page(symbol: str, interval: int, anchor: Date, before: int | None = None, da
         # the 09:15 open (always for daily bars), so the next page starts on the day before.
         opening = cutoff.hour * 60 + cutoff.minute <= 9 * 60 + 15
         end_day = min(anchor, cutoff.date() - timedelta(days=1) if opening else cutoff.date())
-    count = max(1, min(days or (PAGE_DAYS[interval] if before is not None else FIRST_PAGE_DAYS[interval]), 500))
+    count = max(1, min(days or (PAGE_DAYS[interval] if before is not None else FIRST_PAGE_DAYS[interval]), 700 if interval == WEEK else 500))
     wanted = trading_days_back(end_day, count, lower)
     result = {"interval": interval, "date": anchor.isoformat(), "candles": [], "more": False, "before": None, "oldest_date": None,
               "provider": "cache", "partial": False, "stale": False}
@@ -372,14 +386,14 @@ def page(symbol: str, interval: int, anchor: Date, before: int | None = None, da
         return result
     result["oldest_date"] = wanted[-1].isoformat()
     older = trading_days_back(wanted[-1] - timedelta(days=1), 1, lower)
-    result["more"] = bool(older)
-    if interval == 1440:
+    result["more"] = bool(older) and interval != WEEK
+    if interval in (1440, WEEK):
         frame = _daily_rows(item, wanted[-1], wanted[0])
         if cutoff is not None and not frame.empty:
             frame = frame[frame.index < cutoff.tz_localize(None)]
         if frame.empty:
             return result
-        frame = frame.copy()
+        frame = _weekly(frame) if interval == WEEK else frame.copy()
         frame.index = [int(stamp.tz_localize("UTC").timestamp()) for stamp in frame.index]
         result["candles"] = _records(frame)
     else:
@@ -412,4 +426,6 @@ def page(symbol: str, interval: int, anchor: Date, before: int | None = None, da
     if result["candles"]:
         result["before"] = result["candles"][0]["time"]
     result["partial"] = wanted[0] == today and bool(swing_market.window(swing_market.now()))
+    if interval == WEEK and wanted[0] >= today - timedelta(days=today.weekday()):
+        result["partial"] = True  # the week in progress is still forming
     return result
