@@ -24,6 +24,16 @@ describe('Draw block rectangle arming', () => {
     expect(isBlockRectArmed()).toBe(true)
   })
 
+  it('never takes a rectangle drawn on a Day or Week chart (the trading charts History view), and stays armed', () => {
+    const handler = vi.fn()
+    armBlockRect(handler)
+    expect(reportBlockRect(drawn({ intervalSecs: 86400 }))).toBe(false)
+    expect(reportBlockRect(drawn({ intervalSecs: 7 * 86400 }))).toBe(false)
+    expect(handler).not.toHaveBeenCalled()
+    expect(isBlockRectArmed()).toBe(true)
+    expect(reportBlockRect(drawn({ intervalSecs: 3600 }))).toBe(true) // the largest minute chart still counts
+  })
+
   it('tells listeners when it is armed and disarmed', () => {
     const seen: boolean[] = []
     const off = onBlockRectArmChange(() => seen.push(isBlockRectArmed()))

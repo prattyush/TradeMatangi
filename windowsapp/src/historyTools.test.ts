@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, readHistoryTools } from '../../shared/charts/historyTools'
+import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, previousCalendarDay, readHistoryTools } from '../../shared/charts/historyTools'
 
 describe('History tools on trading charts', () => {
   it('is off unless the setting says otherwise, and unknown values are off', () => {
@@ -20,5 +20,11 @@ describe('History tools on trading charts', () => {
       expect(historyToolsAllowed(setting, null)).toBe(false)
       expect(historyToolsAllowed(setting, 'live')).toBe(false)
     }
+  })
+  it('the History view ends the calendar day before the session, across month and year ends', () => {
+    expect(previousCalendarDay('2026-10-16')).toBe('2026-10-15')
+    expect(previousCalendarDay('2026-11-01')).toBe('2026-10-31')
+    expect(previousCalendarDay('2027-01-01')).toBe('2026-12-31')
+    expect(previousCalendarDay('2028-03-01')).toBe('2028-02-29')
   })
 })

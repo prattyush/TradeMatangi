@@ -110,3 +110,14 @@
 ## H3. History tools setting (Sprint 12a; the Windows app needs a rebuild)
 1. Settings > General (website and Windows app) has **History tools on trading charts**: Off by default (website: three buttons; Windows: a choice under Sessions). Nothing else changes yet; the Day / Week view and the extra scroll-back on trading charts arrive in 12b to 12d.
 2. Pick **Replay, Stepwise and Paper only**, close and reopen Settings (and reload the page): the choice is kept. Pick **All sessions including Real** and **Off**: also kept. The Windows app shows the same value as the website for the same account.
+
+## H4. History view on the website trading chart (Sprint 12b; real-trading screen, dev only)
+Try it in this order: a **Replay** session first, then **Paper**, and Real only after that, with Settings > General > History tools set to match (Off, Replay + Stepwise + Paper only, All).
+1. Setting **Off**: no History button on any pane in any session type; the chart behaves exactly as before.
+2. Setting **Replay, Stepwise and Paper only**: Replay, Stepwise and Paper underlying panes show **History** (bottom left); a Real session and the CE / PE panes do not.
+3. Click **History** during a running Replay: a yellow "not live" banner, Day candles (switch to Week), earlier days load as you scroll left, EMA and the drawing tools work. The last bar is the day before the session, never the replay day.
+4. While the view is open the replay keeps running: close it with **Back to live** and the live chart is current (no jump, no missing candles), and orders, stops and the order ticket worked all along.
+5. Draw a horizontal line at the previous week's high in the History view, go **Back to live**: the line is on the 3-minute chart too (if not, tell me: the drawing scope needs aligning).
+6. Arm **Draw block rectangle** (Guardrails menu), open History and draw a rectangle there: no block is created (the arm stays on until a box is drawn on the live chart). Then draw one on the live chart: it blocks as before.
+7. With the view open, switch the setting off in Settings: the view closes by itself and the button goes.
+8. KLine and Lightweight trading charts, and both Analysis renderers, as far as you use them.

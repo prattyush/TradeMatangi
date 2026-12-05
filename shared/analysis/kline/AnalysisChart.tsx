@@ -1,6 +1,6 @@
 import { ToolbarIcon } from './ToolbarIcon'
 import { CandleInterval } from '../CandleInterval'
-import { candleBucket, intervalLabel, isCoarse, klinePeriod, viewportInterval } from '../../charts/chartInterval'
+import { DAY, candleBucket, intervalLabel, isCoarse, klinePeriod, viewportInterval } from '../../charts/chartInterval'
 import { loadCoarseHistory, makeLoadOlder } from '../../browse/underlyingPaging'
 import { contractTabs } from './analysisContracts'
 import { snapshotCandles, snapshotBarTime, resolveSnapshotExecutions } from './analysisSnapshot'
@@ -37,6 +37,8 @@ interface Props {
   loadOlder?: (before: number) => Promise<{ candles: OHLCCandle[]; more: boolean }>
   /** Underlying chart only: offer Day and Week in the interval list (a choice local to this chart; the shared minute interval is untouched). */
   dayWeek?: boolean
+  /** A trading chart's History view: starts on Day and lists only Day and Week (implies `dayWeek`). */
+  historyView?: boolean
   /** What If: while true a click or tap on the chart reports the time and price under it (and is not passed on to the chart). Escape cancels. */
   pickMode?: boolean
   onPick?: (point: { time: number; price: number }) => void
@@ -95,8 +97,8 @@ const viewports = new Map<string,{barSpace:number; anchor:number}>()
 export function clearAnalysisViewports() { viewports.clear() }
 export default function DesktopAnalysisChart(props: Props) {
   const api=useAnalysisApi(); const environment=useAnalysisEnvironment()
-  const [coarse,setCoarse]=useState<number|null>(null)
-  const coarseOn=Boolean(props.dayWeek)&&!props.right
+  const [coarse,setCoarse]=useState<number|null>(props.historyView?DAY:null)
+  const coarseOn=Boolean(props.dayWeek||props.historyView)&&!props.right
   const intervalMinutes=(coarseOn&&coarse)||(environment.intervalMinutes??3)
   const coarseView=isCoarse(intervalMinutes)
   // Day and Week are for reading: a mark or a pick on a daily bar would be saved at midnight and sit wrong on the minute charts.
@@ -378,7 +380,7 @@ export default function DesktopAnalysisChart(props: Props) {
   return <section aria-label={`${props.title??props.right??'Underlying'} chart`} className={`desktop-analysis-chart ${props.isMaximized?'maximized':''} ${picking?'picking':''} ${toolsAvailable&&toolsVisible?'has-tools-rail':''}`} data-contract-labels={props.right?(props.labelContractMarkers?'on':'off'):undefined} onPointerEnter={()=>setHovered(true)} onPointerLeave={()=>setHovered(false)}>
     <header>{props.toolbarStart}<strong>{props.title??(props.right?`${props.right} ${props.strike} · ${props.expiry}`:'Underlying')} · {intervalLabel(intervalMinutes)} · IST</strong>
       {!props.right&&trades.some(t=>t.right)&&(['all','CE','PE'] as const).map(f=><button key={f} type="button" className="marker-filter" aria-pressed={filter===f} title={f==='all'?'Show all markers':`Show only ${f} markers`} aria-label={f==='all'?'All markers':`${f} markers only`} onClick={()=>setFilter(f)}>{f==='all'?'All':f}</button>)}
-      <CandleInterval {...(coarseOn?{coarse,onCoarse:setCoarse}:{})} />
+      <CandleInterval {...(coarseOn?{coarse,onCoarse:setCoarse}:{})} coarseOnly={Boolean(props.historyView)} />
       {toolsAvailable&&<button className="kline-tools-toggle" type="button" aria-pressed={toolsVisible} aria-label={toolsVisible?'Hide drawing tools':'Show drawing tools'} title={toolsVisible?'Hide drawing tools':'Show drawing tools'} onClick={toggleTools}>✎</button>}
       <KLineIndicatorMenu names={indicators.names} toggle={indicators.toggle} clear={indicators.clear} />
       <button aria-label="Fit chart" title="Fit chart" onClick={()=>{const chart=chartRef.current;if(chart&&container.current){chart.setBarSpace(Math.max(1,container.current.clientWidth/Math.max(1,candles.length)));chart.scrollToRealTime(0)}}}><ToolbarIcon name="Fit" /></button>

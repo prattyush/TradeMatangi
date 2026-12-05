@@ -23,3 +23,10 @@ export function historyToolsAllowed(setting: unknown, sessionType: string | null
   if (mode === "all") return sessionType === "sim" || sessionType === "stepwise" || sessionType === "paper" || sessionType === "real";
   return sessionType === "sim" || sessionType === "stepwise" || sessionType === "paper";
 }
+
+/** The calendar day before a `YYYY-MM-DD` date: where the trading charts' History view ends, so it never shows the session's own day. */
+export function previousCalendarDay(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}

@@ -32,6 +32,8 @@ export type AnalysisChartProps = {
   drawingScope?: string
   /** Show the saved drawings only (the Summary). */
   drawingsReadOnly?: boolean
+  /** A trading chart's History view: starts on Day, offers only Day and Week (not live; the host passes the day before the session). */
+  historyView?: boolean
 } & WhatIfChartProps
 
 export type OptionsChartProps = {
