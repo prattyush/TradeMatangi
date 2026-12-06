@@ -1,6 +1,6 @@
 import { strikeRuleFromStart, type StrikeRule } from '../strikeRule'
 import { SymbolSearch } from '../../../shared/SymbolSearch'
-import { premiumPresetsFor as thresholdValuesFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
+import { premiumPresetsFor as thresholdValuesFor, defaultPremiumFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { useFlashError } from '../hooks/useFlashError'
 import { useState, useEffect, useRef, useCallback, CSSProperties, ReactNode } from 'react'
 import { SessionState } from '../hooks/useSimulation'
@@ -206,7 +206,7 @@ export default function SessionControls({
     setStartError(null)
     setDateError(null)
     setOverrideConfirm(null)
-    setMaxThreshold(parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? String(thresholdValuesFor(currentSymbol)[0] ?? 50)))
+    setMaxThreshold(parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? String(defaultPremiumFor(currentSymbol))))
   }, [currentSymbol, currentDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDateChange = (d: string) => {
@@ -259,7 +259,7 @@ export default function SessionControls({
           const strikeMode = (localStorage.getItem('maxPriceMode') ?? 'otm')
           const isIndex = currentSymbol === 'NIFTY' || currentSymbol === 'BSESEN'
           let ceStrike: number, peStrike: number
-          const defaultThreshold = String(thresholdValuesFor(currentSymbol)[0] ?? 50)
+          const defaultThreshold = String(defaultPremiumFor(currentSymbol))
           const thresholdCE = parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? defaultThreshold)
           const thresholdPE = parseFloat(localStorage.getItem('maxPriceThresholdPE') ?? defaultThreshold)
 
