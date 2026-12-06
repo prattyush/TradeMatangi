@@ -15,7 +15,7 @@ import type { DrawingRecord, DrawingRequest } from '../../../../shared/charts/kl
 import { loadScopedRecords, scopedIdentity, seedScopedDrawings } from '../../../../shared/charts/scopedDrawings'
 import { hitBox, hitHorizontal, hitRect, hitSegments, markerBox, nearest, textBox, type Px } from './lightweightHit'
 import {
-  LW_MARKER_TEXT, LW_TEXT_MAX, fromPersisted, isLegacyKeyOf, legacyToSpecs, specSignature, toPersisted,
+  LW_MARKER_TEXT, LW_TEXT_MAX, fromPersisted, isLegacyKeyOf, legacyToSpecs, shiftedText, specSignature, toPersisted,
   type LwKind, type LwPoint, type LwSpec,
 } from './lightweightPersist'
 
@@ -25,9 +25,10 @@ import {
  * records KLine drawings are (`lightweightPersist.ts`), so the two chart types show, change and delete the same drawings. Drawings
  * kept in the browser before that (localStorage) are copied up once.
  */
-export type LwDrawMode = 'none' | LwKind
+/** `shift` is not a tool: it waits for the click that says where the picked Text goes (see `shiftSelected`). */
+export type LwDrawMode = 'none' | LwKind | 'shift'
 
-export const LW_DRAW_ITEMS: { mode: Exclude<LwDrawMode, 'none'>; label: string }[] = [
+export const LW_DRAW_ITEMS: { mode: Exclude<LwDrawMode, 'none' | 'shift'>; label: string }[] = [
   { mode: 'hline', label: '─ Horizontal Line' },
   { mode: 'trendline', label: '↗ Trend Line' },
   { mode: 'fibretracement', label: '◫ Fib Retracement' },
@@ -39,7 +40,7 @@ export const LW_DRAW_ITEMS: { mode: Exclude<LwDrawMode, 'none'>; label: string }
 ]
 export const LW_DRAW_LABEL: Partial<Record<LwDrawMode, string>> = {
   hline: 'H-Line', trendline: 'Trend', fibretracement: 'Fib', rect: 'Rectangle', text: 'Text',
-  buymarker: 'Buy Mark', sellmarker: 'Sell Mark', rrindicator: 'R:R',
+  buymarker: 'Buy Mark', sellmarker: 'Sell Mark', rrindicator: 'R:R', shift: 'Shift',
 }
 const FIB_LEVELS = [
   { ratio: 0, color: '#e6edf3' },
@@ -119,6 +120,8 @@ export class LightweightDrawingController {
   private pendingText: LwPendingText | null = null
   private selected: number | null = null
   private selection: LwSelection | null = null
+  /** The Text waiting to be placed by the next click (Shift). */
+  private shiftIndex: number | null = null
   private unhighlight: (() => void) | null = null
   private modeChangedAt = 0
   private listeners = new Set<() => void>()
@@ -161,6 +164,7 @@ export class LightweightDrawingController {
   /** Selecting the active tool again turns it off. */
   setMode(next: LwDrawMode) {
     this.clearSelection()
+    this.endShift(false)
     this.mode = next === this.mode ? 'none' : next
     this.points = []
     this.pendingText = null
@@ -194,6 +198,7 @@ export class LightweightDrawingController {
     this.mode = 'none'
     this.points = []
     this.pendingText = null
+    this.endShift(false)
     this.notice = ''
     this.known = new Set()
     if (store && this.identity) {
@@ -211,6 +216,7 @@ export class LightweightDrawingController {
   dispose() {
     this.disposed = true
     this.clearSelection(false)
+    this.endShift(false)
     this.stopWatching?.()
     window.clearTimeout(this.retry)
     this.listeners.clear()
@@ -351,7 +357,17 @@ export class LightweightDrawingController {
       void this.refresh() // the database still has it: show it again
     }
   }
-  /** Save a changed drawing (the text of a Text). */
+  /**
+   * The drawing that replaces `old` (same place in the list, same saved record) is saved as a change. It is marked busy until the
+   * change is saved, so a Delete, an Edit text or another Shift straight after waits for it and uses the new revision.
+   */
+  private change(drawing: Drawing, old: Drawing) {
+    drawing.rec = old.rec
+    drawing.busy = old.busy
+    const saving = this.putRemote(drawing) // reads `drawing.busy` (the earlier save) before it returns
+    drawing.busy = saving
+  }
+  /** Save a changed drawing (the text of a Text, or where it is). */
   private async putRemote(drawing: Drawing): Promise<void> {
     const store = this.store
     const identity = this.identity
@@ -410,11 +426,9 @@ export class LightweightDrawingController {
         const drawing = this.build(spec)
         if (drawing && old?.type === 'text') {
           // Change the text of an existing drawing: same place in the list and the same saved record.
-          drawing.rec = old.rec
-          drawing.busy = old.busy
           this.drawings[pending.editIndex!] = drawing
           this.remove(old)
-          void this.putRemote(drawing)
+          this.change(drawing, old)
           this.notify()
         } else if (drawing) this.finish(drawing)
         return
@@ -560,6 +574,48 @@ export class LightweightDrawingController {
     this.notify()
   }
 
+  /** Move the picked Text: the next click on the chart is where it goes (Escape leaves it). */
+  shiftSelected() {
+    const index = this.selected
+    const drawing = index === null ? undefined : this.drawings[index]
+    if (index === null || !drawing || drawing.type !== 'text' || this.store?.readOnly) return
+    this.clearSelection(false)
+    this.points = []
+    this.pendingText = null
+    this.shiftIndex = index
+    this.mode = 'shift'
+    this.modeChangedAt = Date.now()
+    document.addEventListener('keydown', this.onShiftKey)
+    this.notify()
+  }
+  private readonly onShiftKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable=true]'))) return
+    this.endShift()
+  }
+  /** Leave the Shift wait (placed, cancelled, or the chart changed). */
+  private endShift(notify = true) {
+    if (this.shiftIndex === null && this.mode !== 'shift') return
+    document.removeEventListener('keydown', this.onShiftKey)
+    this.shiftIndex = null
+    if (this.mode === 'shift') this.mode = 'none'
+    if (notify) this.notify()
+  }
+  private placeShifted(to: LwPoint) {
+    const index = this.shiftIndex
+    const old = index === null ? undefined : this.drawings[index]
+    this.endShift(false)
+    if (index === null || !old || old.type !== 'text') { this.notify(); return }
+    const spec = shiftedText(old.spec, to)
+    const drawing = spec ? this.build(spec) : null
+    if (drawing) {
+      this.drawings[index] = drawing
+      this.remove(old)
+      this.known.add(specSignature(drawing.spec))
+      this.change(drawing, old)
+    }
+    this.notify()
+  }
+
   /** The chart's candle interval in seconds, set by the host chart; a finished rectangle reports it when "Draw block rectangle" is armed. */
   intervalSecs = 0
   /** A drawing just made: on the chart, and saved. */
@@ -655,7 +711,9 @@ export class LightweightDrawingController {
     const mode = this.mode
     const here = { time, price }
     try {
-      if (mode === 'text') {
+      if (mode === 'shift') {
+        this.placeShifted(here)
+      } else if (mode === 'text') {
         // The text is asked for beside the clicked point; the drawing is made once it has one.
         const rect = this.chart.chartElement().getBoundingClientRect()
         this.pendingText = { time, price, x: rect.left + param.point.x, y: rect.top + param.point.y }

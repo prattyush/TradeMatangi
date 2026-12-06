@@ -763,6 +763,8 @@ export default function Chart({
 
     chart.subscribeClick((param: MouseEventParams) => {
       if (!param.point || !seriesRef.current || Date.now() < swingClickUntil.current) return
+      // A shared drawing tool is armed (or Shift is waiting for the click that places a Text): the click belongs to it, not to an order line or a price pick.
+      if (sharedDrawModeRef.current !== 'none') return
       // Absorb the click that activated the draw mode (e.g. dropdown item click)
       if (ignoreNextClickRef.current) { ignoreNextClickRef.current = false; return }
       const price = seriesRef.current.coordinateToPrice(param.point.y)
