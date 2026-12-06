@@ -613,7 +613,7 @@ def find_strike_by_max_price(
         return price if price is not None and price > 0 else None
 
     from app.services.strike_search import search_max_price
-    pick = search_max_price(probe, gap, max_price, window)
+    pick = search_max_price(probe, gap, max_price, window, label=f"{symbol} {right_upper} {date}")
     if pick is not None:
         if pick.above_cap:
             logger.warning(

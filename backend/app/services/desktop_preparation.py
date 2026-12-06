@@ -173,7 +173,7 @@ def find_max_price_pick(symbol, date, expiry, right, cap, reference, load):
             loaded[step] = candidate
         return premium
 
-    pick = search_max_price(probe, gap, cap, window)
+    pick = search_max_price(probe, gap, cap, window, label=f"{symbol} {right} {date}")
     if pick is None:
         raise ValueError(f"No observed premium within {MAX_PRICE_SCAN_STRIKES} strikes")
     return atm + pick.step * gap * sign, pick.premium, loaded[pick.step], pick.above_cap

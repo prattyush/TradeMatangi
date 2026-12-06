@@ -102,3 +102,14 @@ def test_the_window_bounds_the_search():
     pick = search_max_price(lambda step: 500 - step, 50, 100, 5)
     assert pick.above_cap and pick.step == 4
     assert search_max_price(lambda step: 1.0, 50, 100, 0) is None
+
+
+def test_one_info_line_per_search_shows_the_probed_steps_and_the_scan_it_replaces(caplog):
+    import logging
+    with caplog.at_level(logging.INFO, logger="app.services.strike_search"):
+        search_max_price(lambda step: 200 - 25 * step, 50, 50, 50, label="NIFTY CE 2026-12-01")
+        search_max_price(lambda step: 300 - 5 * step, 50, 1, 50, label="NIFTY PE 2026-12-01")
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.services.strike_search"]
+    assert len(lines) == 2
+    assert "NIFTY CE 2026-12-01" in lines[0] and "steps [0, 4, 6, 5]" in lines[0] and "picked step 6" in lines[0] and "would look at 7" in lines[0]
+    assert "ABOVE the cap" in lines[1] and "would look at 50" in lines[1]
