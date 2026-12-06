@@ -40,3 +40,11 @@ export function joinOlder<T extends { time: number }>(held: readonly T[], page: 
   const merged = [...page.filter((row) => !times.has(row.time)), ...held].sort((a, b) => a.time - b.time);
   return merged.length > SCROLL_BACK_MAX_BARS ? merged.slice(merged.length - SCROLL_BACK_MAX_BARS) : merged;
 }
+
+/**
+ * Whether a Windows tile shows the History button: only the underlying ("spot") tile of a running trading session (a Browse tile, an option or a
+ * futures tile has none), signed in, and the setting allows that session type.
+ */
+export function tileHistoryAllowed(tile: { kind: string; hasSession: boolean; signedIn: boolean }, setting: unknown, sessionType: string | null | undefined): boolean {
+  return tile.hasSession && tile.signedIn && tile.kind === "spot" && historyToolsAllowed(setting, sessionType);
+}
