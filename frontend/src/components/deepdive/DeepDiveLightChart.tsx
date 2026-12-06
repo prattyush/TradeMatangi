@@ -8,6 +8,7 @@ import type { DiveChartProps } from '../../../../shared/deepdive/ui/host'
 import { LightweightChartTools, useLightweightTools } from '../analysis/LightweightChartTools'
 import { useLightweightStore } from '../analysis/useLightweightStore'
 import { useScrollBack } from '../analysis/useScrollBack'
+import { toVolumeCandles } from '../../indicators/volumeStudies'
 import { candleBucket, DAY, intervalLabel, isCoarse, WEEK } from '../../../../shared/charts/chartInterval'
 import { loadCoarseHistory, makeLoadOlder } from '../../../../shared/browse/underlyingPaging'
 
@@ -60,6 +61,8 @@ export default function DeepDiveLightChart({ symbol, date, title, strike, right,
     const toLine = (values: Array<number | null>): LineData[] => values.flatMap((value, index) => (value === null ? [] : [{ time: candles[index].time as Time, value }]))
     ema9.current?.setData(toLine(ema(closes, 9)))
     ema21.current?.setData(toLine(ema(closes, 21)))
+    // Volume and VWAP are offered once the candles carry volume (stocks and option contracts; an index has none). VWAP restarts every day: not on Day and Week.
+    tools.setVolumeData(coarseView ? [] : toVolumeCandles(candles))
   }
   const scrollBack = useScrollBack({
     chartRef, loader: olderLoader, oldest: () => rows.current[0]?.time,

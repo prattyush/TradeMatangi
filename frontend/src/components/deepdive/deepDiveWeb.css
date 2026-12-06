@@ -23,7 +23,10 @@
 :where(.dd-web) a { color: #58a6ff; }
 .dd-web .dd { overflow: auto; }
 .dd-light-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; background: #161b22; border-bottom: 1px solid #21262d; flex-wrap: wrap; }
-.dd-light-title { font-size: 12px; font-weight: 600; margin-right: auto; }
+/* The interval, Indicators and Draw follow the name with a gap (Phase 28 Sprint 22); only the notes at the end of the bar are pushed right. */
+.dd-light-title { font-size: 12px; font-weight: 600; margin-right: 14px; }
+/* KLine: the title stops stretching so its toolbar follows it (Maximize / Restore is in the frame bar above the chart). */
+.dd-web .desktop-analysis-chart header strong { flex: 0 1 auto; margin-right: 14px; }
 .dd-light-hint { font-size: 11px; color: #f0883e; }
 .dd-light-note { font-size: 11px; color: #8b949e; }
 .dd-light-error { font-size: 11px; color: #ffb4ab; }
