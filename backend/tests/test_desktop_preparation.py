@@ -53,12 +53,24 @@ def test_scan_stops_on_first_cap_match_and_preserves_replay_policy(right, direct
     assert result["panes"][0]["premium"] == 100
 
 
-def test_no_match_is_explicit_and_bounded_without_atm_fallback():
+def test_no_match_picks_the_closest_strike_flagged_above_the_cap_never_atm():
     with patch.object(prep, "load_history", return_value=history((71700,), ("09:15:00",))) as load:
         result = prep.prepare("replay", DATE, "09:15:00", [{**PANE, "selection_mode": "max_price", "max_price": 1}])
-    assert load.call_count == 1 + prep.MAX_PRICE_SCAN_STRIKES  # the underlying plus every scanned strike
-    assert result["panes"][0]["availability"] == "error"
-    assert result["panes"][0]["premium"] is None
+    pane = result["panes"][0]
+    assert pane["availability"] == "available" and pane["premium_above_cap"] is True
+    assert pane["pane"]["strike"] == str(71700 + (prep.MAX_PRICE_SCAN_STRIKES - 1) * prep.STRIKE_INTERVALS["BSESEN"])  # the farthest strike, not ATM
+    assert load.call_count <= 4  # the underlying, ATM and the far end: premiums only fall outwards, so nothing between can qualify
+
+
+def test_no_observed_premium_at_all_is_an_error():
+    def load(symbol, date, strike=None, *args):
+        if strike is None:
+            return history((71700,), ("09:15:00",))
+        raise FileNotFoundError("no contract")
+    with patch.object(prep, "load_history", side_effect=load):
+        result = prep.prepare("replay", DATE, "09:15:00", [{**PANE, "selection_mode": "max_price", "max_price": 1}])
+    assert result["panes"][0]["availability"] in ("unavailable", "error")
+    assert result["panes"][0]["premium"] is None and result["panes"][0]["premium_above_cap"] is False
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), ValueError("Provider parse failure"), RuntimeError("429")])
@@ -297,10 +309,14 @@ def test_extracted_scan_finds_the_same_strike_as_prepare():
 
 
 def test_extracted_scan_has_no_atm_fallback():
+    """No strike qualifies: the closest (the farthest scanned, lowest premium) is returned and flagged, never ATM."""
     reference = pd.Timestamp(f"{DATE} 09:15:00", tz="UTC")
     load = lambda symbol, date, *args: history((71700,), ("09:15:00",))
-    with pytest.raises(ValueError, match="No observed premium at or below the cap within 50 strikes"):
-        prep.find_max_price_strike("BSESEN", DATE, DATE, "PE", 1, reference, load)
+    strike, premium, _, above_cap = prep.find_max_price_pick("BSESEN", DATE, DATE, "PE", 1, reference, load)
+    assert above_cap is True and strike == 71700 - 49 * prep.STRIKE_INTERVALS["BSESEN"] and premium == 71700
+    load_none = lambda symbol, date, strike=None, *args: history((71700,), ("09:15:00",)) if strike is None else (_ for _ in ()).throw(FileNotFoundError("none"))
+    with pytest.raises(ValueError, match="No observed premium within 50 strikes"):
+        prep.find_max_price_pick("BSESEN", DATE, DATE, "PE", 1, reference, load_none)
 
 
 def test_scan_reaches_the_fiftieth_strike_and_stops_there():
@@ -318,8 +334,8 @@ def test_scan_reaches_the_fiftieth_strike_and_stops_there():
     assert prep.MAX_PRICE_SCAN_STRIKES == 50
     strike, _, _ = prep.find_max_price_strike("BSESEN", DATE, DATE, "CE", 100, reference, loader(49))
     assert strike == 71700 + 49 * prep.STRIKE_INTERVALS["BSESEN"]
-    with pytest.raises(ValueError, match="within 50 strikes"):
-        prep.find_max_price_strike("BSESEN", DATE, DATE, "CE", 100, reference, loader(50))
+    _, premium, _, above_cap = prep.find_max_price_pick("BSESEN", DATE, DATE, "CE", 100, reference, loader(50))
+    assert above_cap is True and premium == 500  # step 50 is outside the window: the closest is the farthest strike scanned
 
 
 def test_minute_scan_reads_minute_candles_and_never_second_level():
@@ -331,5 +347,5 @@ def test_minute_scan_reads_minute_candles_and_never_second_level():
     with patch.object(prep, "_load_minute", side_effect=minute), \
          patch.object(prep, "load_history", side_effect=AssertionError("second-level data was requested")):
         result = prep.find_max_price_strike_minute("BSESEN", DATE, DATE, "CE", 60, "09:30:00")
-    assert result == {"strike": 71700, "price": 50}
+    assert result == {"strike": 71700, "price": 50, "above_cap": False}
     assert calls[0] is None

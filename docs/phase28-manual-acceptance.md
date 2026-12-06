@@ -141,3 +141,11 @@ Same order: Replay first, then Stepwise, then Paper, Real last, with Settings > 
 5. With the view open, switch the setting off in Settings: the view closes and the button goes.
 6. Several tiles: open History on one; the others keep ticking.
 
+## I. Max Price: jump search and closest strike (Sprint 13; session start is a real-trading path, dev only)
+Replay first, then Stepwise and Paper, Real last.
+1. NIFTY and SENSEX, CE and PE, Max Price 50 on a day you have used before (cached): the strikes picked are the ones the old search picked (the first strike from ATM at or below the cap).
+2. A day not cached yet: session start is noticeably faster (fewer contracts are fetched; the backend log shows fewer `breeze_options_download` lines).
+3. A cap below every premium (e.g. 1): no error and no ATM; the farthest strike of the 50-strike window with data is chosen, and a notice says "Max Price CE: no strike at or below 1; using the closest, <strike> at <premium>" (website: a message; Windows app: the trading notice). Re-selecting a strike in a running replay behaves the same.
+4. Patterns / Fine Structures / Deep Dive with Max Price: same strikes as before; a cap nothing meets now shows the closest strike instead of an error.
+5. If a strike looks wrong (higher than the first one at or below the cap), tell me the symbol, date, time and cap.
+
