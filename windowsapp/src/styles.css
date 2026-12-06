@@ -177,6 +177,11 @@ input { width: 160px; }
 .desktop-label-icon { color: #93c5fd; font-size: .78rem; }
 .desktop-label-row { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 6px; border: 1px solid #293142; border-radius: 4px; background: #0f1420; color: #cbd5e1; font-size: .65rem; text-align: left; }
 .desktop-label-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row with the Expected strategy: the name on up to two lines, the leg small beneath (Phase 28 Sprint 19). */
+.desktop-label-row .desktop-label-name { display: flex; flex-direction: column; min-width: 0; flex: 1; white-space: normal; overflow: visible; }
+.desktop-label-row .desktop-label-strategy { color: #58a6ff; font-weight: 600; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.desktop-label-row .desktop-label-name small { color: #6b7280; font-size: .58rem; }
+.label-summary-strategy { color: #58a6ff; font-weight: 600; }
 .label-backdrop { z-index: 60; }
 .label-modal { width: min(460px, calc(100vw - 32px)); background: #181d27; border: 1px solid #3b4659; border-radius: 8px; box-shadow: 0 20px 70px #000; }
 .label-modal header, .label-modal footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #293142; background: transparent; }

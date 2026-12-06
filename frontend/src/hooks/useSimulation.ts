@@ -13,12 +13,32 @@ export interface PendingExitRt {
   round_trip_index: number
   pnl: number
   closed_at: number             // unix ms timestamp when the leg went flat
+  /** The Expected pair entered for this trade (copied when the leg closes, which clears it from activeEntryStrategies). */
+  expected_category?: string
+  expected_strategy?: string
 }
 
 export interface ActiveEntryStrategy {
   category: string
   strategy: string
   right: string | null
+}
+
+/** One pending-exit row for a leg that just went flat; carries the Expected strategy entered for it, if any. */
+export function pendingExitEntry(
+  right: string | null,
+  rtIndex: number,
+  pnl: number,
+  strategies: Record<string, ActiveEntryStrategy> | undefined,
+): PendingExitRt {
+  const entry = strategies?.[right ?? 'EQ']
+  return {
+    right,
+    round_trip_index: rtIndex,
+    pnl: Math.round(pnl * 100) / 100,
+    closed_at: Date.now(),
+    ...(entry?.strategy ? { expected_category: entry.category, expected_strategy: entry.strategy } : {}),
+  }
 }
 
 const FLAT_POSITION = (symbol: string): Position => ({
@@ -610,12 +630,7 @@ export function useSimulation() {
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
             console.log(`[LabelWatcher] CLOSE right=${right} rtIdx=${rtIdx} pnl=${pnl} key=${key}`)
-            newPending = [...newPending, {
-              right,
-              round_trip_index: rtIdx,
-              pnl: Math.round(pnl * 100) / 100,
-              closed_at: Date.now(),
-            }]
+            newPending = [...newPending, pendingExitEntry(right, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
@@ -834,7 +849,7 @@ export function useSimulation() {
           const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${rtRight ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
-            newPending = [...newPending, { right: rtRight, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
+            newPending = [...newPending, pendingExitEntry(rtRight, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
@@ -1055,7 +1070,7 @@ export function useSimulation() {
           const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
-            newPending = [...newPending, { right, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
+            newPending = [...newPending, pendingExitEntry(right, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
