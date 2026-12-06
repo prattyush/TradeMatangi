@@ -1,4 +1,5 @@
 import { rendererAccountKey, rendererPreferenceVersion, publishRenderer } from './websiteChartPreferences'
+import type { TargetSize } from '../../../shared/charts/targetSize'
 import { publishAnalysisRenderer } from './analysisRendererPreference'
 import { publishAnalysisLabelView } from './analysisLabelViewPreference'
 import { publishAnalysisPnlMode } from './analysisPnlModePreference'
@@ -348,7 +349,7 @@ export interface StrategyResponse {
   status: string
   triggered: boolean
   target_profit_value?: number | null
-  target_profit_size?: 'full' | 'half'
+  target_profit_size?: TargetSize
   target_profit_is_pct?: boolean
   /** AutoStop only: older waiting AutoStops on the same contract that this start replaced. */
   replaced_strategy_ids?: string[]
@@ -369,14 +370,14 @@ export interface StartStrategyRequest {
   autostop_deviation_pct?: number
   only_in_profit?: boolean
   target_profit_value?: number
-  target_profit_size?: 'full' | 'half'
+  target_profit_size?: TargetSize
   target_profit_is_pct?: boolean
   target_profit_buffer_ticks?: number
   breakeven_mode?: 'shift_sl' | 'limit_order'
   lock_profit_value?: number
   lock_profit_is_pct?: boolean
   entry_sl_price?: number          // auto-stoploss price for AutoStop entry
-  underlying_stoploss_size?: 'full' | 'half'
+  underlying_stoploss_size?: TargetSize
   underlying_sl_price?: number     // underlying price for UnderlyingStoploss
 }
 
@@ -1932,7 +1933,7 @@ const api = {
     if (!res.ok) throw new Error(`Cancel strategy failed: ${res.status}`)
   },
 
-  async updateStrategySize(strategy_id: string, session_id: string, target_profit_size: 'full' | 'half'): Promise<void> {
+  async updateStrategySize(strategy_id: string, session_id: string, target_profit_size: TargetSize): Promise<void> {
     const res = await fetch(`${BACKEND_URL}/api/strategies/${strategy_id}/size`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', ..._authHeaders() },
       body: JSON.stringify({ session_id, target_profit_size }),

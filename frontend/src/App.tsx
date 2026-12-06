@@ -1,4 +1,5 @@
 import { feedNotice } from '../../shared/liveFeedNotice'
+import type { TargetSize } from '../../shared/charts/targetSize'
 import { shouldResetLabelTracking } from './hooks/roundTripIndexer'
 import { AppWindowControls } from '../../shared/AppWindowControls'
 import { InstallAppControl } from '../../webapp/src/InstallApp'
@@ -1812,13 +1813,13 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       breakeven_mode: breakevenMode,
       target_profit_value: opts.targetProfitValue as number | undefined,
       target_profit_is_pct: (opts.targetProfitIsPct as boolean) ?? false,
-      target_profit_size: (opts.targetProfitSize as 'full' | 'half') ?? 'full',
+      target_profit_size: (opts.targetProfitSize as TargetSize) ?? 'full',
       target_profit_buffer_ticks: targetProfitBufferTicks,
       lock_profit_value: opts.lockProfitValue as number | undefined,
       lock_profit_is_pct: (opts.lockProfitIsPct as boolean) ?? false,
       entry_sl_price: opts.entry_sl_price as number | undefined,
       underlying_sl_price: opts.underlyingSlPrice as number | undefined,
-      underlying_stoploss_size: opts.underlyingStoplossSize as 'full' | 'half' | undefined,
+      underlying_stoploss_size: opts.underlyingStoplossSize as TargetSize | undefined,
     })
     addStartedStrategy(resp)
   }, [sim.sessionId, autostopTriggerType, autostopDeviationPct, breakevenMode, targetProfitBufferTicks, aggrSlOnlyInProfit, addStartedStrategy])
