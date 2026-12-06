@@ -236,3 +236,27 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 
 **Sprint 19 (built; PR into `dev`)** (one PR): `shared/tradeOutcome.ts`; `PendingLabelPanel.tsx`, `TradePanel.tsx`, `useSimulation.ts`, `TradeHistory.tsx`; `DesktopLabelPanel`, `DesktopLabelPopup` and `TradeHistoryModal` in `windowsapp/src/App.tsx`. Acceptance: section O of `docs/phase28-manual-acceptance.md`.
   Built as planned. `shared/tradeOutcome.ts` (`tradeOutcome`, `TRADE_OUTCOME_COLORS`); website `PendingLabelPanel.tsx` (rows and popup header, `hideAmounts`), `TradePanel.tsx`, `useSimulation.ts` (`pendingExitEntry`, optional Expected fields on `PendingExitRt`), `TradeHistory.tsx` (the word instead of a dash); Windows `DesktopLabelPanel`, `DesktopLabelPopup` and `TradeHistoryModal` (`hideAmounts` from `desktop_pnl_display_mode`, styles for a two-line row). With no Expected the row keeps `CE` / `PE` / `EQ` and the age exactly as before. Tests: `windowsapp/src/tradeOutcome.test.ts`, new scenarios in `scripts/website-live-label-check.mjs` and `scripts/desktop-live-label-check.mjs`.
+
+## Max Price presets: NIFTY 25, SENSEX 30 (owner's requirement, 2026-12-06; Sprint 20)
+
+**Requirement as stated by the owner:** "For Nifty max price can you add 25 and for SENSEX 30. Add one more option in the dropdown."
+
+**Decisions.**
+- Each Max Price (premium cap) dropdown gets **one more option**: NIFTY **25** (now 25, 30, 50, 75, 100, 125, 150) and SENSEX **30** (now 30, 50, 100, 150, 200, 250). The lists stay ascending. A saved or custom value still shows as "(saved)".
+- One edit in the shared list `shared/optionPremiumPresets.ts` covers every host: website session start, Settings, Browse, Pattern Library, Fine Structures, the Windows app and the phone Browse sheet.
+- **The default cap with nothing saved does not change** (NIFTY 30, SENSEX 50, others 25): the start screen took the first preset as the default, so the default is now its own function (`defaultPremiumFor`) instead of "the first preset".
+- No backend change: the server accepts any cap above zero and the Max Price search works for any cap.
+- The dropdown also starts Real sessions: **dev only until the owner's replay, paper, real try**; the Windows app and the phone need a rebuild.
+
+**Sprint 20** (one PR into `dev`): `shared/optionPremiumPresets.ts`, the two default uses in `SessionControls.tsx`, `mobile/tests/browse.spec.ts` (the NIFTY preset count 6 becomes 7). Acceptance: section P of `docs/phase28-manual-acceptance.md`.
+
+## Desktop Day card: the trades table beside the journey (owner's requirement, 2026-12-06; Sprint 21)
+
+**Requirement as stated by the owner:** when an Analysis tab is opened on the website, the left side shows the trades table (Time, Side, Qty, Price, Right, Strike, Commission, Value, then "Stored order history") and the Journey is on the right; in the desktop app there is nothing on the left. The owner confirmed that on the desktop the Trades tab shows the journey only, with no table.
+
+**Finding (before any change).** Both hosts render the same component (`GroupCard` in `shared/analysis/TradeAnalysis.tsx`: `.analysis-trades-list` beside `DayJourneyChart`), so the markup is not the difference. The desktop-only rules in `shared/analysis/kline/desktopAnalysis.css` size the list with `contain: size; max-height: none; min-height: 0` so that it takes the height of the journey; a size-contained list that gets no height from the grid row is 0 px tall and its table is invisible while the journey still shows. The cause is to be confirmed by a test that mounts the real desktop structure before the fix.
+
+**Decisions.** The design of the 2026-10-17 follow-up in `docs/spec-phase21.md` stays: the journey is fully visible without its own scroll bar, the trades list scrolls inside the same height, the charts fill the rest. The fix gives the list a floor so a short journey can never hide the table. Analysis only (read-only screens, no trading path). The Windows app needs a rebuild.
+
+**Sprint 21** (one PR into `dev`): `shared/analysis/kline/desktopAnalysis.css` (and the cause the test finds), `scripts/day-journey-check.mjs`, a Playwright case under `frontend/tests/phase22/`. Acceptance: section Q of `docs/phase28-manual-acceptance.md`.
+

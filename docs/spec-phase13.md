@@ -605,6 +605,7 @@ ATM and picks the first strike whose option price ≤ the threshold.
 **Threshold dropdown values:**
 - NIFTY (interval 50): 25, 50, 75, 100, 125, 150
 - SENSEX (interval 100): 50, 100, 150, 200, 250
+- 2026-12-06 (Phase 28 Sprint 20): NIFTY is now 25, 30, 50, 75, 100, 125, 150 and SENSEX 30, 50, 100, 150, 200, 250 (`shared/optionPremiumPresets.ts`); the default with nothing saved is unchanged (NIFTY 30, SENSEX 50).
 
 **Mid-session pane add:** Works identically — calls the same backend endpoint
 with the current bar time as reference_time. If API fails, falls back to OTM offset.

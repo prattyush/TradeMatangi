@@ -188,3 +188,16 @@ Website, webapp and Windows app. Replay first, then Paper, Real last.
 4. A trade closed without an Expected: the row is as before (`CE` / `PE` / `EQ`, minutes ago).
 5. Windows app: the same for 1, 3 and 4 (the title line is the strategy; `CE 24000` is the small line).
 
+## P. Max Price presets, NIFTY 25 and SENSEX 30 (Sprint 20; the dropdown also starts Real sessions, dev only)
+Website, Windows app and phone.
+1. Session start with Max Price on NIFTY: the cap dropdown lists 25, 30, 50, 75, 100, 125, 150 in that order. On SENSEX: 30, 50, 100, 150, 200, 250.
+2. Settings (Max Price caps), Browse (strike pick), the Pattern Library and Fine Structures show the new option for the symbol; the phone Browse Max price sheet shows 7 chips for NIFTY.
+3. A saved cap that is not a preset still shows as "(saved)". With nothing saved the default is unchanged (NIFTY 30, SENSEX 50).
+4. Replay start with NIFTY cap 25 and SENSEX cap 30: the CE and PE strikes are the first at or below the cap, or the closest above it, flagged (section I).
+
+## Q. Trades table beside the journey on the desktop Day card (Sprint 21; Windows app; Analysis only)
+1. Windows app > Analysis > a day with 10 or more trades > Trades: the trades table (Time, Side, Qty, Price, Right, Strike, Commission, Value) is on the left with "Stored order history" under it, and the Day journey is on the right, as on the website.
+2. The table scrolls inside its own box at the height of the journey; the journey is complete without a scroll bar of its own; the charts fill the rest.
+3. A day with two sessions shows both tables; a day with one trade still shows the table. Click a row: the execution opens.
+4. Resize the window (narrow and wide, short): the table never disappears; below 1000 px wide the two stack.
+
