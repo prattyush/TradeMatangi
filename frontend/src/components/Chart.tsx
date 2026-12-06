@@ -1572,9 +1572,10 @@ export default function Chart({
     for (const strategy of strategyPaneActive ? targetProfitStrategies ?? [] : []) {
       if (strategy.status !== 'RUNNING' || strategy.symbol !== symbol) continue
       const isUnderlyingTarget = strategy.strategy_type === 'UnderlyingTargetProfit'
+      const isRiskFree = strategy.strategy_type === 'RiskFreeTarget'
       if (isUnderlyingTarget) {
         if (paneType !== 'equity' || (strategy.right !== 'CE' && strategy.right !== 'PE')) continue
-      } else if (strategy.strategy_type !== 'TargetProfit' ||
+      } else if ((strategy.strategy_type !== 'TargetProfit' && !isRiskFree) ||
           (paneType === 'equity' ? strategy.right != null : strategy.right !== right)) {
         continue
       }
@@ -1584,7 +1585,7 @@ export default function Chart({
         : strategyPosition
       // The target has no purpose once its option/equity position is fully closed.
       if (!position || position.side === 'FLAT' || position.quantity <= 0) continue
-      const price = isUnderlyingTarget ? strategy.target_profit_value : targetProfitLinePrice(strategy, position, sessionCapital)
+      const price = isUnderlyingTarget ? strategy.target_profit_value : isRiskFree ? strategy.price : targetProfitLinePrice(strategy, position, sessionCapital)
       if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue
       try {
         wanted.add(strategy.strategy_id)
@@ -1592,7 +1593,9 @@ export default function Chart({
           price, color: '#f59e0b', lineWidth: 1 as const,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: isUnderlyingTarget
+          title: isRiskFree
+            ? `Risk-free ${price.toFixed(2)}`
+            : isUnderlyingTarget
             ? `UT ${strategy.right} ${strategy.target_profit_size === 'half' ? 'Half' : 'Full'} ${price.toFixed(2)}`
             : targetProfitLineLabel(strategy, price, position, pnlPctMode, sessionCapital, aggregatePnl, latestTick?.close ?? liveWindowRef.current?.close, brokeragePerOrder),
         }

@@ -111,7 +111,7 @@ interface DrawingAction { id: number; action: 'delete' | 'hide' | 'lock' }
 type DrawingMode = 'once' | 'repeat'
 type ConversionTarget = 'LIMIT' | 'STOPLOSS' | 'TARGET'
 type ChartOrderType = 'MARKET' | 'TARGET_PERCENT' | 'LIMIT' | 'TARGET' | 'AUTO_STOP' | 'AUTO_STOP_LIMIT'
-type OrderAction = 'FILL_MISSING_SL' | 'USE_SL_BUY' | 'USE_SL_SELL' | 'BULK_LIMIT' | 'BULK_MOVE_SL' | 'START_TARGET_PROFIT' | 'START_TARGET_PROFIT_HALF' | 'START_UNDERLYING_TARGET_HALF' | 'START_LOCK_PROFIT' | 'START_AGGRESSIVE_SL' | 'START_BREAKEVEN' | 'START_UNDERLYING_TARGET' | 'START_UNDERLYING_SL' | 'START_UNDERLYING_SL_HALF'
+type OrderAction = 'FILL_MISSING_SL' | 'USE_SL_BUY' | 'USE_SL_SELL' | 'BULK_LIMIT' | 'BULK_MOVE_SL' | 'START_TARGET_PROFIT' | 'START_RISK_FREE_TARGET' | 'START_TARGET_PROFIT_HALF' | 'START_UNDERLYING_TARGET_HALF' | 'START_LOCK_PROFIT' | 'START_AGGRESSIVE_SL' | 'START_BREAKEVEN' | 'START_UNDERLYING_TARGET' | 'START_UNDERLYING_SL' | 'START_UNDERLYING_SL_HALF'
 interface TradeTicket { tile: TileConfig; side: 'BUY' | 'SELL'; slPrice: number; orderType: ChartOrderType | null; anchor: { x: number; y: number }; sizeKey?: string; sessionId: string; settings: DesktopTradingSnapshot['settings'] }
 interface UnderlyingStrategyTicket { targetProfitSize?: 'full' | 'half'; strategyType: 'UnderlyingTargetProfit' | 'UnderlyingStoploss'; price: number; anchor: { x: number; y: number } }
 type PricePickAction = { label?: string; orderId?: string; conversion?: ConversionTarget; ticket?: TradeTicket; missingSl?: { tile: TileConfig; requestId: string; quantity: number }; draft?: { tileId: string; contractKey: string; sessionId: string; apply: (price: number) => void } }
@@ -2448,7 +2448,7 @@ function ScreenController(props: ScreenControllerProps) {
     } catch (error) { reportTradingError(`Order accepted; trading state refresh failed: ${String(error)}`) }
   }
 
-  const startDesktopStrategy = async (strategyType: 'AutoStop' | 'BreakEven' | 'TargetProfit' | 'LockProfit' | 'AggressiveStoploss' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss', right: 'CE' | 'PE' | null, price?: number, ticket?: TradeTicket, chartTile?: TileConfig, targetProfitSize: 'full' | 'half' = 'full') => {
+  const startDesktopStrategy = async (strategyType: 'AutoStop' | 'BreakEven' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'AggressiveStoploss' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss', right: 'CE' | 'PE' | null, price?: number, ticket?: TradeTicket, chartTile?: TileConfig, targetProfitSize: 'full' | 'half' = 'full') => {
     if (!trading) return
     // The desktop route scopes the URL by session, but it delegates to the
     // shared strategy request model which also requires session_id in its
@@ -2461,6 +2461,7 @@ function ScreenController(props: ScreenControllerProps) {
     body.target_profit_size = targetProfitSize
     body.underlying_stoploss_size = targetProfitSize
     if (strategyType === 'LockProfit' && price !== undefined) body.lock_profit_value = price
+    if (strategyType === 'RiskFreeTarget' && price !== undefined) body.risk_free_target_price = price
     if (strategyType === 'UnderlyingStoploss' && price !== undefined) body.underlying_sl_price = price
     if (strategyType === 'AutoStop' && ticket) {
       const sizing = sizePayload(ticket)
@@ -2642,6 +2643,10 @@ function ScreenController(props: ScreenControllerProps) {
     }
     if (action === 'START_TARGET_PROFIT' || action === 'START_TARGET_PROFIT_HALF' || action === 'START_LOCK_PROFIT') {
       await startDesktopStrategy(action === 'START_LOCK_PROFIT' ? 'LockProfit' : 'TargetProfit', tile.kind === 'option' ? tile.right as 'CE' | 'PE' : null, price, undefined, tile, action === 'START_TARGET_PROFIT_HALF' ? 'half' : 'full')
+      return
+    }
+    if (action === 'START_RISK_FREE_TARGET') {
+      await startDesktopStrategy('RiskFreeTarget', tile.kind === 'option' ? tile.right as 'CE' | 'PE' : null, price, undefined, tile)
       return
     }
     if (action === 'START_AGGRESSIVE_SL') {

@@ -1715,7 +1715,7 @@ async def start_strategy(session_id: str, req: DesktopStartStrategyRequest, user
                 chosen = sorted(opened, key=lambda c: (c['expiry'], c['strike']))[0]
                 strike, req.expiry = chosen['strike'], chosen['expiry']
         contract = _require_registered_contract(session, right, strike, req.expiry or session.expiry)
-        if requested_strike is not None and req.strategy_type.value in ("BreakEven", "AggressiveStoploss", "TargetProfit", "LockProfit", "UnderlyingTargetProfit", "UnderlyingStoploss"):
+        if requested_strike is not None and req.strategy_type.value in ("BreakEven", "AggressiveStoploss", "TargetProfit", "LockProfit", "RiskFreeTarget", "UnderlyingTargetProfit", "UnderlyingStoploss"):
             position = _position_for(session, right, contract["strike"], contract["expiry"])
             if position.side == "FLAT":
                 raise HTTPException(status_code=400, detail=f"{req.strategy_type.value} requires an open position in {right} {contract['strike']}")

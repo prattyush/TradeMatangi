@@ -103,3 +103,13 @@ it('a stale-session context cannot submit a menu action',()=>{
 it('menu closes instead of reusing an old price after the chart contract changes',()=>{
   const {environment,build}=menuFixture('CE');environment.panes[0].strike=24100;expect(build()).toEqual([]);
 });
+
+it('Start strategy offers a Risk-free target that starts at the clicked price on the clicked contract',async()=>{
+  const {environment,build}=menuFixture('CE');environment.sim.trades=[{session_id:'session',right:'CE',strike:24000,expiry:'2026-10-20',side:'BUY',quantity:75}] as never;
+  const start=vi.spyOn(api,'startStrategy').mockResolvedValue({strategy_id:'s'} as never);
+  try {
+    const entry=build().find(a=>a.label==='Start strategy')!.submenu!.find(a=>a.label==='Risk-free target')!;
+    entry.onClick!();
+    await vi.waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({strategy_type:'RiskFreeTarget',risk_free_target_price:expect.any(Number),right:'CE',strike:24000,expiry:'2026-10-20'})));
+  } finally { start.mockRestore(); }
+});

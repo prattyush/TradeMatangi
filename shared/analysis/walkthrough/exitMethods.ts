@@ -21,6 +21,7 @@ export function exitMethodInfo(method: string | null | undefined, side?: string)
     case 'UnderlyingStoploss': return { code: 'USL', name: 'Underlying stoploss strategy', tone: 'stop' }
     case 'BreakEven': return { code: 'BE', name: 'Break-even strategy', tone: 'strategy' }
     case 'LockProfit': return { code: 'LP', name: 'Lock-profit strategy', tone: 'strategy' }
+    case 'RiskFreeTarget': return { code: 'RF', name: 'Risk-free target strategy', tone: 'strategy' }
     case 'AutoStop': return { code: 'AS', name: 'AutoStop', tone: 'stop' }
     case 'SESSION_CLOSE': return { code: 'SC', name: 'Session close', tone: 'close' }
     case 'EOD_CLOSE': return { code: 'EOD', name: 'End-of-day close', tone: 'close' }

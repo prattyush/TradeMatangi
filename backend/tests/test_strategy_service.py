@@ -1190,3 +1190,141 @@ class TestAutoStopReplacement:
             assert len(svc.list_running('other-session')) == 1
         finally:
             svc._registry.pop('other-session', None)
+
+
+# ── RiskFreeTarget (Phase 28 Sprint 18) ───────────────────────────────────────
+
+class TestRiskFreeTarget:
+    def _position(self, side, qty=75, price=100.0):
+        from app.services.trading import record_trade
+        record_trade(session_id=SESSION, side=TradeSide.BUY if side == "LONG" else TradeSide.SELL, price=price,
+                     timestamp=T0, quantity=qty, symbol=SYMBOL, user_id=USER_ID)
+
+    def _stop(self, side, trigger, qty=75):
+        return order_service.place_order(
+            session_id=SESSION, symbol=SYMBOL, side=TradeSide.SELL if side == "LONG" else TradeSide.BUY,
+            order_type=OrderType.STOPLOSS, quantity=qty, created_at=T0, trading_date=DATE,
+            trigger_price=trigger, is_stoploss=True, user_id=USER_ID)
+
+    def _start(self, target, ticks=4):
+        return svc.start_strategy(_session(), "RiskFreeTarget", None, {"risk_free_target_price": target, "risk_free_buffer_ticks": ticks, "triggered": False})
+
+    @pytest.mark.parametrize("side", ["LONG", "SHORT"])
+    @pytest.mark.parametrize("avg,qty,brokerage", [(100.0, 75, 20.0), (23.5, 150, 20.0), (310.0, 25, 0.0), (8.0, 300, 20.0)])
+    def test_a_trade_closed_at_the_stop_never_loses_money(self, side, avg, qty, brokerage):
+        from app.services.trading import compute_commission
+        position = Position(symbol=SYMBOL, side=side, quantity=qty, avg_entry_price=avg)
+        stop = svc.risk_free_stop_price(position, brokerage, 4)
+        long = side == "LONG"
+        entry = compute_commission(TradeSide.BUY if long else TradeSide.SELL, avg, qty, brokerage)
+        exit_ = compute_commission(TradeSide.SELL if long else TradeSide.BUY, stop, qty, brokerage)
+        gross = (stop - avg) * qty if long else (avg - stop) * qty
+        assert gross - entry - exit_ >= 0
+        assert round(stop / 0.05, 6) == round(stop / 0.05), "a multiple of the 0.05 tick"
+        assert (stop > avg) if long else (stop < avg)
+
+    def test_the_buffer_is_in_ticks_and_the_entry_commission_is_used_when_known(self):
+        base = Position(symbol=SYMBOL, side="LONG", quantity=100, avg_entry_price=100.0, entry_commission=40.0)
+        four = svc.risk_free_stop_price(base, 0.0, 4)
+        six = svc.risk_free_stop_price(base, 0.0, 6)
+        assert six - four == pytest.approx(0.10)
+        richer = svc.risk_free_stop_price(base.model_copy(update={"entry_commission": 140.0}), 0.0, 4)
+        assert richer - four == pytest.approx(1.0, abs=0.06)  # 100 more of entry charges over 100 shares
+        with pytest.raises(ValueError):
+            svc.risk_free_stop_price(Position(symbol=SYMBOL, side="FLAT", quantity=0, avg_entry_price=0.0), 0.0)
+
+    def test_long_places_a_stoploss_at_the_target_when_none_exists(self):
+        session = _session()
+        self._position("LONG")
+        strategy = self._start(120.0)
+        position = svc._strategy_position(strategy, session, None)
+        stop = svc.risk_free_stop_price(position, 0.0, 4)
+        svc.on_tick(session, _tick(T0, c=119.9), None)
+        assert order_service.get_open_orders(SESSION) == [] and strategy.status == StrategyStatus.RUNNING
+        svc.on_tick(session, _tick(T0 + 1, c=120.0), None)
+        orders = order_service.get_open_orders(SESSION)
+        assert len(orders) == 1 and orders[0].order_type == OrderType.STOPLOSS and orders[0].side == TradeSide.SELL
+        assert orders[0].trigger_price == pytest.approx(stop) and orders[0].quantity == 75
+        assert stop > 100.2 and strategy.status == StrategyStatus.COMPLETED and strategy.metadata["risk_free_stop_price"] == pytest.approx(stop)
+
+    def test_short_places_a_buy_stop_below_the_entry(self):
+        session = _session()
+        self._position("SHORT")
+        strategy = self._start(80.0)
+        stop = svc.risk_free_stop_price(svc._strategy_position(strategy, session, None), 0.0, 4)
+        svc.on_tick(session, _tick(T0, c=80.1), None)
+        assert order_service.get_open_orders(SESSION) == []
+        svc.on_tick(session, _tick(T0 + 1, c=80.0), None)
+        orders = order_service.get_open_orders(SESSION)
+        assert len(orders) == 1 and orders[0].side == TradeSide.BUY and orders[0].trigger_price == pytest.approx(stop)
+        assert stop < 99.8 and strategy.status == StrategyStatus.COMPLETED
+
+    def test_an_existing_lower_stoploss_is_moved_up_and_a_higher_one_is_left_alone(self):
+        session = _session()
+        self._position("LONG")
+        low = self._stop("LONG", 90.0)
+        strategy = self._start(120.0)
+        stop = svc.risk_free_stop_price(svc._strategy_position(strategy, session, None), 0.0, 4)
+        svc.on_tick(session, _tick(T0, c=121.0), None)
+        assert [o.trigger_price for o in order_service.get_open_orders(SESSION)] == [pytest.approx(stop)]
+        assert low.trigger_price == pytest.approx(stop)
+
+        order_service.clear_session(SESSION)
+        svc._registry.pop(SESSION, None)
+        high = self._stop("LONG", 110.0)
+        other = self._start(120.0)
+        svc.on_tick(session, _tick(T0 + 2, c=121.0), None)
+        assert high.trigger_price == pytest.approx(110.0), "never loosened"
+        assert other.status == StrategyStatus.COMPLETED and len(order_service.get_open_orders(SESSION)) == 1
+
+    def test_a_limit_target_order_is_left_alone(self):
+        session = _session()
+        self._position("LONG")
+        limit = order_service.place_order(session_id=SESSION, symbol=SYMBOL, side=TradeSide.SELL, order_type=OrderType.LIMIT,
+            quantity=75, created_at=T0, trading_date=DATE, limit_price=130.0, user_id=USER_ID)
+        strategy = self._start(120.0)
+        svc.on_tick(session, _tick(T0, c=121.0), None)
+        orders = {o.order_id: o for o in order_service.get_open_orders(SESSION)}
+        assert orders[limit.order_id].limit_price == pytest.approx(130.0) and orders[limit.order_id].order_type == OrderType.LIMIT
+        assert len(orders) == 2 and strategy.status == StrategyStatus.COMPLETED
+
+    def test_it_waits_when_the_stop_would_not_be_beyond_the_last_price(self):
+        session = _session()
+        self._position("LONG")
+        strategy = self._start(100.05)  # reached, but breakeven + charges + buffer is above the last price
+        svc.on_tick(session, _tick(T0, c=100.05), None)
+        assert order_service.get_open_orders(SESSION) == [] and strategy.status == StrategyStatus.RUNNING
+        assert not strategy.metadata.get("triggered")
+
+    def test_a_closed_position_completes_it_and_a_price_edit_rearms_the_target(self):
+        session = _session()
+        strategy = self._start(120.0)
+        svc.on_tick(session, _tick(T0, c=121.0), None)  # no position
+        assert strategy.status == StrategyStatus.COMPLETED
+        self._position("LONG")
+        again = self._start(120.0)
+        assert svc.update_strategy_price(SESSION, again.strategy_id, 125.0)
+        assert again.metadata["risk_free_target_price"] == 125.0 and again.metadata["triggered"] is False
+        svc.on_tick(session, _tick(T0 + 1, c=121.0), None)
+        assert order_service.get_open_orders(SESSION) == [], "moved target not reached yet"
+
+    def test_the_line_price_is_the_target(self):
+        from app.services.strategy_presentation import strategy_line_price
+        assert strategy_line_price(self._start(120.0)) == 120.0
+
+    def test_start_route_refuses_a_target_that_does_not_beat_the_risk_free_stop(self):
+        from fastapi import HTTPException
+        from app.models.schemas import StartStrategyRequest
+        from app.routers import strategies as route
+        self._position("LONG")
+        session = _session()
+        with patch.object(route, "_session_or_404", return_value=session), patch("app.services.guardrail_service.enforce_order_timing"):
+            with pytest.raises(HTTPException) as refused:
+                route.start_strategy(StartStrategyRequest(session_id=SESSION, strategy_type="RiskFreeTarget", risk_free_target_price=100.1), user_id=USER_ID)
+            assert refused.value.status_code == 400 and "above the risk-free stop" in refused.value.detail
+            with pytest.raises(HTTPException):
+                route.start_strategy(StartStrategyRequest(session_id=SESSION, strategy_type="RiskFreeTarget"), user_id=USER_ID)
+            response = route.start_strategy(StartStrategyRequest(session_id=SESSION, strategy_type="RiskFreeTarget", risk_free_target_price=120.0), user_id=USER_ID)
+        assert response.strategy_type == "RiskFreeTarget" and response.price == 120.0
+        running = svc.list_running(SESSION)
+        assert len(running) == 1 and running[0].metadata["risk_free_buffer_ticks"] == 4

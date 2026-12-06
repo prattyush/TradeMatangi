@@ -215,6 +215,7 @@ type OrderAction =
   | "START_TARGET_PROFIT_HALF"
   | "START_UNDERLYING_TARGET_HALF"
   | "START_LOCK_PROFIT"
+  | "START_RISK_FREE_TARGET"
   | "START_AGGRESSIVE_SL"
   | "START_BREAKEVEN"
   | "START_UNDERLYING_TARGET"
@@ -3068,6 +3069,9 @@ export function KLineChart({
                       </button>
                       <button onClick={() => menuAction("START_BREAKEVEN")}>
                         Breakeven
+                      </button>
+                      <button onClick={() => menuAction("START_RISK_FREE_TARGET")}>
+                        Risk-free target here
                       </button>
                     </>
                   )}

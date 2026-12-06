@@ -611,6 +611,7 @@ class StrategyType(str, Enum):
     AGGRESSIVE_STOPLOSS = "AggressiveStoploss"
     TARGET_PROFIT = "TargetProfit"
     LOCK_PROFIT = "LockProfit"
+    RISK_FREE_TARGET = "RiskFreeTarget"
     UNDERLYING_TARGET_PROFIT = "UnderlyingTargetProfit"
     UNDERLYING_STOPLOSS = "UnderlyingStoploss"
 
@@ -644,6 +645,9 @@ class StartStrategyRequest(ContractModel):
     # LockProfit settings
     lock_profit_value: float | None = None     # absolute price or % of session capital
     lock_profit_is_pct: bool = False           # True = % of session capital; False = absolute price
+    # RiskFreeTarget settings (Phase 28 Sprint 18): at the target a stoploss goes to breakeven + charges + this many ticks
+    risk_free_target_price: float | None = None
+    risk_free_buffer_ticks: int = 4
     # Auto-stop loss on entry (for AutoStop strategy)
     entry_sl_price: float | None = None        # if set, auto-places SL when AutoStop fills
     # UnderlyingStoploss settings

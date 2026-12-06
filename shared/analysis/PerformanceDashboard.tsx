@@ -958,6 +958,7 @@ export default function PerformanceDashboard(props: Props) {
                   "UnderlyingStoploss",
                   "BreakEven",
                   "LockProfit",
+                  "RiskFreeTarget",
                   "SESSION_CLOSE",
                   "EOD_CLOSE",
                   "UNKNOWN",

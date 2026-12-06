@@ -10,6 +10,10 @@ def strategy_line_price(instance) -> float | None:
         value = metadata.get("lock_profit_price", metadata.get("lock_profit_value"))
         if value is not None and not metadata.get("lock_profit_is_pct", False):
             price = float(value)
+    elif instance.strategy_type == "RiskFreeTarget":
+        value = metadata.get("risk_free_target_price")
+        if value is not None:
+            price = float(value)
     elif instance.strategy_type == "UnderlyingStoploss":
         value = metadata.get("underlying_sl_price")
         if value is not None:
