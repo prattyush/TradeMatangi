@@ -45,7 +45,7 @@ import { TradingSseDecoder, TradingStreamController, TradingStreamDrain, Trading
 import { bounded, createWindowCloser, controlledScreens, SAVE_TIMEOUT_MS, journalKey, recoverState, type RecoveryJournal } from './windowLifecycle'
 import { StepInput } from './StepInput'
 import { availableExitQuantity, isStopOrder, orderBusy, orderPosition } from './orderEditing'
-import { retainedPanes, compactLayout, type PreparedSession } from './sessionPreparation'
+import { retainedPanes, aboveCapNotices, compactLayout, type PreparedSession } from './sessionPreparation'
 import { practiceTiles, type PracticeLaunch } from './tools/practice/launch'
 import { patternName } from '../../shared/analysis/patternName'
 import { snapStartTime } from '../../shared/practice/model'
@@ -1891,6 +1891,8 @@ function ScreenController(props: ScreenControllerProps) {
       })
       assertContext()
       let preparedTiles = retainedPanes(preparation)
+      const aboveCap = aboveCapNotices(preparation)
+      if (aboveCap.length) setTradingNotice(aboveCap.join(' '))
       const tiles = preparedTiles.map(tile => liveTile(tile))
       const backendInterval = Math.min(...preparedTiles.map(tile => Number(tile.interval)))
       const seedOptions = preparedTiles.filter(tile => tile.kind === 'option' && tile.symbol === startBody?.symbol)

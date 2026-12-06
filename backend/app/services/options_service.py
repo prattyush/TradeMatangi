@@ -568,8 +568,10 @@ def find_strike_by_max_price(
     CE scans upward (higher strikes → lower premiums).
     PE scans downward (lower strikes → lower premiums).
 
-    Returns {"strike": int, "price": float}
-    Falls back to ATM strike if no strike ≤ max_price within scan range.
+    Strikes that cannot qualify are jumped over (``strike_search``). When no strike within the scan range is at or below max_price,
+    the closest one (the lowest premium seen) is returned with ``above_cap`` true; ATM with price 0 only when no strike has a price.
+
+    Returns {"strike": int, "price": float, "above_cap": bool}
     """
     import time as _time
     from app.config import MARKET_OPEN
@@ -599,24 +601,32 @@ def find_strike_by_max_price(
         return {"strike": 0, "price": 0}
 
     atm_strike = get_atm_strike(symbol, underlying_price)
+    gap = STRIKE_INTERVALS[symbol]
+    sign = 1 if is_ce else -1
+    window = _MAX_SCAN_INTERVALS if is_ce else min(_MAX_SCAN_INTERVALS, max(0, (int(atm_strike) - 1) // gap + 1))  # a put strike stays above zero
 
-    for step in range(_MAX_SCAN_INTERVALS):
-        strike = atm_strike + step * STRIKE_INTERVALS[symbol] if is_ce \
-            else atm_strike - step * STRIKE_INTERVALS[symbol]
-
+    def probe(step: int) -> float | None:
         try:
-            price = _get_option_price_at(symbol, date, strike, expiry, right_upper, ref_ts)
+            price = _get_option_price_at(symbol, date, atm_strike + step * gap * sign, expiry, right_upper, ref_ts)
         except Exception:
-            continue
+            return None
+        return price if price is not None and price > 0 else None
 
-        if price is not None and 0 < price <= max_price:
-            return {"strike": strike, "price": round(price, 2)}
+    from app.services.strike_search import search_max_price
+    pick = search_max_price(probe, gap, max_price, window)
+    if pick is not None:
+        if pick.above_cap:
+            logger.warning(
+                "find_strike_by_max_price: no strike at or below max_price=%.2f within %d intervals for %s %s ref_ts=%d; using the closest, %s at %.2f",
+                max_price, window, symbol, right_upper, ref_ts, atm_strike + pick.step * gap * sign, pick.premium,
+            )
+        return {"strike": atm_strike + pick.step * gap * sign, "price": round(pick.premium, 2), "above_cap": pick.above_cap}
 
     logger.warning(
-        "find_strike_by_max_price: no strike found within %d intervals for %s %s max_price=%.2f ref_ts=%d atm=%d",
-        _MAX_SCAN_INTERVALS, symbol, right_upper, max_price, ref_ts, atm_strike,
+        "find_strike_by_max_price: no price found for any of %d strikes for %s %s max_price=%.2f ref_ts=%d atm=%d",
+        window, symbol, right_upper, max_price, ref_ts, atm_strike,
     )
-    return {"strike": atm_strike, "price": 0}
+    return {"strike": atm_strike, "price": 0, "above_cap": False}
 
 
 def _get_option_price_at(

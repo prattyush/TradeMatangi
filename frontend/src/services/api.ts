@@ -4,7 +4,7 @@ import { publishAnalysisLabelView } from './analysisLabelViewPreference'
 import { publishAnalysisPnlMode } from './analysisPnlModePreference'
 import { isBrokerSnapshot } from '../brokerSnapshot'
 import { requestFetch as fetch } from './requestFetch'
-import { flashError, getNotificationContext, getNotificationScope } from './notifications'
+import { flashError, flashMessage, getNotificationContext, getNotificationScope } from './notifications'
 import type { PositionSnapshot } from './positionAccounting'
 import { measureRequest } from './performanceDiagnostics'
 import { legacyBrowserSettings, cacheSharedSettings } from './sharedSettings'
@@ -1199,7 +1199,7 @@ const api = {
   async findStrikeByPrice(
     symbol: string, date: string, expiry: string, right: 'CE' | 'PE',
     maxPrice: number, referenceTime: string, historyMode: 'live' | 'replay' = 'replay', granularity?: 'minute',
-  ): Promise<{ strike: number; price: number; symbol: string; date: string; right: string }> {
+  ): Promise<{ strike: number; price: number; above_cap?: boolean; symbol: string; date: string; right: string }> {
     const params = new URLSearchParams({ symbol, date, expiry, right, max_price: String(maxPrice), reference_time: referenceTime, history_mode: historyMode })
     if (granularity) params.set('granularity', granularity)
     const url = `${BACKEND_URL}/api/data/options/find-strike-by-price?${params}`
@@ -1208,7 +1208,10 @@ const api = {
       const body = await res.json().catch(() => ({}))
       throw new Error(body?.detail || `Find strike failed: ${res.status}`)
     }
-    return res.json()
+    const found = await res.json()
+    // No strike within the search window is at or below the cap: the closest one was chosen (never ATM). Say so.
+    if (found?.above_cap) flashMessage(`Max Price ${right}: no strike at or below ${maxPrice}; using the closest, ${found.strike} at ${found.price}.`, 'info', 'Max Price')
+    return found
   },
 
   async startSimulation(req: SimulationStartRequest = {}): Promise<SimulationStartResponse> {
