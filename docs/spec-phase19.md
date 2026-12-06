@@ -455,7 +455,9 @@ shifts/creates only that quantity using its existing option-price buffer. Reconc
 remaining exits after fills/manual reductions. Real modifications are confirmed
 before local updates; failed actions stay retryable without duplicating successes.
 
-Website forms and both context menus expose Half / Full; armed strategies can
+**3/4 (Phase 28 Sprint 16).** `target_profit_size` and `underlying_stoploss_size` also take `three_quarter`: max(1, floor(current_lots x 3 / 4)) lots, so lots 1/2/3/4/5 select 1/1/2/3/3 (at one lot it is the whole position). It runs through the same split engine as Half (the `half_*` metadata names and `take_profit_half_*` log events are unchanged); the broker-error text says "3/4 take profit failed".
+
+Website forms and both context menus expose Half / 3/4 / Full; armed strategies can
 change size separately from price; labels show size. Desktop open-order summary
 text becomes .625rem; ticket inputs and controls retain their sizes.
 

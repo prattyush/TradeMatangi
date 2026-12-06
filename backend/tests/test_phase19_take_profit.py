@@ -316,3 +316,46 @@ def test_phase20_size_edit_cannot_change_a_prepared_underlying_half_allocation()
     strategy.metadata.update(underlying_stoploss_size='half', half_action_started=True, half_selected_quantity=65)
     assert not strategies.update_target_profit_size(s.session_id, strategy.strategy_id, 'full')
     assert strategy.metadata['underlying_stoploss_size'] == 'half'
+
+
+@pytest.mark.parametrize("lot", [1, 25, 75])
+@pytest.mark.parametrize("lots,expected", [(0, 0), (1, 1), (2, 1), (3, 2), (4, 3), (5, 3), (6, 4), (8, 6)])
+def test_three_quarter_rounding_is_floor_with_a_one_lot_minimum(lots, expected, lot):
+    assert strategies.target_profit_quantity(lots * lot, lot, "three_quarter") == expected * lot
+
+
+def test_three_quarter_splits_existing_stop_and_exits_three_lots_of_four():
+    s = session()
+    from app.config import LOT_SIZES
+    lot = LOT_SIZES[s.symbol]
+    stop = orders.place_order(s.session_id, s.symbol, TradeSide.SELL, OrderType.STOPLOSS, 4 * lot, 1, s.date,
+        trigger_price=90, right="CE", strike=s.strike, expiry=s.expiry, is_stoploss=True, user_id=s.user_id)
+    strategy = strategies.start_strategy(s, "TargetProfit", "CE", {"target_profit_size": "three_quarter", "target_profit_value": 120})
+    position = Position(symbol=s.symbol, side="LONG", quantity=4 * lot, avg_entry_price=100)
+    strategies._apply_half_exit(strategy, s, position, 120, "CE", 10)
+    action = next(o for o in orders.get_open_orders(s.session_id) if o.order_id != stop.order_id)
+    assert action.quantity == 3 * lot
+    assert stop.quantity == 1 * lot and stop.trigger_price == 90
+    assert strategy.status == strategies.StrategyStatus.COMPLETED
+
+
+def test_three_quarter_runs_through_the_tick_trigger_like_half():
+    s = session()
+    from app.config import LOT_SIZES
+    lot = LOT_SIZES[s.symbol]
+    strategy = strategies.start_strategy(s, "TargetProfit", None, {"target_profit_size": "three_quarter"})
+    assert strategy.metadata["target_profit_size"] == "three_quarter"
+    assert strategies.update_target_profit_size(s.session_id, strategy.strategy_id, "half")
+    assert strategies.update_target_profit_size(s.session_id, strategy.strategy_id, "three_quarter")
+    with pytest.raises(ValueError):
+        strategies.update_target_profit_size(s.session_id, strategy.strategy_id, "quarter")
+
+
+def test_the_size_models_accept_three_quarter_and_reject_other_values():
+    from pydantic import ValidationError
+    from app.models.schemas import StartStrategyRequest, StrategyResponse, UpdateTargetProfitSizeRequest
+    assert UpdateTargetProfitSizeRequest(session_id="s", target_profit_size="three_quarter").target_profit_size == "three_quarter"
+    assert StartStrategyRequest(session_id="s", strategy_type="TargetProfit", target_profit_size="three_quarter").target_profit_size == "three_quarter"
+    assert StartStrategyRequest(session_id="s", strategy_type="UnderlyingStoploss", underlying_stoploss_size="three_quarter").underlying_stoploss_size == "three_quarter"
+    with pytest.raises(ValidationError):
+        UpdateTargetProfitSizeRequest(session_id="s", target_profit_size="quarter")
