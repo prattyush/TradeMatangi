@@ -201,3 +201,10 @@ Website, Windows app and phone.
 3. A day with two sessions shows both tables; a day with one trade still shows the table. Click a row: the execution opens.
 4. Resize the window (narrow and wide, short): the table never disappears; below 1000 px wide the two stack.
 
+## R. Deep Dive chart toolbar and Volume / VWAP (Sprint 22; website and webapp)
+Settings > Trading Chart: try Lightweight, then KLine.
+1. Deep Dive > Mark days, the In-depth step and Compare: on each chart the interval, **Indicators** and **Draw** (or the KLine tool buttons) sit right after the symbol name with a gap, not in the far right corner; Maximize / Restore is still at the far right. Narrow the window: the bar wraps, nothing overlaps.
+2. On a CE or PE chart (or a stock symbol) **Indicators** lists EMA 9/21, **VWAP** and **Volume**; switch each on, a volume pane and VWAP line appear, and the choice is remembered after a reload.
+3. On the NIFTY or SENSEX chart itself Indicators lists EMA only (an index has no volume); that is expected.
+4. Pick Day or Week on a stock chart: VWAP is not offered; back on a minute interval it is.
+

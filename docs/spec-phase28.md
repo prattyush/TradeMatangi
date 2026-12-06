@@ -260,3 +260,15 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 
 **Sprint 21** (one PR into `dev`): `shared/analysis/kline/desktopAnalysis.css`; `scripts/day-journey-check.mjs` now imports the desktop CSS first, like the built app, and asserts the table is not collapsed; a Playwright spec `frontend/tests/phase22/analysis-desktop-trades.spec.ts` (4 window sizes, fails without the fix) so CI covers it. The phone shares the CSS file but does not use the `-desktop` class, so it is unchanged. Acceptance: section Q of `docs/phase28-manual-acceptance.md`.
 
+## Deep Dive chart toolbar and Volume / VWAP (owner's requirement, 2026-12-06; Sprint 22)
+
+**Requirement as stated by the owner:** "In the Website in Deep Dive, the charts have the indicator and drawing at the right most corner, instead can be central or left after the symbol name with some gap. Further, the indicator doesn't have volume or VWAP. In deep dive mark days section."
+
+**Decisions.**
+- **Toolbar:** on each Deep Dive chart (Mark days, the In-depth step and Compare, Lightweight and KLine) the interval, **Indicators** and **Draw** controls sit right after the symbol name with a gap; Maximize / Restore keeps the far right. Website and webapp only; the Windows app's Deep Dive and the Analysis charts keep their layout.
+- **Volume and VWAP:** the Lightweight Deep Dive chart now feeds its candles' volume to the shared volume studies, so the Indicators menu offers **VWAP** and **Volume** (off by default, remembered like the other Lightweight charts). KLine already lists VOL and VWAP. They are offered only when the candles carry volume: stocks and option contracts do; **the index itself (NIFTY, SENSEX) has none, so its chart still shows EMA only**, on both renderers. VWAP is not offered on Day and Week candles (it restarts each day).
+- This reverses the earlier Deep Dive decision "Indicators: EMA only" (Phase 26).
+- No backend change (`/api/pattern/ohlc/*` already return volume where it exists). Not a trading path.
+
+**Sprint 22** (one PR into `dev`): `frontend/src/components/deepdive/DeepDiveLightChart.tsx`, `deepDiveWeb.css`, `frontend/tests/phase22/deep-dive-chart-tools.spec.ts`. Acceptance: section R of `docs/phase28-manual-acceptance.md`.
+
