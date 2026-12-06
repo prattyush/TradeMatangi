@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
+import { targetSizeLabel } from '../../../shared/charts/targetSize'
 import type { useSimulation } from '../hooks/useSimulation';
 import type { EntryTicket } from '../components/ChartEntryTicket';
 import type { ContextMenuAction } from '../components/ChartContextMenu';
@@ -103,8 +104,8 @@ export function buildDayChartContextMenu({contextMenu,sim,simRef,panes,sizingMod
     const stratActions: ContextMenuAction[] = underlying || position.side === 'FLAT' ? [] : [
       {
         label: 'Target Profit',
-        submenu: (['half', 'full'] as const).map(size => ({
-          label: size === 'half' ? 'Half' : 'Full',
+        submenu: (['half', 'three_quarter', 'full'] as const).map(size => ({
+          label: targetSizeLabel(size),
           onClick: () => { startChartStrategy({ session_id: sim.sessionId!, strategy_type: 'TargetProfit', target_profit_value: price, target_profit_size: size, right: right ?? undefined, strike:pane.strike, expiry:pane.expiry }).then(resp => { if(simRef.current.sessionId !== sim.sessionId)return; strategySyncVersionRef.current++; setRunningStrategies(prev => [...prev, resp]) }).catch(error => setBrokerError(String(error))) },
         })),
       },
@@ -144,13 +145,13 @@ export function buildDayChartContextMenu({contextMenu,sim,simRef,panes,sizingMod
         if ((targetRight === 'CE' ? sim.positionCE : sim.positionPE).side === 'FLAT') continue
         stratActions.push({
           label: `Underlying Target (${targetRight})`,
-          submenu: (['half', 'full'] as const).map(size => ({ label: size === 'half' ? 'Half' : 'Full', onClick: () => { startChartStrategy({ session_id: sim.sessionId!, strategy_type: 'UnderlyingTargetProfit', target_profit_value: price, target_profit_size: size, right: targetRight, strike:targetRight==='CE'?sim.sessionStrikeCE??undefined:sim.sessionStrikePE??undefined,expiry:sim.sessionExpiry??undefined }).then(resp => { if(simRef.current.sessionId !== sim.sessionId)return; strategySyncVersionRef.current++; setRunningStrategies(prev => [...prev, resp]) }).catch(error => setBrokerError(String(error))) } })),
+          submenu: (['half', 'three_quarter', 'full'] as const).map(size => ({ label: targetSizeLabel(size), onClick: () => { startChartStrategy({ session_id: sim.sessionId!, strategy_type: 'UnderlyingTargetProfit', target_profit_value: price, target_profit_size: size, right: targetRight, strike:targetRight==='CE'?sim.sessionStrikeCE??undefined:sim.sessionStrikePE??undefined,expiry:sim.sessionExpiry??undefined }).then(resp => { if(simRef.current.sessionId !== sim.sessionId)return; strategySyncVersionRef.current++; setRunningStrategies(prev => [...prev, resp]) }).catch(error => setBrokerError(String(error))) } })),
         })
       }
       for (const targetRight of (['CE', 'PE'] as const)) {
         if ((targetRight === 'CE' ? sim.positionCE : sim.positionPE).side === 'FLAT') continue
-        stratActions.push({ label: `Underlying SL (${targetRight})`, submenu: (['half', 'full'] as const).map(size => ({
-          label: size === 'half' ? 'Half' : 'Full', onClick: () => {
+        stratActions.push({ label: `Underlying SL (${targetRight})`, submenu: (['half', 'three_quarter', 'full'] as const).map(size => ({
+          label: targetSizeLabel(size), onClick: () => {
             startChartStrategy({ session_id: sim.sessionId!, strategy_type: 'UnderlyingStoploss', underlying_sl_price: price,
               underlying_stoploss_size: size, right: targetRight, strike:targetRight==='CE'?sim.sessionStrikeCE??undefined:sim.sessionStrikePE??undefined,expiry:sim.sessionExpiry??undefined }).then(resp => { if(simRef.current.sessionId !== sim.sessionId)return; strategySyncVersionRef.current++; setRunningStrategies(prev => [...prev, resp]) }).catch(error => setBrokerError(String(error)))
           }

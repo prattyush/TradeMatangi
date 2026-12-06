@@ -213,13 +213,16 @@ type OrderAction =
   | "BULK_MOVE_SL"
   | "START_TARGET_PROFIT"
   | "START_TARGET_PROFIT_HALF"
+  | "START_TARGET_PROFIT_3Q"
   | "START_UNDERLYING_TARGET_HALF"
+  | "START_UNDERLYING_TARGET_3Q"
   | "START_LOCK_PROFIT"
   | "START_AGGRESSIVE_SL"
   | "START_BREAKEVEN"
   | "START_UNDERLYING_TARGET"
   | "START_UNDERLYING_SL"
-  | "START_UNDERLYING_SL_HALF";
+  | "START_UNDERLYING_SL_HALF"
+  | "START_UNDERLYING_SL_3Q";
 type ConversionTarget = "LIMIT" | "STOPLOSS" | "TARGET";
 type PricePickAction = {
   label?: string;
@@ -3090,6 +3093,13 @@ export function KLineChart({
                           </button>
                           <button
                             onClick={() =>
+                              menuAction("START_UNDERLYING_TARGET_3Q")
+                            }
+                          >
+                            3/4
+                          </button>
+                          <button
+                            onClick={() =>
                               menuAction("START_UNDERLYING_TARGET")
                             }
                           >
@@ -3106,6 +3116,11 @@ export function KLineChart({
                             }
                           >
                             Half
+                          </button>
+                          <button
+                            onClick={() => menuAction("START_UNDERLYING_SL_3Q")}
+                          >
+                            3/4
                           </button>
                           <button
                             onClick={() => menuAction("START_UNDERLYING_SL")}
@@ -3147,6 +3162,9 @@ export function KLineChart({
                       onClick={() => menuAction("START_TARGET_PROFIT_HALF")}
                     >
                       Half
+                    </button>
+                    <button onClick={() => menuAction("START_TARGET_PROFIT_3Q")}>
+                      3/4
                     </button>
                     <button onClick={() => menuAction("START_TARGET_PROFIT")}>
                       Full
