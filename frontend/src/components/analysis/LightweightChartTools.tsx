@@ -64,6 +64,7 @@ export function useLightweightDrawing(store: LwStore | null) {
     deleteSelected: () => controller.current?.deleteSelected(),
     hitsDrawing: (point: { x: number; y: number }) => controller.current?.hitsDrawing(point) ?? false,
     editSelectedText: () => controller.current?.editSelectedText(),
+    shiftSelected: () => controller.current?.shiftSelected(),
   }
 }
 export type LightweightDrawingTools = ReturnType<typeof useLightweightDrawing>
@@ -171,7 +172,7 @@ export function LightweightDrawControls({ tools, style = buttonStyle }: { tools:
     return () => document.removeEventListener('mousedown', close)
   }, [open])
   const { mode, step, count } = tools.state
-  const hint = mode === 'none' ? '' : mode === 'hline' || mode === 'text' || mode === 'buymarker' || mode === 'sellmarker' ? 'click chart'
+  const hint = mode === 'none' ? '' : mode === 'shift' ? 'click the new position · Esc cancels' : mode === 'hline' || mode === 'text' || mode === 'buymarker' || mode === 'sellmarker' ? 'click chart'
     : step === 0 ? 'click 1st point' : 'click 2nd point'
   return (
     <span ref={root} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -206,7 +207,7 @@ export function LightweightDrawControls({ tools, style = buttonStyle }: { tools:
 function SelectionActions({ tools }: { tools: LightweightDrawingTools }) {
   const selection = tools.state.selection
   if (!selection) return null
-  const width = selection.canEditText ? 230 : 150
+  const width = selection.canEditText ? 290 : 150
   return createPortal(
     <div
       role="toolbar" aria-label={`${selection.label} selected`}
@@ -215,6 +216,7 @@ function SelectionActions({ tools }: { tools: LightweightDrawingTools }) {
     >
       <span>{selection.label}</span>
       {selection.canEditText && <button type="button" style={buttonStyle(false)} onClick={tools.editSelectedText}>Edit text</button>}
+      {selection.canEditText && <button type="button" style={buttonStyle(false)} title="Then click where it should go" onClick={tools.shiftSelected}>Shift</button>}
       <button type="button" style={buttonStyle(false)} onClick={tools.deleteSelected}>Delete</button>
     </div>,
     document.body,

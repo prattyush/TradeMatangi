@@ -10,6 +10,12 @@ export interface LwPoint { time: number; price: number }
 /** What a drawing is, apart from the chart objects that draw it. `pts` are the clicks in order (a Risk : Reward is stop, then entry). */
 export interface LwSpec { kind: LwKind; pts: LwPoint[]; text?: string; color?: string }
 
+/** A Text drawing moved to a new point (Shift): same text and colour, the clicked time and price. Anything else is not moved here. */
+export function shiftedText(spec: LwSpec, to: LwPoint): LwSpec | null {
+  if (spec.kind !== 'text' || !Number.isFinite(to.time) || !Number.isFinite(to.price)) return null
+  return { ...spec, pts: [{ time: to.time, price: to.price }] }
+}
+
 /** The tool name KLine saves each drawing under (the catalogue names in `shared/charts/catalogue.ts`). */
 export const LW_TOOL: Record<LwKind, string> = {
   hline: 'Horizontal', trendline: 'Trend', fibretracement: 'Fib Retracement', rect: 'rect', text: 'Text',

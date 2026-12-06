@@ -90,3 +90,12 @@ test('drawings kept in the browser before are read back as specs (the old localS
   ])
   assert.deepEqual(legacyToSpecs('nope', 1), [])
 })
+
+test('Shift moves a Text to the clicked point and keeps its text and colour; nothing else is moved', async () => {
+  const { shiftedText } = await import('./lightweightPersist.ts')
+  const text = { kind: 'text', pts: [a], text: 'Breakout', color: '#facc15' }
+  assert.deepEqual(shiftedText(text, b), { kind: 'text', pts: [b], text: 'Breakout', color: '#facc15' })
+  assert.deepEqual(text.pts, [a], 'the original spec is not changed')
+  assert.equal(shiftedText({ kind: 'hline', pts: [a] }, b), null)
+  assert.equal(shiftedText(text, { time: Number.NaN, price: 1 }), null)
+})
