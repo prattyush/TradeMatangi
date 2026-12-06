@@ -30,3 +30,13 @@ export function previousCalendarDay(date: string): string {
   day.setUTCDate(day.getUTCDate() - 1);
   return day.toISOString().slice(0, 10);
 }
+
+/** Scroll-back on a trading chart stops asking for older candles once this many are held (a bound on memory and on the work a page of data causes). */
+export const SCROLL_BACK_MAX_BARS = 20000;
+
+/** Older candles (oldest first) joined to the ones a page just brought, without a repeated time, never more than `SCROLL_BACK_MAX_BARS`. */
+export function joinOlder<T extends { time: number }>(held: readonly T[], page: readonly T[]): T[] {
+  const times = new Set(held.map((row) => row.time));
+  const merged = [...page.filter((row) => !times.has(row.time)), ...held].sort((a, b) => a.time - b.time);
+  return merged.length > SCROLL_BACK_MAX_BARS ? merged.slice(merged.length - SCROLL_BACK_MAX_BARS) : merged;
+}
