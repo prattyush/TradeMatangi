@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, joinOlder, previousCalendarDay, readHistoryTools, SCROLL_BACK_MAX_BARS } from '../../shared/charts/historyTools'
+import { HISTORY_TOOLS_CHOICES, historyToolsAllowed, joinOlder, previousCalendarDay, readHistoryTools, SCROLL_BACK_MAX_BARS, tileHistoryAllowed } from '../../shared/charts/historyTools'
 
 describe('History tools on trading charts', () => {
   it('is off unless the setting says otherwise, and unknown values are off', () => {
@@ -39,5 +39,17 @@ describe('History tools on trading charts', () => {
     expect(joined.length).toBe(SCROLL_BACK_MAX_BARS)
     expect(joined[0].time).toBe(1000) // the two newly added oldest rows went, the held ones stayed
     expect(joined.at(-1)!.time).toBe(1000 + SCROLL_BACK_MAX_BARS - 1)
+  })
+  it('a Windows tile has the History button only on the underlying tile of a signed-in trading session the setting allows', () => {
+    const tile = { kind: 'spot', hasSession: true, signedIn: true }
+    expect(tileHistoryAllowed(tile, 'off', 'sim')).toBe(false)
+    expect(tileHistoryAllowed(tile, 'sim', 'paper')).toBe(true)
+    expect(tileHistoryAllowed(tile, 'sim', 'real')).toBe(false)
+    expect(tileHistoryAllowed(tile, 'all', 'real')).toBe(true)
+    expect(tileHistoryAllowed({ ...tile, kind: 'option' }, 'all', 'sim')).toBe(false)
+    expect(tileHistoryAllowed({ ...tile, kind: 'futures' }, 'all', 'sim')).toBe(false)
+    expect(tileHistoryAllowed({ ...tile, hasSession: false }, 'all', 'sim')).toBe(false)
+    expect(tileHistoryAllowed({ ...tile, signedIn: false }, 'all', 'sim')).toBe(false)
+    expect(tileHistoryAllowed(tile, 'all', undefined)).toBe(false)
   })
 })

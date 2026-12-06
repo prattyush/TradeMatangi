@@ -131,3 +131,13 @@ Same order as H4: Replay first, then Paper, Real last. Needs Settings > General 
 5. Order ticket Capital % / Risk % and the ratio indicators behave exactly as before scrolling back (they do not use the older bars).
 6. KLine: the setting is read when the chart loads; after switching it on, change the interval once (or reload) to enable scroll-back. Lightweight: immediate.
 7. **Paper** (and only then Real, with "All sessions including Real"): the same, watching the broker data load does not slow live ticks. Tell me if the chart ever stops updating: that is the failure to look for.
+
+## H6. History view on the Windows tiles (Sprint 12d; real-trading screen, dev only; needs a Windows rebuild)
+Same order: Replay first, then Stepwise, then Paper, Real last, with Settings > General > History tools set to match. The tiles' own scroll-back (Windows already had it) is not gated and is unchanged.
+1. Setting **Off**: no History button on any tile in any session type.
+2. Setting **Replay, Stepwise and Paper only**: the **underlying** tile of a Replay, Stepwise or Paper session shows **History** at its bottom left; CE / PE and futures tiles, a Browse tile and a Real session do not. **All sessions including Real** adds Real.
+3. Click **History**: a yellow "not live" banner, Day candles (switch to Week), scroll-back, indicators and drawing tools; the last bar is the day before the session. Replay keeps running underneath; **Back to live** shows the live tile current, with orders, stops and the order ticket working all along.
+4. Draw the previous week's high on the History view, go **Back to live**: the line is on the tile (drawings belong to the instrument; tell me if it does not show).
+5. With the view open, switch the setting off in Settings: the view closes and the button goes.
+6. Several tiles: open History on one; the others keep ticking.
+
