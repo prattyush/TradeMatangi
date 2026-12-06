@@ -37,6 +37,7 @@ window.entrySaves=[];window.exitSaves=[];
 const app=createRoot(document.getElementById('root'));
 window.showPanel=()=>app.render(<PendingLabelPanel sessionId="s1" pendingExitLabels={[{right:null,round_trip_index:1,pnl:12.5,closed_at:Date.now()-120000}]} openLegs={[{right:'CE',rtIndex:0,label:'NIFTY CE'}]} savedEntryRtKeys={[]}
   onSaveEntry={async(i,r,f)=>{window.entrySaves.push([i,r,f])}} onSaveExit={async(i,r,f)=>{window.exitSaves.push([i,r,f])}}/>);
+window.showRows=(rows,hide)=>app.render(<PendingLabelPanel sessionId="s1" pendingExitLabels={rows} hideAmounts={hide} openLegs={[]} savedEntryRtKeys={[]} onSaveEntry={async()=>{}} onSaveExit={async()=>{}}/>);
 window.showStepwise=()=>app.render(<StepwiseLabelPopup sid="s1" date="2026-10-07" symbol="NIFTY" roundTrips={[{right:'CE',pnl:10,round_trip_index:0},{right:'PE',pnl:-5,round_trip_index:1}]} onDone={()=>{window.stepwiseDone=true}}/>);
 `, resolveDir: root + '/frontend', loader: 'tsx' }, bundle: true, jsx: 'automatic', outfile: dir + '/app.js', define: { 'import.meta.env': '{}' }, nodePaths: [root + '/frontend/node_modules'], alias: { react: root + '/frontend/node_modules/react', 'react-dom': root + '/frontend/node_modules/react-dom' }, logLevel: 'silent' })
 await writeFile(dir + '/index.html', '<html><head><link rel="stylesheet" href="/app.css"></head><body style="background:#0d1117;margin:0"><div id="root" style="width:320px;padding:12px"></div><script type="module" src="/app.js"></script></body></html>')
@@ -137,6 +138,34 @@ try {
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('group', { name: 'Exit behaviors' }).waitFor({ state: 'detached' })
   assert.deepEqual(Object.keys(await page.evaluate(() => window.exitSaves.at(-1)[2])).sort(), ['actual_category', 'actual_strategy', 'exit_tag'])
   await page.evaluate(() => { window.labelRows = null })
+
+  // Phase 28 Sprint 19: pending exit rows. The Expected strategy replaces CE / PE; Milestones mode shows Profit / Loss instead of the amount.
+  const pendingRows = [
+    { right: 'CE', round_trip_index: 1, pnl: -40.5, closed_at: Date.now() - 120000, expected_category: 'Opening', expected_strategy: 'Breakout' },
+    { right: null, round_trip_index: 2, pnl: 12.34, closed_at: Date.now() - 60000 },
+  ]
+  const colour = locator => locator.evaluate(el => getComputedStyle(el).color)
+  await page.evaluate(rows => window.showRows(rows, false), pendingRows)
+  const rowButtons = page.getByTestId('pendingexit-btn'); await rowButtons.nth(1).waitFor()
+  assert.equal(await page.getByTestId('pendingexit-strategy').innerText(), 'Opening Breakout', 'the Expected strategy is the row title')
+  assert.match(await rowButtons.nth(0).innerText(), /CE · \d+m ago/, 'the leg stays as the small second line')
+  assert.match(await rowButtons.nth(0).innerText(), /-40\.50/); assert.match(await rowButtons.nth(1).innerText(), /^EQ\s+\d+m ago\s+\+12\.34$/m, 'no Expected: the row is as before')
+  assert.equal(await page.getByTestId('pendingexit-strategy').count(), 1)
+  await page.screenshot({ path: artifacts + '/website-pending-rows-expected.png' })
+  await page.evaluate(rows => window.showRows(rows, true), pendingRows)
+  await rowButtons.nth(1).waitFor()
+  const outcomes = page.getByTestId('pendingexit-outcome')
+  assert.deepEqual(await outcomes.allInnerTexts(), ['Loss', 'Profit'])
+  assert.equal(await colour(outcomes.nth(0)), 'rgb(248, 81, 73)'); assert.equal(await colour(outcomes.nth(1)), 'rgb(38, 166, 65)')
+  assert.doesNotMatch(await page.locator('body').innerText(), /40\.50|12\.34/, 'Milestones mode shows no amount')
+  await rowButtons.nth(0).click()
+  assert.equal(await page.getByTestId('label-popup-strategy').innerText(), 'Opening Breakout'); assert.equal(await page.getByTestId('label-popup-outcome').innerText(), 'Loss')
+  assert.doesNotMatch(await page.locator('body').innerText(), /40\.50/, 'the popup shows no amount in Milestones mode')
+  await page.mouse.click(5, 5); await page.getByTestId('label-popup-strategy').waitFor({ state: 'detached' })
+  await page.evaluate(rows => window.showRows(rows, false), pendingRows)
+  await rowButtons.nth(0).click()
+  assert.match(await page.locator('body').innerText(), /-40\.50/, 'amounts return outside Milestones mode')
+  await page.mouse.click(5, 5); await page.getByTestId('label-popup-strategy').waitFor({ state: 'detached' })
 
   // Stepwise popup: entry and exit questions per round trip, saved after the labels.
   await page.evaluate(() => window.showStepwise())

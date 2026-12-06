@@ -36,7 +36,8 @@ const block=(days,tags,success,failed)=>({days,buy_days:0,sell_days:0,success,fa
 const deepDive=[{category:'Momentum',strategy:'Breakout',owner_id:'alice',shared:false,all:block(14,[['Second leg',8,6]],6,5),buy:block(8,[['Second leg',7,1]],5,1),sell:block(6,[['Second leg',1,5]],1,4)}];
 const app2=createRoot(document.getElementById('root2'));
 window.showDeepDive=(right,side,withStats)=>app2.render(<DesktopLabelPanel state={{open:[{index:7,right,strike:right?25000:null,expiry:right?'2026-10-15':null,entry_trades:[leg('d',side)],exit_trades:[],pnl:0}],completed:[],labels:[]}} metadata={withStats?{...metadata,deep_dive:deepDive}:metadata} metadataStatus="ready" metadataError="" onReloadMetadata={()=>{}} behaviorApi={behaviorApi} sessionId="real-2" onSave={async(rt,fields)=>{window.deepDiveSaves.push({index:rt.index,fields})}}/>);
-window.deepDiveSaves=[];
+window.deepDiveSaves=[];window.clearPanel2=()=>app2.render(null);
+window.showPending=hide=>app2.render(<DesktopLabelPanel hideAmounts={hide} state={{open:[],completed:[{index:5,right:'CE',strike:25500,expiry:'2026-10-15',entry_trades:[leg('p','BUY')],exit_trades:[leg('q','SELL')],pnl:-40.5},{index:6,right:null,strike:null,expiry:null,entry_trades:[leg('r','BUY')],exit_trades:[leg('t','SELL')],pnl:12.34}],labels:[{round_trip_index:5,expected_category:'Opening',expected_strategy:'Breakout',actual_category:'',actual_strategy:'',entry_tag:'',exit_tag:''}]}} metadata={metadata} metadataStatus="ready" metadataError="" onReloadMetadata={()=>{}} behaviorApi={behaviorApi} sessionId="real-1" onSave={async()=>{}}/>);
 window.show=()=>createRoot(document.getElementById('root')).render(<React.StrictMode><DesktopLabelPanel state={state} metadata={metadata} metadataStatus="ready" metadataError="" onReloadMetadata={()=>{}} behaviorApi={behaviorApi} sessionId="real-1"
   onSave={async(rt,fields,behaviors)=>{window.saves.push({index:rt.index,fields,behaviors});if(behaviors&&Object.keys(behaviors).length)await behaviorApi.saveBehaviorMarks('real-1',rt.index,behaviors)}}/></React.StrictMode>);
 `, resolveDir: root + '/windowsapp', loader: 'tsx' }, bundle: true, jsx: 'automatic', outfile: dir + '/app.js', define: { 'import.meta.env': '{}' }, nodePaths: [root + '/windowsapp/node_modules'], alias: { react: root + '/windowsapp/node_modules/react', 'react-dom': root + '/windowsapp/node_modules/react-dom' }, logLevel: 'silent' })
@@ -97,6 +98,25 @@ try {
   await page.screenshot({ path: artifacts + '/desktop-live-label-expected-tab.png' })
   await both.getByRole('button', { name: 'Save' }).click(); await both.waitFor({ state: 'detached' })
   assert.deepEqual((await page.evaluate(() => window.saves)).at(-1).fields, { actual_category: 'Momentum', actual_strategy: 'Breakout', exit_tag: 'AS_PER_PATTERN', expected_category: 'Momentum', expected_strategy: 'Breakout', entry_tag: 'AS_PER_PATTERN' })
+  // Phase 28 Sprint 19: pending exit rows. The Expected strategy replaces the leg as the title; Milestones mode shows Profit / Loss, not the amount.
+  const pending = page.locator('#root2')
+  await page.evaluate(() => window.showPending(false))
+  const pendingRows = pending.locator('.desktop-label-row'); await pendingRows.nth(1).waitFor()
+  assert.equal(await pending.locator('.desktop-label-strategy').innerText(), 'Opening Breakout')
+  assert.match(await pendingRows.nth(0).innerText(), /CE 25500 close/); assert.match(await pendingRows.nth(0).innerText(), /-40\.50/)
+  assert.match(await pendingRows.nth(1).innerText(), /^EQ close\s+\+12\.34$/, 'no Expected: the row is as before')
+  assert.equal(await pending.locator('.desktop-label-strategy').count(), 1)
+  await page.screenshot({ path: artifacts + '/desktop-pending-rows-expected.png' })
+  await page.evaluate(() => window.showPending(true))
+  await pendingRows.nth(1).waitFor()
+  assert.equal(await pending.locator('.trade-sell').innerText(), 'Loss'); assert.equal(await pending.locator('.trade-buy').innerText(), 'Profit')
+  assert.doesNotMatch(await pending.innerText(), /40\.50|12\.34/, 'Milestones mode shows no amount')
+  await pendingRows.nth(0).click()
+  const milestonePopup = page.getByRole('dialog', { name: 'Label actual strategy' })
+  assert.equal(await milestonePopup.locator('.label-summary-strategy').innerText(), 'Opening Breakout')
+  assert.match(await milestonePopup.locator('.label-summary').innerText(), /CE 25500 close\s*Loss$/); assert.doesNotMatch(await milestonePopup.innerText(), /40\.50/)
+  await milestonePopup.getByRole('button', { name: 'Cancel' }).click(); await milestonePopup.waitFor({ state: 'detached' })
+  await page.evaluate(() => window.clearPanel2())
   // Phase 26: Deep Dive percentages under the Expected Pattern, on the side the position profits from (long equity, CE bought and PE
   // sold = Buy; short equity, PE bought and CE sold = Sell). The popup of an older server (no deep_dive) shows no panel.
   await page.evaluate(() => { document.getElementById('root').innerHTML = '' })

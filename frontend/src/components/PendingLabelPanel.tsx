@@ -19,6 +19,8 @@ import { useFlashError } from '../hooks/useFlashError'
 import { useState, useEffect } from 'react'
 import api from '../services/api'
 import type { PendingExitRt } from '../hooks/useSimulation'
+import { patternName } from '../../../shared/analysis/patternName'
+import { tradeOutcome, TRADE_OUTCOME_COLORS } from '../../../shared/tradeOutcome'
 import BehaviorManagerModal from '../../../shared/analysis/behavior/BehaviorManagerModal'
 import BehaviorPicker from '../../../shared/analysis/behavior/BehaviorPicker'
 import { useBehaviorData } from '../../../shared/analysis/behavior/useBehaviorData'
@@ -28,6 +30,8 @@ import type { StatsAllEntry } from '../../../shared/deepdive/types'
 interface Props {
   sessionId: string
   pendingExitLabels: PendingExitRt[]
+  /** Milestones display mode: show Profit / Loss for a closed trade instead of its amount. */
+  hideAmounts?: boolean
   openLegs: { right: string | null; rtIndex: number; label: string; action?: 'BUY' | 'SELL' }[]
   savedEntryRtKeys: string[]
   onSaveEntry: (
@@ -64,6 +68,7 @@ const rtKey = (sessionId: string, rtIndex: number, right: string | null) =>
 export default function PendingLabelPanel({
   sessionId,
   pendingExitLabels,
+  hideAmounts = false,
   openLegs,
   savedEntryRtKeys,
   onSaveEntry,
@@ -91,6 +96,7 @@ export default function PendingLabelPanel({
     action?: 'BUY' | 'SELL'
     pnl?: number
     closedAt?: number
+    strategyName?: string
   } | null>(null)
 
   useEffect(() => {
@@ -215,12 +221,16 @@ export default function PendingLabelPanel({
         >{exitsExpanded ? 'Show fewer pending exits' : `Show all ${pendingExitLabels.length} pending exits`}</button>}
         {(exitsExpanded ? pendingExitLabels : pendingExitLabels.slice(0, 2)).map(rt => {
           const ageMin = Math.max(1, Math.round((Date.now() - rt.closed_at) / 60000))
+          const legName = rt.right || 'EQ'
+          // The Expected strategy, when one was entered, says more than CE / PE: it shows which setup keeps failing.
+          const strategyName = patternName(rt.expected_category, rt.expected_strategy)
+          const outcome = tradeOutcome(rt.pnl)
           return (
             <button
               key={rtKey(sessionId, rt.round_trip_index, rt.right)}
               onClick={() => setOpenPopup({
                 mode: 'exit', rtIndex: rt.round_trip_index, right: rt.right,
-                label: rt.right || 'EQ', pnl: rt.pnl, closedAt: rt.closed_at,
+                label: legName, pnl: rt.pnl, closedAt: rt.closed_at, strategyName,
               })}
               disabled={savingKey === rtKey(sessionId, rt.round_trip_index, rt.right)}
               style={{
@@ -231,10 +241,21 @@ export default function PendingLabelPanel({
               }}
               data-testid="pendingexit-btn"
             >
-              <span>{rt.right || 'EQ'} <span style={{ color: '#484f58' }}>{ageMin}m ago</span></span>
-              <span style={{ color: rt.pnl >= 0 ? '#26a641' : '#f85149' }}>
-                {rt.pnl >= 0 ? '+' : ''}{rt.pnl.toFixed(2)}
-              </span>
+              {strategyName ? (
+                <span style={{ minWidth: 0, flex: 1, marginRight: 8 }}>
+                  <span title={strategyName} data-testid="pendingexit-strategy" style={{ display: 'block', color: '#58a6ff', fontWeight: 600, lineHeight: 1.25, overflowWrap: 'anywhere' }}>{strategyName}</span>
+                  <span style={{ display: 'block', fontSize: 10, color: '#484f58' }}>{legName} · {ageMin}m ago</span>
+                </span>
+              ) : (
+                <span>{legName} <span style={{ color: '#484f58' }}>{ageMin}m ago</span></span>
+              )}
+              {hideAmounts ? (
+                <span data-testid="pendingexit-outcome" style={{ color: TRADE_OUTCOME_COLORS[outcome.tone], fontWeight: 600, flexShrink: 0 }}>{outcome.text}</span>
+              ) : (
+                <span style={{ color: rt.pnl >= 0 ? '#26a641' : '#f85149', flexShrink: 0 }}>
+                  {rt.pnl >= 0 ? '+' : ''}{rt.pnl.toFixed(2)}
+                </span>
+              )}
             </button>
           )
         })}
@@ -279,6 +300,8 @@ export default function PendingLabelPanel({
           deepDive={deepDive}
           pnl={openPopup.pnl}
           closedAt={openPopup.closedAt}
+          strategyName={openPopup.strategyName}
+          hideAmounts={hideAmounts}
           categories={categories}
           strategies={strategies}
           entryTags={entryTags}
@@ -305,6 +328,8 @@ function LabelPopup({
   deepDive,
   pnl,
   closedAt,
+  strategyName,
+  hideAmounts,
   categories,
   strategies,
   entryTags,
@@ -325,6 +350,9 @@ function LabelPopup({
   deepDive: StatsAllEntry[]
   pnl?: number
   closedAt?: number
+  /** The Expected category + strategy entered for this trade, shown in the header in place of the leg. */
+  strategyName?: string
+  hideAmounts?: boolean
   categories: string[]
   strategies: string[]
   entryTags: string[]
@@ -377,12 +405,21 @@ function LabelPopup({
           {isEntry ? '🏷 Label Entry' : '📝 Label Exit'}
         </div>
         <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 16 }}>
-          {label}
-          {pnl !== undefined && (
+          {strategyName ? (
+            <>
+              <span data-testid="label-popup-strategy" style={{ color: '#58a6ff', fontWeight: 600 }}>{strategyName}</span>
+              <span style={{ marginLeft: 6, color: '#484f58' }}>· {label}</span>
+            </>
+          ) : label}
+          {pnl !== undefined && (hideAmounts ? (
+            <span data-testid="label-popup-outcome" style={{ marginLeft: 8, color: TRADE_OUTCOME_COLORS[tradeOutcome(pnl).tone], fontWeight: 600 }}>
+              {tradeOutcome(pnl).text}
+            </span>
+          ) : (
             <span style={{ marginLeft: 8, color: pnl >= 0 ? '#26a641' : '#f85149' }}>
               {pnl >= 0 ? '+' : ''}{pnl.toFixed(2)}
             </span>
-          )}
+          ))}
           {ageMin !== null && (
             <span style={{ marginLeft: 8, color: '#484f58' }}>closed {ageMin}m ago</span>
           )}
