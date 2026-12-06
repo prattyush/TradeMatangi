@@ -13,6 +13,8 @@ import { desktopDrawingRequest } from '../services/desktopDrawingRequest'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { attachRectangle, type RectanglePrimitive } from '../indicators/rectanglePrimitive'
 import { LightweightDrawControls, useLightweightDrawing } from './analysis/LightweightChartTools'
+import LineShiftBar, { type LineSelection } from './LineShiftBar'
+import { nearestLine, stoplossSideProblem } from './lineShiftRules'
 import type { LwStore } from './analysis/lightweightDrawings'
 import {
   createChart,
@@ -106,6 +108,11 @@ export interface Props {
   // Open order price lines
   onSwingOrderDrag?: (order: Order, price: number) => Promise<void>
   onOrderSelect?: (order: Order) => void
+  /** Phase 28 Sprint 15: click a strategy target line or a pending order line, **Shift**, then click the new price. */
+  onOrderShift?: (order: Order, price: number) => Promise<unknown>
+  onStrategyShift?: (id: string, price: number) => Promise<void>
+  /** Strategies whose price is being saved (a line on one of them is not picked). */
+  pendingStrategyIds?: ReadonlySet<string>
   openOrders?: Order[]
   targetProfitStrategies?: StrategyResponse[]
   strategyPosition?: Position
@@ -490,6 +497,9 @@ export default function Chart({
   onRatioIndicatorsChange,
   openOrders,
   onOrderSelect,
+  onOrderShift,
+  onStrategyShift,
+  pendingStrategyIds,
   onSwingOrderDrag,
   targetProfitStrategies,
   strategyPosition,
@@ -580,8 +590,79 @@ export default function Chart({
   orderSelectionRef.current = {orders: openOrders, onSelect: onOrderSelect, onDrag:onSwingOrderDrag}
   const swingDragPending = useRef(new Set<string>())
   const swingClickUntil = useRef(0)
+  // Shift a strategy target line or a pending order line (Phase 28 Sprint 15): pick the line, Shift, click the new price.
+  const [lineSel, setLineSel] = useState<LineSelection | null>(null)
+  const lineSelRef = useRef<LineSelection | null>(null)
+  lineSelRef.current = lineSel
+  const lineShiftBusy = useRef(false)
   const orderPriceLinesRef = useRef<Map<string, IPriceLine>>(new Map())
   const strategyPriceLinesRef = useRef<Map<string, IPriceLine>>(new Map())
+  const clearLine = useCallback(() => {
+    const sel = lineSelRef.current
+    if (!sel) return
+    try { (sel.kind === 'strategy' ? strategyPriceLinesRef : orderPriceLinesRef).current.get(sel.id)?.applyOptions({ lineWidth: 1 }) } catch { /* chart removed */ }
+    setLineSel(null)
+  }, [])
+  /** The armed Shift click: move the picked line to the clicked price (snapped to the tick) through the host's update. */
+  const shiftLine = async (sel: LineSelection, rawPrice: number) => {
+    if (lineShiftBusy.current) return
+    try {
+      if (sel.kind === 'strategy') {
+        const price = snapSwingPrice(rawPrice, 0.05)
+        if (!(price > 0) || !onStrategyShift) return
+        if (pendingStrategyIds?.has(sel.id)) throw new Error('This strategy is updating; wait for it to finish')
+        lineShiftBusy.current = true
+        await onStrategyShift(sel.id, price)
+      } else {
+        const order = openOrders?.find(item => item.order_id === sel.id)
+        if (!order || !onOrderShift) throw new Error('That order is no longer pending')
+        const price = snapSwingPrice(rawPrice, swingOrderTick(order))
+        if (!(price > 0)) return
+        const problem = stoplossSideProblem(order, latestTick?.close ?? liveWindowRef.current?.close, price)
+        if (problem) throw new Error(problem)
+        lineShiftBusy.current = true
+        swingDragPending.current.add(sel.id)
+        try { await onOrderShift(order, price) } finally { swingDragPending.current.delete(sel.id) }
+      }
+    } catch (error) {
+      flashError(error, 'Charts')
+    } finally {
+      lineShiftBusy.current = false
+      clearLine()
+    }
+  }
+  /** A chart click with no tool armed: pick a line within 7 px, or (after Shift) place the picked one. True when the click was used. */
+  const lineClickRef = useRef<(point: { x: number; y: number }, rawPrice: number) => boolean>(() => false)
+  lineClickRef.current = (point, rawPrice) => {
+    const series = seriesRef.current
+    const box = containerRef.current
+    if (!series || !box || (!onOrderShift && !onStrategyShift)) return false
+    const sel = lineSelRef.current
+    if (sel?.armed) { void shiftLine(sel, rawPrice); return true }
+    const rows = [
+      ...(onStrategyShift ? [...strategyPriceLinesRef.current].map(([id, line]) => ({ kind: 'strategy' as const, id, price: line.options().price, y: series.priceToCoordinate(line.options().price) })) : []),
+      ...(onOrderShift ? [...orderPriceLinesRef.current].map(([id, line]) => ({ kind: 'order' as const, id, price: line.options().price, y: series.priceToCoordinate(line.options().price) })) : []),
+    ]
+    const hit = nearestLine(rows, point.y)
+    if (sel) clearLine()
+    if (!hit) return false
+    if (hit.kind === 'strategy' && pendingStrategyIds?.has(hit.id)) { flashError(new Error('This strategy is updating; wait for it to finish'), 'Charts'); return true }
+    if (hit.kind === 'order' && swingDragPending.current.has(hit.id)) return true
+    const order = hit.kind === 'order' ? openOrders?.find(item => item.order_id === hit.id) : undefined
+    if (hit.kind === 'order' && !order) return false
+    const label = hit.kind === 'strategy' ? `Target ${hit.price.toFixed(2)}` : `${order!.side === 'BUY' ? 'Buy' : 'Sell'} ${orderLineTypeLabel(order!)} ${hit.price.toFixed(2)}`
+    try { (hit.kind === 'strategy' ? strategyPriceLinesRef : orderPriceLinesRef).current.get(hit.id)?.applyOptions({ lineWidth: 2 }) } catch { /* chart removed */ }
+    if (menuGesture === 'doubleclick') swingClickUntil.current = Date.now() + 400
+    const rect = box.getBoundingClientRect()
+    setLineSel({ kind: hit.kind, id: hit.id, label, x: rect.left + point.x, y: rect.top + point.y, armed: false })
+    return true
+  }
+  useEffect(() => {
+    if (!lineSel) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') clearLine() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [lineSel, clearLine])
   const onPriceSelectRef = useRef<((price: number) => void) | null>(null)
   const onContextMenuRef = useRef(onContextMenu)
   const onCandlesChangeRef = useRef(onCandlesChange)
@@ -783,6 +864,8 @@ export default function Chart({
         const order = hit && orderSelectionRef.current.orders?.find(item => item.order_id === hit.id)
         if (order) { if (menuGesture === 'doubleclick') swingClickUntil.current = Date.now() + 400; orderSelectionRef.current.onSelect(order); return }
       }
+
+      if (drawModeRef.current === 'none' && !orderSelectionRef.current.onSelect && lineClickRef.current(param.point, price)) return
 
       if (!param.time) return  // drawing modes need a time reference
       const time = param.time as number
@@ -1829,6 +1912,7 @@ export default function Chart({
         position: 'relative',
       }}
     >
+      <LineShiftBar selection={lineSel} onShift={() => setLineSel(current => current && { ...current, armed: true })} onCancel={clearLine} />
       {/* Pane toolbar — paddingRight leaves room for the absolute-positioned ✕ remove button */}
       <div data-chart-toolbar style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px',
