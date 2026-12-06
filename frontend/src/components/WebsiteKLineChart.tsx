@@ -29,6 +29,9 @@ import { rendererAccountKey } from "../services/websiteChartPreferences";
 import type { Time } from "lightweight-charts";
 import { chartDrawingInstrument } from "./chartDrawingInstrument";
 import { BACKEND_URL } from "../config";
+import { makeLoadOlder } from "../../../shared/browse/underlyingPaging";
+import { joinOlder, SCROLL_BACK_MAX_BARS } from "../../../shared/charts/historyTools";
+import { desktopDrawingRequest } from "../services/desktopDrawingRequest";
 import { flashError } from "../services/notifications";
 import type {
   DesktopOrder,
@@ -248,10 +251,27 @@ export default function WebsiteKLineChart(
       endActivity();
     }
   }, [busy, props.realTrading, reportError]);
-  const convertedCandles = useMemo(
-    () => rows.map((c) => ({ ...c, timestamp: c.time })),
-    [rows],
+  // Scroll-back (the "History tools on trading charts" setting): older minute candles held here, so the host owns the whole series
+  // (older + live rows) and a tick never makes the chart drop them. Underlying pane only; reset with the chart (it remounts on a new identity).
+  const [older, setOlder] = useState<OHLCCandle[]>([]);
+  const olderRef = useRef<OHLCCandle[]>([]);
+  olderRef.current = older;
+  const scrollBackOn = Boolean(props.historyEnabled) && (props.paneType === "equity" || props.paneType === undefined) && !props.right && !props.externalLoadOlder;
+  useEffect(() => {
+    if (!scrollBackOn) setOlder([]);
+  }, [scrollBackOn]);
+  const scrollBack = useMemo(
+    () =>
+      scrollBackOn
+        ? makeLoadOlder({ request: desktopDrawingRequest, symbol: props.symbol, interval: props.intervalMinutes, date: props.tradingDate, enabled: true })
+        : undefined,
+    [scrollBackOn, props.symbol, props.intervalMinutes, props.tradingDate],
   );
+  const convertedCandles = useMemo(() => {
+    const first = rows[0]?.time;
+    const before = scrollBackOn && first !== undefined ? older.filter((c) => c.time < first) : [];
+    return [...before, ...rows].map((c) => ({ ...c, timestamp: c.time }));
+  }, [rows, older, scrollBackOn]);
   const markerTrades = useMemo(() => {
     const trades = props.trades ?? [];
     const open = new Set(
@@ -446,7 +466,16 @@ export default function WebsiteKLineChart(
           loading={loading && !rows.length}
           message={rows.length ? "" : message}
           loadOlder={
-            props.externalLoadOlder
+            scrollBack
+              ? async (before) => {
+                  const page = await scrollBack(before);
+                  // Held before the chart is handed the page (as the desktop tile does), so the series the chart is given already holds it.
+                  const next = joinOlder(olderRef.current, page.candles as OHLCCandle[]);
+                  olderRef.current = next;
+                  setOlder(next);
+                  return { candles: page.candles.map((c) => ({ ...c, timestamp: c.time })) as Candle[], more: page.more && next.length < SCROLL_BACK_MAX_BARS };
+                }
+              : props.externalLoadOlder
               ? async (before) =>
                   (await props.externalLoadOlder!(before)) as {
                     candles: Candle[];

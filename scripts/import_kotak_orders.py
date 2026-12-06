@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """
+OBSOLETE - do not use (2026-12-03, docs/scripts-review.md). It writes a bare "real" session and the legacy Wallet table: no
+created_at, execution_broker, trading_style or broker-day projection, and the Real wallet is now WalletLedgers. Analysis, the Run on
+filter, the label gate and the reset script would all treat its sessions wrongly. Real orders now come from the broker itself.
+
 Import Kotak broker orders into TradeMatangi DynamoDB.
 Creates a dummy "real" session and populates Orders and Trades tables.
 Supports rollback of imported sessions.

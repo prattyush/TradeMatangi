@@ -1,0 +1,203 @@
+# Phase 28 manual acceptance
+
+## A. Order timing (Sprint 1)
+1. Settings > GuardRails > ORDER TIMING: tick Enabled, interval 3 min, save. Start a **replay** session at speed 1 (the guardrail is read when the session is created).
+2. Mid-bar (for example 09:17:30 on a 3-min bar) place a limit order: refused with a "Outside Order Window · TIMING ..." toast. At 09:17:52 to 09:18:09 the same order is accepted.
+3. Mid-bar: dragging an order line, editing a stoploss, converting an order, starting a strategy and changing its price or size are all refused; the line goes back.
+4. Mid-bar: **Cancel** an order, cancel a strategy and **Flatten / Exit All** work. An existing stoploss or target still fills mid-bar.
+5. A manual market sell that only closes a position is refused mid-bar and accepted in the window.
+6. **Stepwise:** at the pause after a bar, orders are accepted; the Next Bar press runs the next bar and orders are refused until the next pause.
+7. **Paper** (live market hours): the window follows the wall clock, not the replayed history.
+8. Interval 5 min: the window is at xx:x4:50 to xx:x5:10 style 5-minute boundaries.
+8b. **Window setting:** choose 30 seconds, save, start a new session: orders are accepted from 30 s before to 30 s after each bar close (a minute in all) and refused outside it; the refusal reads "30s before to 30s after". 10 is the default; the choices are 10, 15, 20, 25 and 30. A running session keeps the window it started with.
+9. AI Helper order placed mid-bar goes through. Starting an **AutoStop** mid-bar works (it fires at the bar boundary); starting BreakEven, TargetProfit or any other strategy mid-bar is refused.
+10. Windows app: same checks with the desktop GuardRails & Block form; the refusal shows as a toast.
+11. Real trading: **dev only until tried in replay, paper, then real.**
+
+## B. Dynamic guardrails (Sprint 2)
+1. Start a replay session. The header shows **Guardrails (n) ▾** next to BLOCK (website) or the Block button (Windows app).
+2. Tick **Order timing**: it applies at once; place an order mid-bar and it is refused. Untick it: a confirmation appears; **Turn off** lets the order through, **Keep on** leaves it.
+3. Open Settings: the saved Order timing setting is unchanged. Start a new session: it starts from the saved settings, not the toggles.
+4. Toggle Order timing on, refresh the page (or reopen the Windows app), resume the session: the toggle is still on.
+5. (Changed 2026-12-03) Only Order timing is dynamic. Open the dropdown: Cooldown, Ban, Max size, Max per entry and Min gap show their state with a **locked** tag and their boxes cannot be ticked or unticked; hovering one says to change it in Settings > GuardRails for the next session. Change one of them in Settings and start a new session: it applies there.
+6. Paper and Real: the same menu works; **dev only until tried in replay, paper, then real.**
+
+## C. Block Rectangle (Sprint 3)
+1. In a replay session open **Guardrails** > *Draw block rectangle*. A toast tells you to draw. Pick the Rectangle tool and draw a box around the current price on the CE chart (try the underlying and the PE too). The header button turns red and lists the limits.
+2. Drawing a box that does not contain the current price is refused with a message and no block starts.
+3. Place an order, edit a stoploss and start a strategy: all refused with "Trading Paused · RECTANGLE ...". Cancel, Flatten / Exit All and an AI Helper order still work.
+4. Replay a bar whose **high** goes above the box but whose **close** is inside: still blocked. Replay a bar that **closes** outside: a "Block rectangle lifted" toast appears and orders work again.
+5. Draw another box and press *Remove block*: orders work at once.
+6. Stepwise with a 3-min bar and a 3-min chart: the block lifts at the pause when the bar closes outside the box.
+7. Refresh the page or resume the session while a box is active: the block is still on.
+8. Both chart types (Lightweight and KLine) and the Windows app: the same flow. **Dev only until tried in replay, paper, then real.**
+
+## D. Label before restart guardrail (Sprint 4)
+1. Settings > GuardRails > LABEL BEFORE RESTART: tick Replay, save. Run a replay with two closed trades, stop it **without labelling**. Start another Replay: refused with a toast that names the session ("GUARDRAIL:LABELS ..."). The same in the Windows app.
+2. Label both trades in Analysis > Label Trades. Start a Replay again: it works.
+3. A Stepwise or Paper start is unaffected while only Replay is ticked; tick Stepwise and the same rule applies to Stepwise sessions only (a Replay with unlabelled trades does not block a Stepwise start).
+4. A session with only an open position, a session still running or paused, a Strategy Practice run, and anything created before you ticked the box never block. Resuming an unlabelled session works.
+5. Real trading is never blocked and its unlabelled trades never count.
+6. Untick and tick again: older sessions no longer count (the box remembers when it was switched on).
+
+## E. Restart script (Sprint 5)
+1. `python scripts/reset-sessions.py --email you@example.com --type sim --from 2026-11-01 --to 2026-11-30` lists the sessions and counts and deletes nothing (dates are market dates; `--type` repeats for stepwise and paper; `real` is refused).
+2. Stop the backend, add `--backend-stopped`, type `reset N`: a backup file is written, the sessions disappear from Analysis, the simulation wallet for those days is rebuilt, other types, other dates, swing and real sessions are untouched.
+3. `python scripts/backup-ddb.py restore <backup> --backend-stopped` brings them back.
+
+## F. Scripts page and script review (Sprint 6)
+1. Website: sign in as a normal user, open Settings: no **scripts** tab. Sign in as an admin: Settings > **scripts** lists every script by category with a safety badge; hovering a row shows what it does; clicking it shows details, what it needs and example commands with a Copy button. The page says it never runs a script, and has no Run button.
+2. The search box narrows the list (try `reset`, `destructive`, `--backend-stopped`).
+3. Webapp: the same as 1 and 2.
+4. Windows app (after a rebuild): Settings as a normal user has no **Scripts** tab; as an admin there is one, with the same list and details as the website.
+5. `GET /api/admin/scripts` and `GET /api/desktop/v1/settings/admin/scripts` return 403 for a normal user.
+6. Skim `docs/scripts-review.md`: the 11 browser checks marked **needs update** are the follow-up list.
+
+## E2. Wallet chain (Sprint 5b)
+1. `python scripts/repair-sim-wallets.py --email you@example.com --from <first day after your last remaining Replay or Stepwise session>` lists the days whose balance would change (marked `*`) and changes nothing.
+2. After checking the list, stop the backend and add `--apply --backend-stopped`, type `repair N`: a backup is written, the Wallet widget on those dates shows the new balances (a day you set by hand keeps its amount), and a second listing shows no `*`.
+3. Open the next new Replay date: it opens at the closing balance of the day before it. Restore with `backup-ddb.py restore` undoes step 2.
+4. A later `reset-sessions.py` over Replay or Stepwise dates ends with a "Replay / Stepwise wallets" section that lists and re-chains the days after the deleted sessions.
+
+## E3. Fresh start (Sprint 5c)
+1. `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from <date> --to <last date> --fresh-wallets` lists the sessions and the wallets that would be removed, and deletes nothing.
+2. Stop the backend, add `--backend-stopped`, type `reset N`: sessions and later wallets are gone, two backups are written.
+3. Start the backend, open `<date>` in simulation, set the capital in Settings > Wallet. Trade the day, move to the next date: it opens at the closing balance of the day before. Skip a date and move on: it opens at the last traded day's close.
+4. Paper and Real wallets and sessions are unchanged.
+
+## E4. Separate Replay and Stepwise wallets (Sprint 7)
+1. Website, Replay: Settings > Wallet shows `REPLAY WALLET — <date>`; set 100,000 and start a Replay session, trade, stop. Switch the Stepwise button on: the wallet beside the controls and Settings > Wallet now show `STEPWISE WALLET` with its own amount (150,000 if it has none).
+2. Start a Stepwise session on the same date, trade, stop: the Stepwise wallet changes and the Replay wallet does not (switch Stepwise off to check).
+3. Move to the next date in each mode: it opens at the previous day's closing balance of the same mode only.
+4. Windows app: Replay and Stepwise show `Replay wallet` and `Stepwise wallet`, each separate; a running Stepwise session locks only the Stepwise wallet reset.
+5. A Stepwise session started before this change still resumes and trades on the Replay wallet.
+
+## E5. Fresh start with no sessions left (Sprint 5d)
+1. With no Replay or Stepwise sessions after the date, `python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from <date> --to <last date> --fresh-wallets` lists the wallets it would remove (read-only).
+2. Stop the backend, add `--backend-stopped`, type `fresh N`: a backup is written and the wallets after `<date>` are gone. `backup-ddb.py restore <backup> --backend-stopped` brings them back and reports "Restore complete and verified".
+
+## E6. Desktop Settings look (Sprint 8; needs a Windows rebuild)
+1. Open Settings > GuardRails: one card per guardrail, readable labels, hints under the titles. Switch Cooldown off: its fields grey out; switch it on again. In Max size, change "Limit as" between Percentage and Fixed amount: only the matching amount shows.
+2. Change a few values (a switch, a number, a mode), press Save settings, reopen Settings: they are kept, and a new session obeys them (for example the Block duration).
+3. Click through General, Trading, Analytics, Strategies, Desktop Options, Sharing, Drawing & Display, Admin, Scripts and Profile: nothing overlaps or runs off the window, also in a narrow window; Reset wallet, Connect Kotak Neo and Change password still work.
+
+## G. Admin Holidays screen (Sprint 9; the Windows app needs a rebuild)
+1. Sign in as an admin. Settings has a **Holidays** tab (website and Windows app); a normal user does not see it.
+2. It opens on the current year: the NSE-list days (badge "NSE list", no Remove) and any days added earlier (badge "Added", an editable reason and Remove). ‹ › move between years; **This year** comes back. A year the NSE list has no dates for (2027 today) shows the "add each closure here" notice.
+3. Pick a Saturday: the form explains that the market is closed anyway and the button stays disabled. Pick a day that is in the NSE list (for example 2026-11-24): it says it is already a holiday.
+4. Pick a normal weekday, type a reason and press **Add holiday**: it appears in the list at once. Open Deep Dive > Mark days (or Browse) for that month: the day is struck through and cannot be marked.
+5. Change the reason of an added day and press **Save note** (or Enter): the note is kept after closing and reopening Settings. Type the same date in the form again: the button says **Update note** and no second row appears.
+6. **Remove** an added day and confirm: it disappears and the day is a trading day again (Mark days no longer strikes it through).
+7. Sessions you already saved on a day that you then marked as a holiday are still there in Analysis.
+
+## H. Day / Week candles and scroll-back in Analysis (Sprint 10; the Windows app needs a rebuild)
+1. Analysis > a day card > **Notes** tab and Summary > **Show charts**: the Underlying chart's interval list ends with **Day** and **Week**; the CE / PE chart has minute intervals only.
+2. Pick **Week**: about two years of weekly candles, each starting on a Monday; the selected day's week is the last bar when the day is in the past. Pick **Day**: daily candles up to the selected day; drag left and earlier days load (a short "loading" and the chart keeps its place).
+3. On Day, add an EMA and an RSI: they follow the daily candles. VWAP is not offered. The header says "Day · IST" or "Week · IST".
+4. Draw a line and a text on the 3m chart, switch to Day and Week: they are there (on the bar of their time); change one on Day, switch back to 3m: it is where it was drawn. Do this on the Lightweight and the KLine setting.
+5. Open a chart of Trades, Label Trades, Walkthrough or What If (3m): drag left past the first loaded day: earlier days appear without a jump. The CE / PE chart does not scroll back. With Historical Days set to 0 nothing extra loads.
+6. The buy and sell markers of the day sit on the right bar on Day and on Week (one bar per day or week).
+7. The Summary card and the deck have no "Daily scale" tab any more.
+
+## H2. Day / Week and scroll-back in Patterns (Sprint 11; the Windows app needs a rebuild)
+1. **Analysis > Patterns** (Trades vs Pattern comparison): both Underlying charts have Day and Week; the CE / PE tabs do not. On Day, the pattern marks sit on their day's bar. Do this on the Lightweight and the KLine setting.
+2. **Pattern Library** (website and Windows app): the Underlying pane's interval menu ends with Day and Week. Pick Day: clicking a candle marks nothing and the chart says to choose a minute interval; back on 3m, marking works as before and the saved interval of the chart is unchanged. Draw a line on Day and look for it on 3m.
+3. Scroll the 3m Underlying pane to the left edge: earlier days load and the view does not jump. The option panes do not scroll back.
+4. **Deep Dive**: the Mark days chart, the day workspace and Compare have Day and Week on the Underlying chart (marking only on minute intervals).
+5. **Chart Structures**: the website's chart modal has a `3m / Day / Week` choice and scrolls back; the desktop chart has the full interval list with Day and Week. The desktop **Fine Builder** and **Fine Search** underlying charts have Day and Week too (the website's Fine Structures builder does not).
+6. Switching Prev / Next in a modal keeps the chosen view; drawings stay on the instrument.
+
+## H3. History tools setting (Sprint 12a; the Windows app needs a rebuild)
+1. Settings > General (website and Windows app) has **History tools on trading charts**: Off by default (website: three buttons; Windows: a choice under Sessions). Nothing else changes yet; the Day / Week view and the extra scroll-back on trading charts arrive in 12b to 12d.
+2. Pick **Replay, Stepwise and Paper only**, close and reopen Settings (and reload the page): the choice is kept. Pick **All sessions including Real** and **Off**: also kept. The Windows app shows the same value as the website for the same account.
+
+## H4. History view on the website trading chart (Sprint 12b; real-trading screen, dev only)
+Try it in this order: a **Replay** session first, then **Paper**, and Real only after that, with Settings > General > History tools set to match (Off, Replay + Stepwise + Paper only, All).
+1. Setting **Off**: no History button on any pane in any session type; the chart behaves exactly as before.
+2. Setting **Replay, Stepwise and Paper only**: Replay, Stepwise and Paper underlying panes show **History** (bottom left); a Real session and the CE / PE panes do not.
+3. Click **History** during a running Replay: a yellow "not live" banner, Day candles (switch to Week), earlier days load as you scroll left, EMA and the drawing tools work. The last bar is the day before the session, never the replay day.
+4. While the view is open the replay keeps running: close it with **Back to live** and the live chart is current (no jump, no missing candles), and orders, stops and the order ticket worked all along.
+5. Draw a horizontal line at the previous week's high in the History view, go **Back to live**: the line is on the 3-minute chart too (if not, tell me: the drawing scope needs aligning).
+6. Arm **Draw block rectangle** (Guardrails menu), open History and draw a rectangle there: no block is created (the arm stays on until a box is drawn on the live chart). Then draw one on the live chart: it blocks as before.
+7. With the view open, switch the setting off in Settings: the view closes by itself and the button goes.
+8. KLine and Lightweight trading charts, and both Analysis renderers, as far as you use them.
+
+## H5. Scroll-back on the website trading chart (Sprint 12c; real-trading screen, dev only)
+Same order as H4: Replay first, then Paper, Real last. Needs Settings > General > History tools to allow the session type.
+1. Setting **Off**: dragging the underlying chart to the left edge loads nothing more, as before.
+2. Setting on, a running **Replay**: drag the underlying chart left; earlier days load in pages (a short "loading" pause is fine) and the chart keeps its place. The ticks keep arriving while pages load and after, with no jump, flicker or missing bar, and orders, stops and the order ticket work as usual during a load.
+3. CE / PE panes do not scroll back (they keep the Historical Days setting). The 3-minute underlying keeps EMA 9 / 21 across the older bars.
+4. Change the interval, reload the chart (↻) or end the session while a page is loading: no stale bars, no error.
+5. Order ticket Capital % / Risk % and the ratio indicators behave exactly as before scrolling back (they do not use the older bars).
+6. KLine: the setting is read when the chart loads; after switching it on, change the interval once (or reload) to enable scroll-back. Lightweight: immediate.
+7. **Paper** (and only then Real, with "All sessions including Real"): the same, watching the broker data load does not slow live ticks. Tell me if the chart ever stops updating: that is the failure to look for.
+
+## H6. History view on the Windows tiles (Sprint 12d; real-trading screen, dev only; needs a Windows rebuild)
+Same order: Replay first, then Stepwise, then Paper, Real last, with Settings > General > History tools set to match. The tiles' own scroll-back (Windows already had it) is not gated and is unchanged.
+1. Setting **Off**: no History button on any tile in any session type.
+2. Setting **Replay, Stepwise and Paper only**: the **underlying** tile of a Replay, Stepwise or Paper session shows **History** at its bottom left; CE / PE and futures tiles, a Browse tile and a Real session do not. **All sessions including Real** adds Real.
+3. Click **History**: a yellow "not live" banner, Day candles (switch to Week), scroll-back, indicators and drawing tools; the last bar is the day before the session. Replay keeps running underneath; **Back to live** shows the live tile current, with orders, stops and the order ticket working all along.
+4. Draw the previous week's high on the History view, go **Back to live**: the line is on the tile (drawings belong to the instrument; tell me if it does not show).
+5. With the view open, switch the setting off in Settings: the view closes and the button goes.
+6. Several tiles: open History on one; the others keep ticking.
+
+## I. Max Price: jump search and closest strike (Sprint 13; session start is a real-trading path, dev only)
+Replay first, then Stepwise and Paper, Real last.
+1. NIFTY and SENSEX, CE and PE, Max Price 50 on a day you have used before (cached): the strikes picked are the ones the old search picked (the first strike from ATM at or below the cap).
+2. A day not cached yet: session start is noticeably faster (fewer contracts are fetched; the backend log shows fewer `breeze_options_download` lines).
+3. A cap below every premium (e.g. 1): no error and no ATM; the farthest strike of the 50-strike window with data is chosen, and a notice says "Max Price CE: no strike at or below 1; using the closest, <strike> at <premium>" (website: a message; Windows app: the trading notice). Re-selecting a strike in a running replay behaves the same.
+4. Patterns / Fine Structures / Deep Dive with Max Price: same strikes as before; a cap nothing meets now shows the closest strike instead of an error.
+5. The backend log (`backend.log`) has one line per search, `max_price search <symbol> <side> <date> cap=... : looked at N strikes, steps [0, 4, 6, 5]; picked step 6 premium ...; the one-by-one scan would look at M`. N should be well below M when the cap is far under the ATM premium (steps are in the order looked at; the last one or two are the verify probes). A cap nothing meets ends with `(ABOVE the cap, closest strike)`.
+6. If a strike looks wrong (higher than the first one at or below the cap), tell me the symbol, date, time and cap and paste that log line.
+
+
+## J. Shift a Text drawing (Sprint 14; Lightweight charts; the live chart is a real-trading screen, dev only)
+Set the chart type to Lightweight first (KLine drags and is unchanged).
+1. Analysis, Notes, Patterns, Pattern Library, Chart Structures, Fine Structures, Deep Dive, Browse and a live Replay chart: draw a Text, click it: the bar shows **Edit text**, **Shift** and **Delete**.
+2. **Shift**, then click another candle: the text moves there (time and price of the click); reload the page: it is still there; the same text shows on the same instrument's other charts.
+3. **Shift**, then Escape: nothing moves. **Shift**, then click past the last candle: nothing moves and the hint stays.
+4. Shift, then straight away Edit text or Delete: no error (no stale-revision message).
+5. On the live chart in Replay: the Shift click does not also select an order line or place a price pick.
+
+## K. Shift a strategy target line and a pending order line (Sprint 15; website Lightweight trading chart; real-trading screen, dev only)
+Replay first, Paper, then Real last.
+1. Start a Target Profit strategy: its dashed line shows. Click the line: a bar with **Shift** and **Cancel**. **Shift**, then click a price: the line moves there (0.05 steps) and the left panel shows the new target.
+2. A pending stoploss or target order line: click, Shift, click: the order price changes (Paper and Real: also at the broker); a stoploss placed on the wrong side of the last price is refused with a notice.
+3. Escape or Cancel leaves everything as it was. A guardrail window (Order timing) refuses the move with the usual message.
+
+## L. 3/4 exit (Sprint 16; real-trading code, dev only)
+1. Target Profit, Underlying Target and Underlying Stoploss each offer **3/4** next to Half and Full (order panel and right-click; Windows menu too); the line label says 3/4.
+2. With 1, 2, 3, 4 and 5 lots the exit is 1, 1, 2, 3 and 3 lots; the rest stays open as with Half. Editing the size of a running strategy works until the partial exit has started.
+
+## M. Expected tab in the exit popup (Sprint 17; real-trading screen, dev only)
+1. Take a trade, close it without labelling the entry, open the exit label button: the popup has **Actual** and **Expected** tabs; fill both, save: Analysis shows both on the trade.
+2. A trade whose entry was labelled: the exit popup shows Actual only, as before.
+3. Saving with Expected left blank saves Actual only and leaves Expected blank (no "right guess" in Stats). Windows app: the same.
+
+## N. Risk-Free Target (Sprint 18; real-trading code, dev only)
+Replay first, then Paper, Real last.
+1. Right-click > Start strategy > **Risk-free target here** (Windows: Strategies); the line shows at the target. Start is refused when the target is not above breakeven + buffer.
+2. When the price reaches the target: a stoploss appears at average price + charges + 0.20 (long; short: minus) and the strategy completes; closing at that stoploss never shows a loss. With a stoploss already placed lower, it moves up to that price; one placed higher is left alone. A limit target order is not touched.
+3. Long and short, options and equity.
+
+## O. Profit / Loss word and the strategy name on pending exits (Sprint 19; real-trading screen, dev only)
+Website, webapp and Windows app. Replay first, then Paper, Real last.
+1. Settings > P&L Display Mode = **Milestones**: close a winning and a losing trade; the **Pending exit** rows show **Profit** (green) and **Loss** (red) and no number; clicking a row, the popup shows the same word. A flat trade shows **Flat** (grey). The Trade History tables show the word instead of a dash.
+2. Currency or percent mode: the rows show the amounts exactly as before. While the risk switch has turned the display into percent, the amounts show again.
+3. Label an entry with an Expected category and strategy, then close it: the row's first line is `Category Strategy` (no CE / PE as its title), with the leg (`CE`, `PE`, `EQ`) and the minutes since the close in small text beneath; a long name takes two lines. The popup opened from the row shows the same name. An equity trade works the same.
+4. A trade closed without an Expected: the row is as before (`CE` / `PE` / `EQ`, minutes ago).
+5. Windows app: the same for 1, 3 and 4 (the title line is the strategy; `CE 24000` is the small line).
+
+## P. Max Price presets, NIFTY 25 and SENSEX 30 (Sprint 20; the dropdown also starts Real sessions, dev only)
+Website, Windows app and phone.
+1. Session start with Max Price on NIFTY: the cap dropdown lists 25, 30, 50, 75, 100, 125, 150 in that order. On SENSEX: 30, 50, 100, 150, 200, 250.
+2. Settings (Max Price caps), Browse (strike pick), the Pattern Library and Fine Structures show the new option for the symbol; the phone Browse Max price sheet shows 7 chips for NIFTY.
+3. A saved cap that is not a preset still shows as "(saved)". With nothing saved the default is unchanged (NIFTY 30, SENSEX 50).
+4. Replay start with NIFTY cap 25 and SENSEX cap 30: the CE and PE strikes are the first at or below the cap, or the closest above it, flagged (section I).
+
+## Q. Trades table beside the journey on the desktop Day card (Sprint 21; Windows app; Analysis only)
+1. Windows app > Analysis > a day with 10 or more trades > Trades: the trades table (Time, Side, Qty, Price, Right, Strike, Commission, Value) is on the left with "Stored order history" under it, and the Day journey is on the right, as on the website.
+2. The table scrolls inside its own box at the height of the journey; the journey is complete without a scroll bar of its own; the charts fill the rest.
+3. A day with two sessions shows both tables; a day with one trade still shows the table. Click a row: the execution opens.
+4. Resize the window (narrow and wide, short): the table never disappears; below 1000 px wide the two stack.
+

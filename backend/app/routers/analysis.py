@@ -30,6 +30,8 @@ class SessionSummary(BaseModel):
     instrument_type: str = "equity"
     session_type: str = "sim"
     strike: int | float | None = None
+    strike_ce: int | float | None = None  # the session's own CE / PE strikes (options); the Notes chart shows both sides
+    strike_pe: int | float | None = None
     expiry: str | None = None
     session_capital: float = 0.0
     net_pnl: float = 0.0
@@ -46,6 +48,7 @@ class SessionSummary(BaseModel):
     buy_count: int = 0
     sell_count: int = 0
     practice: dict | None = None  # {category, strategy} of a Strategy Practice run
+    created_date: str | None = None  # IST day the session was run (replay and stepwise can replay any older market date)
 
 
 class TradeSummary(BaseModel):
@@ -89,10 +92,14 @@ async def get_sessions(
     session_type: str | None = Query(default=None, description="sim, paper, real, or stepwise"),
     trading_style:str|None=Query(default=None,pattern="^(intraday|swing)$"),
     portfolio_id:str|None=None,
+    created_from: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="Run-on day, IST, YYYY-MM-DD"),
+    created_to: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="Run-on day, IST, YYYY-MM-DD"),
     include_shared: bool = False,
     user_id: str = Depends(get_request_user_id),
 ):
     import asyncio
+    if created_from and created_to and created_from > created_to:
+        raise HTTPException(422, "created_from must not be after created_to")
     def load():
         query_session_type = "stepwise" if session_type == "desktop_stepwise" else session_type
         reader = analysis_sharing.visible_sessions if include_shared else analysis_service.get_sessions_for_user
@@ -103,6 +110,8 @@ async def get_sessions(
             session_type=query_session_type,
             **({"trading_style":trading_style} if trading_style else {}),
             **({"portfolio_id":portfolio_id} if portfolio_id else {}),
+            **({"created_from":created_from} if created_from else {}),
+            **({"created_to":created_to} if created_to else {}),
         )
         result = []
         for s in sessions:

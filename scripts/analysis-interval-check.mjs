@@ -26,7 +26,7 @@ import {WebsiteSnapshotChart,WebsiteSnapshotOptionsChart} from '${root}/frontend
 import {WebsiteTradesChart,WebsitePatternChart} from '${root}/frontend/src/components/analysis/ComparisonCharts';
 import AnalysisPanels from '${root}/windowsapp/src/AnalysisPanels';
 import DesktopAnalysisChart from '${root}/windowsapp/src/AnalysisChart';
-import '${root}/windowsapp/src/desktopAnalysis.css';
+import '${root}/shared/analysis/kline/desktopAnalysis.css';
 const date='2026-10-15',event=Date.parse(date+'T09:33:13Z')/1000,start=Date.parse(date+'T09:15:00Z')/1000;
 window.calls=[];
 const bars=interval=>Array.from({length:100},(_,i)=>({time:Math.floor(start/(interval*60))*interval*60+i*interval*60,open:100,high:103,low:98,close:101}));
@@ -47,7 +47,7 @@ else if(mode==='desktop'||mode==='desktop-nested')content=<AnalysisPanels {...pr
 else content=<div style={{height:500}}><DesktopAnalysisChart {...snapshot}/></div>;
 return <AnalysisProvider value={{api,performance:{},active:true}}>{mode==='desktop-nested'?<><CandleInterval/><AnalysisProvider value={{api,performance:{},active:true}}>{content}</AnalysisProvider></>:content}</AnalysisProvider>}
 const app=createRoot(document.getElementById('root'));window.show=mode=>{window.calls=[];app.render(<React.StrictMode><Host key={mode} mode={mode}/></React.StrictMode>)};
-`,resolveDir:root+'/frontend',loader:'tsx'},bundle:true,jsx:'automatic',outfile:dir+'/app.js',alias:{'lightweight-charts':dir+'/instrumented-charts.mjs',react:root+'/frontend/node_modules/react','react-dom':root+'/frontend/node_modules/react-dom'},logLevel:'silent'})
+`,resolveDir:root+'/frontend',loader:'tsx'},bundle:true,jsx:'automatic',outfile:dir+'/app.js',define:{'import.meta.env':'{}'},alias:{'lightweight-charts':dir+'/instrumented-charts.mjs',react:root+'/frontend/node_modules/react','react-dom':root+'/frontend/node_modules/react-dom'},logLevel:'silent'})
 await writeFile(dir+'/index.html','<html><head><link rel="stylesheet" href="/app.css"></head><body style="background:#10131a;color:#eee"><div id="root" style="width:1200px;height:620px"></div><script type="module" src="/app.js"></script></body></html>')
 const server=createServer(async(req,res)=>{try{res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':'text/html');res.end(await readFile(dir+(req.url==='/'?'/index.html':req.url)))}catch{res.statusCode=404;res.end()}})
 await new Promise(r=>server.listen(0,'127.0.0.1',r))

@@ -181,3 +181,14 @@ it('sends broker scope for Day charges without changing legacy requests', async 
   await adapter.performance.deleteRealFees!('2026-10-09','shared-id','kite')
   expect(request).toHaveBeenCalledWith('performance/real-fees?date=2026-10-09&account_id=shared-id&execution_broker=kite','DELETE',undefined,expect.any(AbortSignal))
 })
+
+it('sends the Run on days of the session list as created_from and created_to, and drops empty filters', async () => {
+  const request = vi.fn().mockResolvedValue([])
+  const { api } = createAnalysisApi(request as unknown as AnalysisRequest)
+  await api.getAnalysisSessions({ symbol: 'NIFTY', startDate: '', endDate: '', createdFrom: '2026-10-11', createdTo: '2026-10-12' })
+  const path = request.mock.calls[0][0] as string
+  expect(path).toBe('sessions?symbol=NIFTY&include_shared=true&created_from=2026-10-11&created_to=2026-10-12')
+  expect(validAnalysisPath(path, 'GET')).toBe(true)
+  await api.getAnalysisSessions({ symbol: 'NIFTY' })
+  expect(request.mock.calls[1][0]).toBe('sessions?symbol=NIFTY&include_shared=true')
+})

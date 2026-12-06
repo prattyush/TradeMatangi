@@ -6,6 +6,7 @@ Strategy types:
   BreakEven          - Exit: shifts / converts all open SL orders to breakeven on every tick.
   AggressiveStoploss - TradeManagement: shifts ALL open SL orders to 1% from bar close on each bar close.
   LockProfit         - TradeManagement: one-time move of ALL open SL orders to the lock price when triggered.
+  RiskFreeTarget     - TradeManagement: when the target price is reached, a stoploss at breakeven + charges + a few ticks (never loosened).
 
 Lifecycle:
   - start_strategy()  adds an instance to the in-memory registry and writes to DynamoDB.
@@ -21,6 +22,7 @@ Cross-process cancellation:
 """
 from __future__ import annotations
 
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.services import performance_diagnostics as diagnostics
 
 from app.services.instrument_identity import strike_number
@@ -79,7 +81,7 @@ def _wallet_balance_for_quantity(session) -> float:
     from app.services import wallet_service
     ledger_id = getattr(session, "wallet_ledger_id", "")
     if ledger_id:
-        ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else "sim"
+        ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else _ledger_kind_of(ledger_id)
         return wallet_service.get_ledger_balance(session.user_id, session.date, ledger_id, ledger_kind)
     return wallet_service.get_balance(session.user_id, session.date)
 
@@ -88,13 +90,38 @@ def _wallet_ledger_kwargs(session) -> dict:
     ledger_id = getattr(session, "wallet_ledger_id", "")
     if not ledger_id:
         return {}
-    ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else "sim"
+    ledger_kind = "paper" if session.session_type == "paper" else "real" if session.session_type == "real" else _ledger_kind_of(ledger_id)
     return {"wallet_ledger_id": ledger_id, "wallet_ledger_kind": ledger_kind}
 
 
 def _ceil_tick(price: float) -> float:
     """Round price UP to the nearest ₹0.05 tick."""
     return round(math.ceil(round(price / _TICK_SIZE, 10)) * _TICK_SIZE, 2)
+
+
+def _floor_tick(price: float) -> float:
+    """Round price DOWN to the nearest ₹0.05 tick."""
+    return round(math.floor(round(price / _TICK_SIZE, 10)) * _TICK_SIZE, 2)
+
+
+def risk_free_stop_price(position, brokerage_per_order: float, buffer_ticks: int = 4) -> float:
+    """
+    The stoploss price at which a position cannot end in a loss: breakeven plus the entry and exit charges per share plus
+    `buffer_ticks` ticks (the buffer is slippage room for when the stop triggers). A long position's stop is rounded up, a short's down,
+    so the tick never eats the buffer. The entry charge is the position's actual entry commission when known, else estimated at the
+    average price; the exit charge is estimated at the average price (a stop near it, so the error is a few paise per share).
+    """
+    from app.models.schemas import TradeSide
+    from app.services.trading import compute_commission
+    if position.quantity <= 0 or position.side == "FLAT":
+        raise ValueError("A risk-free stop needs an open position")
+    long = position.side == "LONG"
+    entry_side, exit_side = (TradeSide.BUY, TradeSide.SELL) if long else (TradeSide.SELL, TradeSide.BUY)
+    avg = position.avg_entry_price
+    entry = position.entry_commission if position.entry_commission > 0 else compute_commission(entry_side, avg, position.quantity, brokerage_per_order)
+    cost_per_share = (entry + compute_commission(exit_side, avg, position.quantity, brokerage_per_order)) / position.quantity
+    buffer = max(1, int(buffer_ticks)) * _TICK_SIZE
+    return _ceil_tick(avg + cost_per_share + buffer) if long else _floor_tick(avg - cost_per_share - buffer)
 
 
 def _main_buffer(price: float) -> float:
@@ -328,6 +355,11 @@ def update_strategy_price(session_id: str, strategy_id: str, price: float) -> bo
                 s.metadata["triggered"] = False
                 _write_strategy_to_db(s)
                 return True
+            elif s.strategy_type == "RiskFreeTarget":
+                s.metadata["risk_free_target_price"] = price
+                s.metadata["triggered"] = False
+                _write_strategy_to_db(s)
+                return True
             elif s.strategy_type == "TargetProfit":
                 s.metadata["target_profit_value"] = price
                 s.metadata["target_profit_is_pct"] = False
@@ -365,9 +397,14 @@ def list_running(session_id: str) -> list[StrategyInstance]:
     return [s for s in _registry.get(session_id, []) if s.status == StrategyStatus.RUNNING]
 
 
+# The sizes of a target or underlying strategy: the whole position, or a part of it exited at the trigger (the rest keeps its protection).
+PARTIAL_SIZES = ("half", "three_quarter")
+_SIZE_LABEL = {"half": "Half", "three_quarter": "3/4"}
+
+
 def update_target_profit_size(session_id: str, strategy_id: str, size: str) -> bool:
-    if size not in ("full", "half"):
-        raise ValueError("Size must be full or half")
+    if size not in ("full", *PARTIAL_SIZES):
+        raise ValueError("Size must be full, half or three_quarter")
     for strategy in list_running(session_id):
         if (strategy.strategy_id == strategy_id
                 and strategy.strategy_type in ("TargetProfit", "UnderlyingTargetProfit", "UnderlyingStoploss")
@@ -386,11 +423,14 @@ def update_target_profit_size(session_id: str, strategy_id: str, size: str) -> b
 
 
 def target_profit_quantity(quantity: int, lot_size: int, size: str) -> int:
+    """Whole lots to exit: half is floor(lots / 2) and 3/4 is floor(lots x 3 / 4), both at least one lot (so 3/4 of 1 lot is the whole lot)."""
     if quantity <= 0:
         return 0
     if size == "full":
         return quantity
-    return min(quantity, max(1, (quantity // lot_size) // 2) * lot_size)
+    lots = quantity // lot_size
+    chosen = (lots * 3) // 4 if size == "three_quarter" else lots // 2
+    return min(quantity, max(1, chosen) * lot_size)
 
 
 def _apply_half_exit(strategy, session, position, price, right, ts, underlying=False, loop=None):
@@ -403,7 +443,8 @@ def _apply_half_exit(strategy, session, position, price, right, ts, underlying=F
     from app.models.schemas import TradeSide, OrderType
     from app.services import order_service as orders
     lot = LOT_SIZES.get(session.symbol, 1) if right else 1
-    quantity = min(position.quantity, int(strategy.metadata.get("half_selected_quantity", target_profit_quantity(position.quantity, lot, "half"))))
+    size = strategy.metadata.get("underlying_stoploss_size" if strategy.strategy_type == "UnderlyingStoploss" else "target_profit_size", "half")
+    quantity = min(position.quantity, int(strategy.metadata.get("half_selected_quantity", target_profit_quantity(position.quantity, lot, size if size in PARTIAL_SIZES else "half"))))
     if not strategy.metadata.get("half_action_started"):
         logger.info("take_profit_half_allocated strategy=%s session=%s right=%s strike=%s expiry=%s position_qty=%d selected_qty=%d lot_size=%d", strategy.strategy_id, session.session_id, right, _session_strike(session, right, strategy), _strategy_expiry(strategy, session, right), position.quantity, quantity, lot)
         strategy.metadata["half_action_started"] = True
@@ -567,7 +608,7 @@ def _apply_half_exit(strategy, session, position, price, right, ts, underlying=F
         if not hasattr(strategy, "_last_half_error_log") or now - strategy._last_half_error_log >= 60:
             strategy._last_half_error_log = now
             logger.exception("take_profit_half_deferred strategy=%s session=%s applied=%s", strategy.strategy_id, session.session_id, applied)
-            session.queue.put_nowait(__import__("json").dumps({"type": "broker_error", "message": f"Half take profit failed: {exc}"}))
+            session.queue.put_nowait(__import__("json").dumps({"type": "broker_error", "message": f"{_SIZE_LABEL.get(size, 'Partial')} take profit failed: {exc}"}))
 
 
 def clear_session(session_id: str) -> None:
@@ -656,6 +697,8 @@ def on_tick(session, tick: dict, tick_right: str | None, loop=None) -> None:
             _on_tick_underlying_stoploss(strategy, session, current_price, tick_right, ts, loop)
         elif strategy.strategy_type == "LockProfit" and strategy.status == StrategyStatus.RUNNING:
             _on_tick_lock_profit(strategy, session, current_price, tick_right, loop, ts)
+        elif strategy.strategy_type == "RiskFreeTarget" and strategy.status == StrategyStatus.RUNNING:
+            _on_tick_risk_free_target(strategy, session, current_price, tick_right, ts, loop)
 
     # Prune completed/cancelled entries
     _registry[session.session_id] = [
@@ -1204,7 +1247,7 @@ def _on_tick_target_profit(
     if not triggered:
         return
 
-    if meta.get("target_profit_size", "full") == "half":
+    if meta.get("target_profit_size", "full") in PARTIAL_SIZES:
         _apply_half_exit(strategy, session, position, target_price, tick_right, current_ts, loop=loop)
         return
     exit_side = TradeSide.SELL if position.side == "LONG" else TradeSide.BUY
@@ -1314,6 +1357,99 @@ def _on_tick_lock_profit(
 
 
 @strategy_context
+def _on_tick_risk_free_target(
+    strategy: StrategyInstance,
+    session,
+    current_price: float,
+    tick_right: str | None,
+    current_ts: int,
+    loop=None,
+) -> None:
+    """
+    When the last price reaches the target (long at or above, short at or below) put a stoploss at breakeven + charges + buffer, so the
+    trade cannot end in a loss if the price comes back. The position stays open. A stoploss that is already placed is only ever moved
+    the safe way (up for a long, down for a short), never loosened; a limit target or other exit order is left alone. A new STOPLOSS is
+    placed only when there is none. The strategy completes once the protection is in place; if the broker or the price (the stop would
+    be on the wrong side of the last price) does not allow it yet, it stays armed and tries again on the next tick.
+    """
+    if strategy.metadata.get("triggered", False):
+        return
+    from app.models.schemas import TradeSide, OrderType
+
+    position = _strategy_position(strategy, session, tick_right)
+    strategy.metadata["_analytics_position_quantity"] = position.quantity
+    if position.side == "FLAT":
+        strategy.status = StrategyStatus.COMPLETED
+        _write_strategy_to_db(strategy)
+        return
+    target = float(strategy.metadata.get("risk_free_target_price") or 0)
+    if target <= 0:
+        return
+    long = position.side == "LONG"
+    if current_price < target if long else current_price > target:
+        return
+
+    buffer_ticks = int(strategy.metadata.get("risk_free_buffer_ticks", 4))
+    new_sl = risk_free_stop_price(position, getattr(session, "brokerage_per_order", 0.0), buffer_ticks)
+    # A stop on the wrong side of the last price would fill at once (and for a long below breakeven there is nothing safe to place).
+    if (new_sl >= current_price) if long else (new_sl <= current_price):
+        _risk_free_wait(strategy, f"stop {new_sl:.2f} is not beyond the last price {current_price:.2f}")
+        return
+    exit_side = TradeSide.SELL if long else TradeSide.BUY
+    stops = [o for o in _find_open_exit_orders(session.session_id, exit_side, tick_right, strategy)
+             if o.is_stoploss or o.order_type == OrderType.STOPLOSS]
+    try:
+        if stops:
+            for order in stops:
+                current = order.trigger_price
+                if current is not None and ((current >= new_sl) if long else (current <= new_sl)):
+                    continue  # already as safe or safer
+                _update_exit_order_price(session, order, new_sl)
+        else:
+            from app.services.order_service import place_order
+            new_order = place_order(
+                session_id=session.session_id,
+                symbol=session.symbol,
+                side=exit_side,
+                order_type=OrderType.STOPLOSS,
+                quantity=position.quantity,
+                created_at=current_ts,
+                trading_date=session.date,
+                trigger_price=new_sl,
+                right=tick_right,
+                strike=_session_strike(session, tick_right, strategy),
+                expiry=_strategy_expiry(strategy, session, tick_right),
+                user_id=session.user_id,
+            )
+            if getattr(session, "session_type", "sim") == "real" and loop is not None:
+                try:
+                    from app.services.simulation import _register_kotak_sl_for_order
+                    _register_kotak_sl_for_order(session, new_order, loop)
+                except Exception as k_exc:
+                    logger.warning("RiskFreeTarget %s: Kotak SL registration failed: %s", strategy.strategy_id, k_exc)
+    except Exception as exc:
+        _risk_free_wait(strategy, f"could not place or move the stop: {exc}")
+        return
+    strategy.metadata["triggered"] = True
+    strategy.metadata["risk_free_stop_price"] = new_sl
+    strategy.status = StrategyStatus.COMPLETED
+    _write_strategy_to_db(strategy)
+    logger.info(
+        "RiskFreeTarget %s: target %.2f reached at %.2f; %s stop at %.2f (%d ticks buffer) for %s right=%s",
+        strategy.strategy_id, target, current_price, "moved" if stops else "placed", new_sl, buffer_ticks, session.symbol, tick_right,
+    )
+
+
+def _risk_free_wait(strategy: StrategyInstance, reason: str) -> None:
+    """The strategy stays armed; say why at most once a minute (it is evaluated on every tick)."""
+    import time
+    now = time.monotonic()
+    if now - getattr(strategy, "_last_risk_free_log", 0.0) >= 60:
+        strategy._last_risk_free_log = now
+        logger.warning("RiskFreeTarget %s: waiting, %s", strategy.strategy_id, reason)
+
+
+@strategy_context
 def _on_tick_underlying_target_profit(
     strategy: StrategyInstance,
     session,
@@ -1378,7 +1514,7 @@ def _on_tick_underlying_target_profit(
         new_sl = _ceil_tick(current_price + tick_buffer)
         exit_side = TradeSide.BUY
 
-    if meta.get("target_profit_size", "full") == "half":
+    if meta.get("target_profit_size", "full") in PARTIAL_SIZES:
         _apply_half_exit(strategy, session, position, new_sl, tick_right, current_ts, underlying=True, loop=loop)
         return
     exit_orders = _find_open_exit_orders(session.session_id, exit_side, tick_right, strategy)
@@ -1507,7 +1643,7 @@ def _on_tick_underlying_stoploss(
         new_sl = _ceil_tick(current_price + tick_buffer)
         exit_side = TradeSide.BUY
 
-    if meta.get("underlying_stoploss_size", "full") == "half":
+    if meta.get("underlying_stoploss_size", "full") in PARTIAL_SIZES:
         if _apply_half_exit(strategy, session, position, new_sl, tick_right, current_ts, underlying=True, loop=loop):
             strategy.status = StrategyStatus.COMPLETED
             _write_strategy_to_db(strategy, strict=True)

@@ -7,6 +7,7 @@ import { useDeepDiveHost } from './host'
 import TagPanel from './TagPanel'
 import { markCount, optionEligible, strikeForSide, strikeModeFor, toolsFor } from './inDepthModel'
 import { useChartLayout } from './useChartLayout'
+import { ChartLayoutSwitch } from './ChartLayoutSwitch'
 import { useDayStrikes } from './useDayStrikes'
 import { useFillWindow } from './useFillWindow'
 import ChartFrame, { useMaximizedChart } from './ChartFrame'
@@ -75,16 +76,12 @@ export default function DayWorkspace(props: Props) {
           <button onClick={clear} disabled={!setup.annotations.length}>Clear marks</button>
           <span className="pl-muted">{tool ? '' : 'no marker selected · '}{setup.annotations.length} marks · candle {setup.interval_minutes}m (set on a chart)</span>
         </>}
-        {optionEligible(setup.symbol) && <span className="dd-layout" role="group" aria-label="Chart layout">
-          <span className="pl-muted">Charts:</span>
-          <button aria-pressed={layout === 'stacked'} onClick={() => setLayout('stacked')} title="The underlying above the option chart">Stacked</button>
-          <button aria-pressed={layout === 'side'} onClick={() => setLayout('side')} title="The underlying and the option chart next to each other">Side by side</button>
-        </span>}
+        {optionEligible(setup.symbol) && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
       </div>}
       <div className="dd-charts" data-layout={layout}>
         <ChartFrame className="dd-chartbox" label={setup.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'option'} onToggle={() => toggle('underlying')}>
           <Chart key={`${setup.symbol}-${setup.date}-ul`} symbol={setup.symbol} date={setup.date}
-            title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`} historicalDays={settings.historicalDays}
+            title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`} historicalDays={settings.historicalDays} dayWeek
             annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={strategy} activeCategory={category}
             pickMode={canEdit && tool?.instrument === 'underlying'} onPick={pick} pickHint={`${tool?.label ?? ''} — click a candle`} />
         </ChartFrame>

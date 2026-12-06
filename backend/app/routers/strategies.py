@@ -37,6 +37,9 @@ def _session_or_404(session_id: str, user_id: str | None = None):
 @router.post("/start", response_model=StrategyResponse)
 def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request_user_id)):
     session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    # An AutoStop only fires at a bar boundary, so it may be armed at any time; every other strategy start is held to the window.
+    enforce_order_timing(session, skip_timing=req.strategy_type == StrategyType.AUTO_STOP)
     if getattr(session, 'session_type', 'sim') == 'real':
         from app.services.real_trading_day import state
         status = state(user_id)
@@ -55,6 +58,7 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
         StrategyType.AGGRESSIVE_STOPLOSS,
         StrategyType.TARGET_PROFIT,
         StrategyType.LOCK_PROFIT,
+        StrategyType.RISK_FREE_TARGET,
         StrategyType.UNDERLYING_TARGET_PROFIT,
         StrategyType.UNDERLYING_STOPLOSS,
     ):
@@ -120,6 +124,21 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
                 detail="lock_profit_value must be positive",
             )
 
+    # RiskFreeTarget needs a target price that is worth waiting for: beyond the stop it will place (breakeven + charges + buffer)
+    if req.strategy_type == StrategyType.RISK_FREE_TARGET:
+        if req.risk_free_target_price is None or req.risk_free_target_price <= 0:
+            raise HTTPException(status_code=400, detail="RiskFreeTarget requires risk_free_target_price > 0")
+        strike_for_position = req.strike if req.strike is not None else (session.strike_ce if right == "CE" else session.strike_pe if right == "PE" else None)
+        position = get_position(session.session_id, session.symbol, right, strike=strike_for_position, expiry=req.expiry or (session.expiry if right else None))
+        buffer_ticks = max(1, min(8, req.risk_free_buffer_ticks))
+        stop = strategy_service.risk_free_stop_price(position, getattr(session, "brokerage_per_order", 0.0), buffer_ticks)
+        beyond = req.risk_free_target_price > stop if position.side == "LONG" else req.risk_free_target_price < stop
+        if not beyond:
+            raise HTTPException(
+                status_code=400,
+                detail=f"The target {req.risk_free_target_price:.2f} must be {'above' if position.side == 'LONG' else 'below'} the risk-free stop {stop:.2f} (breakeven + charges + buffer)",
+            )
+
     # For options sessions AutoStop is always BUY
     direction = req.direction.upper()
     if session.instrument_type == "options" and req.strategy_type == StrategyType.AUTO_STOP:
@@ -139,6 +158,8 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
         "target_profit_is_pct": req.target_profit_is_pct,
         "target_profit_buffer_ticks": max(1, min(5, req.target_profit_buffer_ticks)),
         "triggered": False,
+        "risk_free_target_price": req.risk_free_target_price,
+        "risk_free_buffer_ticks": max(1, min(8, req.risk_free_buffer_ticks)),
     }
     if req.quantity is not None:
         metadata["quantity"] = req.quantity
@@ -228,7 +249,9 @@ def update_strategy_price(
     req: UpdateStrategyPriceRequest,
     user_id: str = Depends(get_request_user_id),
 ):
-    _session_or_404(req.session_id, user_id)
+    session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     if req.price <= 0:
         raise HTTPException(status_code=400, detail="price must be positive")
     found = strategy_service.update_strategy_price(req.session_id, strategy_id, req.price)
@@ -264,6 +287,8 @@ def list_strategies(session_id: str, user_id: str = Depends(get_request_user_id)
 @router.patch("/{strategy_id}/size")
 def update_target_profit_size(strategy_id: str, req: UpdateTargetProfitSizeRequest, user_id: str = Depends(get_request_user_id)):
     session = _session_or_404(req.session_id, user_id)
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session)
     if not strategy_service.update_target_profit_size(session.session_id, strategy_id, req.target_profit_size):
         raise HTTPException(status_code=404, detail="Take-profit strategy not found or no longer armed")
     session.queue.put_nowait(__import__("json").dumps({"type": "strategy_updated", "strategy_id": strategy_id, "target_profit_size": req.target_profit_size}))

@@ -1064,9 +1064,15 @@ async fn desktop_live_request(
         base_url.trim_end_matches('/'),
         path.trim_start_matches('/')
     );
-    let client = reqwest::Client::new();
+    // One shared client keeps connections alive instead of a new TCP/TLS
+    // handshake per call. A GET (the 15 s health snapshot) gives up after 10 s;
+    // a hung one used to hold the tick loop with no limit. Writes such as a
+    // strike change can take minutes while history is fetched, so they keep
+    // no timeout.
+    static LIVE_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let client = LIVE_CLIENT.get_or_init(reqwest::Client::new);
     let request = match method.as_str() {
-        "GET" => client.get(url),
+        "GET" => client.get(url).timeout(Duration::from_secs(10)),
         "POST" => client.post(url).json(&body),
         "PUT" => client.put(url).json(&body),
         "DELETE" => client.delete(url),
@@ -1196,7 +1202,7 @@ fn valid_patterns_path(path: &str, method: &str) -> bool {
         ("GET", ["fine-structures", "ohlc" | "ohlc-options", s, d]) => symbol(s) && date(d),
         ("POST", ["fine-structures", "definition" | "flow" | "search"]) => true,
         ("PUT" | "DELETE", ["fine-structures", "definition" | "flow", v]) => id(v),
-        ("GET", ["deep-dive", "dives" | "dive" | "stats"]) => true,
+        ("GET", ["deep-dive", "dives" | "dive" | "holidays" | "stats"]) => true,
         ("GET", ["deep-dive", "stats", "all"]) => true,
         ("GET", ["deep-dive", "practice", "strategies" | "runs" | "evaluate"]) | ("POST", ["deep-dive", "practice", "pick"]) => true,
         ("PUT", ["deep-dive", "setup"]) | ("DELETE", ["deep-dive", "setup"]) => true,
@@ -1414,10 +1420,24 @@ fn cache_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(directory.join("desktop-cache.sqlite3"))
 }
 
+static CACHE_SCHEMA_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Open the cache. The schema (and the WAL journal mode, which is stored in
+/// the file) is set up once per process: the tick commands call this for every
+/// tick, and running DDL each time kept the writer busy for no reason.
 fn cache(app: &tauri::AppHandle) -> Result<rusqlite::Connection, String> {
+    use std::sync::atomic::Ordering;
     let connection =
         rusqlite::Connection::open(cache_path(app)?).map_err(|error| error.to_string())?;
-    ensure_cache_schema(&connection)?;
+    connection
+        .busy_timeout(Duration::from_secs(2))
+        .map_err(|error| error.to_string())?;
+    if !CACHE_SCHEMA_READY.load(Ordering::Acquire) {
+        let _ = connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0));
+        ensure_cache_schema(&connection)?;
+        CACHE_SCHEMA_READY.store(true, Ordering::Release);
+    }
+    let _ = connection.execute_batch("PRAGMA synchronous=NORMAL;");
     Ok(connection)
 }
 
@@ -1495,15 +1515,22 @@ fn acknowledge_offline_mutation(app: tauri::AppHandle, id: i64) -> Result<(), St
     Ok(())
 }
 
+// The tick commands are async and run on the blocking pool: a plain
+// `#[tauri::command] fn` runs on the main thread, and one SQLite write per
+// tick per tile there delayed everything else the window does (issue #925).
 #[tauri::command]
-fn record_desktop_live_tick(
+async fn record_desktop_live_tick(
     app: tauri::AppHandle,
     stream_id: String,
     instrument_key: String,
     tick: DesktopLiveTick,
 ) -> Result<(), String> {
-    let connection = cache(&app)?;
-    record_desktop_live_tick_in_connection(&connection, stream_id, instrument_key, tick)
+    tauri::async_runtime::spawn_blocking(move || {
+        let connection = cache(&app)?;
+        record_desktop_live_tick_in_connection(&connection, stream_id, instrument_key, tick)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn record_desktop_live_tick_in_connection(
@@ -1549,14 +1576,18 @@ fn record_desktop_live_tick_in_connection(
 /// Persist a reconciled refresh in one native call.  The cache stores raw
 /// seconds only; chart candles never enter this table.
 #[tauri::command]
-fn record_desktop_live_ticks(
+async fn record_desktop_live_ticks(
     app: tauri::AppHandle,
     stream_id: String,
     instrument_key: String,
     ticks: Vec<DesktopLiveTick>,
 ) -> Result<(), String> {
-    let connection = cache(&app)?;
-    record_desktop_live_ticks_in_connection(&connection, stream_id, instrument_key, ticks)
+    tauri::async_runtime::spawn_blocking(move || {
+        let connection = cache(&app)?;
+        record_desktop_live_ticks_in_connection(&connection, stream_id, instrument_key, ticks)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn record_desktop_live_ticks_in_connection(
@@ -1973,7 +2004,7 @@ fn host_snapshot(host: tauri::State<HostState>) -> HostSnapshot {
 }
 
 #[tauri::command]
-fn desktop_stream_snapshot(window: tauri::WebviewWindow, key: String, host: tauri::State<HostState>) -> Result<DesktopStreamSnapshot, String> {
+async fn desktop_stream_snapshot(window: tauri::WebviewWindow, key: String, host: tauri::State<'_, HostState>) -> Result<DesktopStreamSnapshot, String> {
     host.stream_snapshot(&key, window.label())
 }
 
@@ -1981,8 +2012,9 @@ fn desktop_stream_snapshot(window: tauri::WebviewWindow, key: String, host: taur
 /// breadcrumbs. It is deliberately a write-only journal; no diagnostic data
 /// is returned to JavaScript.
 #[tauri::command]
-fn record_desktop_renderer_diagnostic(kind: String, payload: serde_json::Value) {
-    live_diagnostic(&format!("renderer:{kind}"), &payload);
+async fn record_desktop_renderer_diagnostic(kind: String, payload: serde_json::Value) {
+    // The renderer sends one of these per tick; the file write stays off the main thread.
+    let _ = tauri::async_runtime::spawn_blocking(move || live_diagnostic(&format!("renderer:{kind}"), &payload)).await;
 }
 
 #[tauri::command]
@@ -2657,7 +2689,7 @@ mod tests {
             ("GET", "fine-structures/ohlc-options/NIFTY/2026-10-01?right=CE"),
             ("GET", "data/symbols"), ("GET", "data/price-at?symbol=NIFTY"), ("GET", "data/options/find-strike-by-price?symbol=NIFTY"),
             ("GET", "pattern/traded?category=A&strategy=B"), ("GET", "pattern/traded/summary"), ("POST", "pattern/traded/save"),
-            ("GET", "deep-dive/dives"), ("GET", "deep-dive/dive?category=A&strategy=B"), ("GET", "deep-dive/stats?category=A"),
+            ("GET", "deep-dive/dives"), ("GET", "deep-dive/holidays"), ("GET", "deep-dive/dive?category=A&strategy=B"), ("GET", "deep-dive/stats?category=A"),
             ("GET", "deep-dive/stats/all"), ("PUT", "deep-dive/setup"), ("DELETE", "deep-dive/setup?date=2026-10-01"),
             ("PUT", "deep-dive/setup/tag-values"), ("POST", "deep-dive/setup/save-to-patterns"), ("POST", "deep-dive/tags"),
             ("POST", "deep-dive/tags/abc123/update"), ("POST", "deep-dive/tags/abc123/archive"), ("POST", "deep-dive/tags/abc123/restore"),
@@ -2672,7 +2704,7 @@ mod tests {
             ("GET", "data/historical"), ("POST", "data/symbols"), ("GET", "orders"), ("GET", "trading/orders"),
             ("GET", "pattern/chart/a\\b"), ("PATCH", "pattern/chart/abc"), ("GET", ""),
             ("POST", "pattern/traded"), ("PUT", "pattern/traded/save"), ("DELETE", "pattern/traded"), ("GET", "pattern/traded/save"), ("GET", "pattern/traded/summary/x"), ("POST", "pattern/traded/summary"),
-            ("POST", "deep-dive/dives"), ("DELETE", "deep-dive/dive"), ("PUT", "deep-dive/tags"), ("GET", "deep-dive/setup"),
+            ("POST", "deep-dive/dives"), ("DELETE", "deep-dive/dive"), ("POST", "deep-dive/holidays"), ("GET", "deep-dive/holidays/x"), ("PUT", "deep-dive/tags"), ("GET", "deep-dive/setup"),
             ("POST", "deep-dive/setup"), ("GET", "deep-dive/stats/all/x"), ("POST", "deep-dive/tags/a/b/update"),
             ("POST", "deep-dive/tags/abc/delete"), ("POST", "deep-dive/tags//update"), ("GET", "deep-dive/tags"),
             ("POST", "deep-dive/practice/strategies"), ("POST", "deep-dive/practice/runs"), ("POST", "deep-dive/practice/evaluate"), ("GET", "deep-dive/practice/pick"),

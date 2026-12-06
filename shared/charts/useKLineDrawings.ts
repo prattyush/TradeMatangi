@@ -8,6 +8,7 @@ import { loadScopedRecords, scopedIdentity, seedScopedDrawings } from "./scopedD
 import {
   defaultDrawingStyle,
   drawingPoints,
+  NO_AXIS_TAGS,
   overlayName,
   overlayPointsToStored,
   overlayStyles,
@@ -174,6 +175,7 @@ export function useKLineDrawings({ chartRef, instrument, request, active = true,
     const id = chart.createOverlay({
       id: record.drawing_id,
       name: overlayName(record.drawing.tool),
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       points: drawingPoints(record.drawing),
       lock: readOnly || Boolean(record.drawing.locked),
@@ -337,6 +339,7 @@ export function useKLineDrawings({ chartRef, instrument, request, active = true,
     const look = toolStyle(tool, styleRef.current);
     const id = chart.createOverlay({
       name: overlayName(tool),
+      ...NO_AXIS_TAGS,
       paneId: "candle_pane",
       styles: overlayStyles(look, styleRef.current),
       extendData: tool === "Text" ? { text: "", color: look.color } : drawingExtendData({ tool }, styleRef.current),

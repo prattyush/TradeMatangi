@@ -46,6 +46,19 @@ export function performanceReport() {
       exit_tag: [row('TARGET', 4, 3000, 3, 1)],
       expected_strategy: [row('Opening Range', 4, 1900, 3, 1)],
       actual_strategy: [row('Trend Pullback', 5, 700, 3, 2)],
+      // the category and the strategy together, one row per pair
+      expected_pattern: [row('Breakout Opening Range', 4, 1900, 3, 1)],
+      actual_pattern: [row('Reversal Trend Pullback', 5, 700, 3, 2)],
+      pattern_match: [row('Right guess', 3, 2100, 2, 1), row('Wrong guess', 2, -1400, 0, 2)],
+    },
+    // how often the expected and actual setup agreed, per setup (worst first)
+    guessing: {
+      by_expected: [{ key: 'Breakout Opening Range', compared: 5, right: 3, wrong: 2, right_pct: 60, right_net: 2100, wrong_net: -1400, right_mean: 700, wrong_mean: -700, net_pnl: 700, exploratory: true,
+        breakdown: [
+          { key: 'Reversal Trend Pullback', pair: 'Breakout Opening Range → Reversal Trend Pullback', right: false, count: 2, net_pnl: -1400, mean: -700, win_pct: 0, share_of_wrong: 100 },
+          { key: 'Breakout Opening Range', pair: 'Breakout Opening Range → Breakout Opening Range', right: true, count: 3, net_pnl: 2100, mean: 700, win_pct: 100, share_of_wrong: null },
+        ] }],
+      by_actual: [{ key: 'Reversal Trend Pullback', compared: 5, right: 3, wrong: 2, right_pct: 60, right_net: 2100, wrong_net: -1400, right_mean: 700, wrong_mean: -700, net_pnl: 700, exploratory: true }],
     },
     behavior: [
       { ...row('Chased the move', 4, -3100, 1, 3), dimension: 'entry' },

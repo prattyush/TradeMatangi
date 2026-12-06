@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-Export all DynamoDB Local tables to JSON files, and import them back.
+Export all DynamoDB tables to JSON files, and import them back.
+
+SUPERSEDED for backups by scripts/backup-ddb.py (verified, checksummed, restorable, with the session cleanups). Kept for moving
+tables between databases as plain JSON. The database is the backend's own (app.services.db): USE_DYNAMODB_LOCAL,
+DYNAMODB_LOCAL_ENDPOINT and DYNAMODB_REGION apply; the target is printed before anything is read or written.
 
 Usage:
   Export all tables:
@@ -19,7 +23,6 @@ Usage:
     python scripts/dynamodb-export-import.py list-tables
 """
 import argparse
-import configparser
 import json
 import math
 import os
@@ -29,24 +32,15 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
-import boto3
-
 
 def get_config_and_client() -> dict:
-    cfg = configparser.ConfigParser()
-    project_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    cfg.read(os.path.join(project_root, "data", "accesskeys.ini"))
-    aws = cfg["aws"]
-    endpoint_url = aws.get("url", "http://localhost:8000")
-    region = aws.get("region", "us-east-1")
-    client = boto3.client(
-        "dynamodb",
-        endpoint_url=endpoint_url,
-        region_name=region,
-        aws_access_key_id=aws.get("access_key", "fakekey"),
-        aws_secret_access_key=aws.get("secret_access_key", "fakesecret"),
-    )
-    return {"client": client, "endpoint_url": endpoint_url, "region": region}
+    """The backend's own database (app.services.db: USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT, DYNAMODB_REGION)."""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    sys.path.insert(0, os.path.join(root, "backend"))
+    os.environ.setdefault("DATA_DIR", os.path.join(root, "data"))
+    from app.services.db import get_dynamodb_client
+    client = get_dynamodb_client()
+    return {"client": client, "endpoint_url": client.meta.endpoint_url, "region": client.meta.region_name}
 
 
 PROJECT_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")

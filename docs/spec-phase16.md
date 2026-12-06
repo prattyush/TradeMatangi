@@ -532,7 +532,7 @@ The application has two deliberately distinct states:
 ### Sprint 9 — NIFTY 100 Expansion and Final Validation
 
 - After all prior sprints pass, add the reviewed NIFTY 100 catalogue.
-- Add `scripts/update_nifty100_catalogue.py` for manually supplied
+- Add `scripts/update_nifty100_catalogue.py` (never built; the catalogue files are `backend/app/resources/nifty100.json` and `index_extras.json`, the latter updated by `scripts/update_index_extras.py`) for manually supplied
   constituent/provider mapping updates; do not automatically refresh from NSE.
 - Keep desktop catalogue eligibility separate from trading `SUPPORTED_SYMBOLS`.
 - Extend search, history, preflight, live, replay, Stepwise, and option

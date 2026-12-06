@@ -3,6 +3,7 @@ import {
   Component,
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useRef,
   useMemo,
@@ -12,8 +13,11 @@ import {
 import Chart, { type Props, type LightweightChartState } from "./Chart";
 import { useChartDrawingStore } from "./useChartDrawingStore";
 import { useWebsiteChartRenderer } from "../hooks/useWebsiteChartRenderer";
-import type { OHLCCandle, Order, BrokerSnapshot } from "../services/api";
+import api, { type OHLCCandle, type Order, type BrokerSnapshot } from "../services/api";
 import { flashError } from "../services/notifications";
+
+// Loaded only when the History view is opened, so with the setting off nothing of it is ever downloaded or run.
+const TradingHistoryView = lazy(() => import("./TradingHistoryView"));
 class ChartBoundary extends Component<
   { children: ReactNode; onRetry: () => void },
   { error: Error | null }
@@ -49,6 +53,8 @@ export interface TradingChartProps extends Props {
   onStrategyDrag?: (id: string, price: number) => Promise<void>;
   onStrategyCancel?: (id: string) => Promise<void>;
   onStrategyTargetProfitPct?: (id: string, pct: number) => Promise<void>;
+  /** Show the History button (the Day / Week view over the pane). Set by the page from the "History tools on trading charts" setting; absent means off. */
+  historyEnabled?: boolean;
 }
 export default function TradingChartHost(props: TradingChartProps) {
   const requestedRenderer = useWebsiteChartRenderer();
@@ -58,7 +64,27 @@ export default function TradingChartHost(props: TradingChartProps) {
     if (!activity) setRenderer(requestedRenderer);
   }, [requestedRenderer, activity]);
   const [attempt, setAttempt] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyOn = Boolean(props.historyEnabled) && props.paneType !== "options" && props.paneType !== "futures";
+  // Turning the setting off (or leaving the underlying pane) closes the view at once.
+  useEffect(() => {
+    if (!historyOn) setHistoryOpen(false);
+  }, [historyOn]);
   const lightweightState = useRef<LightweightChartState>({});
+  // Shift on the Lightweight chart (Phase 28 Sprint 15): the same order update the KLine drag uses, then the broker's book is read back
+  // for a Real order that has a broker id (as the KLine chart does after a drag).
+  const { onOrderDrag, onBrokerSnapshot, realTrading } = props;
+  const shiftOrder = useCallback(async (order: Order, price: number) => {
+    await onOrderDrag!(order, price);
+    if (realTrading && (order.broker_order_id ?? order.kotak_order_id)) {
+      try {
+        const result = await api.reconcileKotakOrders(order.session_id);
+        onBrokerSnapshot?.(order.session_id, result);
+      } catch (error) {
+        flashError(error, "Charts");
+      }
+    }
+  }, [onOrderDrag, onBrokerSnapshot, realTrading]);
   // The Lightweight chart saves its drawings to the database, as the KLine chart does (the same records for the same instrument).
   const drawingStore = useChartDrawingStore({
     enabled: renderer !== "kline",
@@ -89,7 +115,7 @@ export default function TradingChartHost(props: TradingChartProps) {
     last.current = identity;
     retained.current = new Map();
   }
-  return renderer === "kline" ? (
+  const chart = renderer === "kline" ? (
     <ChartBoundary key={`${identity}:${attempt}`} onRetry={() => setAttempt(v => v + 1)}>
       <Suspense
         fallback={
@@ -106,6 +132,27 @@ export default function TradingChartHost(props: TradingChartProps) {
       </Suspense>
     </ChartBoundary>
   ) : (
-    <Chart {...props} lightweightState={lightweightState} persistDrawings drawingStore={drawingStore} />
+    <Chart {...props} lightweightState={lightweightState} persistDrawings drawingStore={drawingStore} onOrderShift={onOrderDrag ? shiftOrder : undefined} onStrategyShift={props.onStrategyDrag} />
+  );
+  // The chart is always the first child, so opening or closing the view never remounts it.
+  return (
+    <>
+      {chart}
+      {historyOn && !historyOpen && (
+        <button
+          type="button"
+          onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}
+          title="Day / Week history of this symbol (not live; the live chart keeps running)"
+          style={{ position: "absolute", left: 56, bottom: 30, zIndex: 12, background: "rgba(22,27,34,0.9)", border: "1px solid #30363d", color: "#8b949e", borderRadius: 4, cursor: "pointer", fontSize: 11, fontWeight: 600, padding: "1px 8px" }}
+        >
+          History
+        </button>
+      )}
+      {historyOn && historyOpen && (
+        <Suspense fallback={<div role="status" style={{ position: "absolute", inset: 0, zIndex: 30, background: "#0d1117", color: "#8b949e", fontSize: 12, padding: 8 }}>Loading history…</div>}>
+          <TradingHistoryView symbol={props.symbol} sessionDate={props.tradingDate} historicalDays={props.historicalDays ?? 2} onBack={() => setHistoryOpen(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }

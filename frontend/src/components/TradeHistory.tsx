@@ -1,5 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Trade, BrokerOrder } from '../services/api'
+import { patternName } from '../../../shared/analysis/patternName'
+import { tradeOutcome, TRADE_OUTCOME_COLORS } from '../../../shared/tradeOutcome'
 
 interface RoundTrip {
   index: number
@@ -26,7 +28,7 @@ interface Props {
   roundTrips?: RoundTrip[]
   labels?: TradeLabel[]
   pnlPctMode?: boolean
-  /** Milestones mode hides per-trade P&L (it is not a day level). */
+  /** Milestones mode shows Profit / Loss instead of the per-trade amount (it is not a day level). */
   hidePnl?: boolean
   sessionCapital?: number
 }
@@ -82,10 +84,11 @@ export default function TradeHistory({ trades, historicalTrades = [], sessionTyp
     const pnlMap: Record<string, number> = {}
     const stratMap: Record<string, string> = {}
 
-    // Map round_trip_index → expected_strategy from labels
+    // Map round_trip_index → the expected category + strategy from labels ("Opening Breakout")
     const labelByIndex: Record<number, string> = {}
     for (const lb of labels) {
-      if (lb.expected_strategy) labelByIndex[lb.round_trip_index] = lb.expected_strategy
+      const name = patternName(lb.expected_category, lb.expected_strategy)
+      if (name) labelByIndex[lb.round_trip_index] = name
     }
 
     // For each round-trip, the last exit trade gets the P&L and strategy
@@ -255,9 +258,9 @@ export default function TradeHistory({ trades, historicalTrades = [], sessionTyp
                         </td>
                         <td style={{
                           padding: '7px 14px', fontVariantNumeric: 'tabular-nums', fontWeight: pnl != null ? 600 : 400,
-                          color: pnl != null && !hidePnl ? (pnl >= 0 ? '#3fb950' : '#f85149') : '#484f58',
+                          color: pnl != null ? (hidePnl ? TRADE_OUTCOME_COLORS[tradeOutcome(pnl).tone] : pnl >= 0 ? '#3fb950' : '#f85149') : '#484f58',
                         }}>
-                          {pnl != null && !hidePnl ? fmtPnl(pnl, pnlPctMode, sessionCapital) : '—'}
+                          {pnl != null ? (hidePnl ? tradeOutcome(pnl).text : fmtPnl(pnl, pnlPctMode, sessionCapital)) : '—'}
                         </td>
                         <td style={{ padding: '7px 14px', color: '#484f58', fontSize: 10 }}>
                           {t.trade_id.slice(0, 8)}…

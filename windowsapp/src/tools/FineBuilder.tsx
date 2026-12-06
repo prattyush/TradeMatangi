@@ -116,7 +116,7 @@ export function FineBuilder({ client, definitions, settings, active }: Props) {
           <DesktopAnalysisChart
             symbol={loaded.symbol} date={loaded.date} title={`${title} · ${panes[pane].steps.filter(s => s.transition_bar_time).length} bars`}
             strike={strike} right={strike === undefined ? undefined : pane} expiry={strike === undefined ? undefined : loaded.expiry ?? undefined}
-            historicalDays={settings.historicalDays}
+            historicalDays={settings.historicalDays} dayWeek
             annotations={stepAnnotations(panes[pane].steps, pane, candles[pane], interval)} activeStrategy={null} activeCategory={null}
             pickMode={pane === activePane && activeStep !== null} onPick={pick}
             pickHint={activeStep === null ? undefined : `Click the candle where “${current.steps[activeStep]?.name ?? ''}” transitions`}

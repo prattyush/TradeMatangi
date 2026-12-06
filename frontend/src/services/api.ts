@@ -1,15 +1,18 @@
 import { rendererAccountKey, rendererPreferenceVersion, publishRenderer } from './websiteChartPreferences'
+import type { TargetSize } from '../../../shared/charts/targetSize'
 import { publishAnalysisRenderer } from './analysisRendererPreference'
 import { publishAnalysisLabelView } from './analysisLabelViewPreference'
 import { publishAnalysisPnlMode } from './analysisPnlModePreference'
 import { isBrokerSnapshot } from '../brokerSnapshot'
 import { requestFetch as fetch } from './requestFetch'
-import { flashError, getNotificationContext, getNotificationScope } from './notifications'
+import { flashError, flashMessage, getNotificationContext, getNotificationScope } from './notifications'
 import type { PositionSnapshot } from './positionAccounting'
 import { measureRequest } from './performanceDiagnostics'
 import { legacyBrowserSettings, cacheSharedSettings } from './sharedSettings'
 import { BACKEND_URL, AI_HELPER_URL } from '../config'
 import { createDeepDiveClient } from '../../../shared/deepdive/client'
+import type { Catalogue } from '../../../shared/admin/ScriptsCatalogue'
+import type { HolidayList } from '../../../shared/admin/holidayModel'
 import { createTradedClient } from '../../../shared/traded/client'
 import { createPracticeClient } from '../../../shared/practice/client'
 import type { StatsAllEntry } from '../../../shared/deepdive/types'
@@ -290,8 +293,10 @@ export interface UserSettingsResponse {
   target_profit_buffer_ticks?: number
   aggr_sl_only_in_profit?: boolean
   auto_start_event_snapshots?: boolean
+  auto_start_recording?: boolean
   trade_labeling_mode_by_type?: Record<'stepwise' | 'sim' | 'paper' | 'real', 'off' | 'popup' | 'button'>
   trading_roc_ratio_mode?: 'normalized' | 'raw'
+  history_tools_on_trading_charts?: 'off' | 'sim' | 'all'
   historical_days: number
   target_deviation_pct?: number
   target_deviation_configured?: boolean
@@ -344,7 +349,7 @@ export interface StrategyResponse {
   status: string
   triggered: boolean
   target_profit_value?: number | null
-  target_profit_size?: 'full' | 'half'
+  target_profit_size?: TargetSize
   target_profit_is_pct?: boolean
   /** AutoStop only: older waiting AutoStops on the same contract that this start replaced. */
   replaced_strategy_ids?: string[]
@@ -354,7 +359,7 @@ export interface StartStrategyRequest {
   strike?: number
   expiry?: string
   session_id: string
-  strategy_type: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss'
+  strategy_type: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss'
   right?: 'CE' | 'PE' | null
   quantity?: number
   funds_ratio_pct?: number
@@ -365,14 +370,16 @@ export interface StartStrategyRequest {
   autostop_deviation_pct?: number
   only_in_profit?: boolean
   target_profit_value?: number
-  target_profit_size?: 'full' | 'half'
+  target_profit_size?: TargetSize
   target_profit_is_pct?: boolean
   target_profit_buffer_ticks?: number
   breakeven_mode?: 'shift_sl' | 'limit_order'
   lock_profit_value?: number
   lock_profit_is_pct?: boolean
+  risk_free_target_price?: number   // RiskFreeTarget: at this price a stoploss goes to breakeven + charges + buffer
+  risk_free_buffer_ticks?: number
   entry_sl_price?: number          // auto-stoploss price for AutoStop entry
-  underlying_stoploss_size?: 'full' | 'half'
+  underlying_stoploss_size?: TargetSize
   underlying_sl_price?: number     // underlying price for UnderlyingStoploss
 }
 
@@ -564,6 +571,7 @@ export interface AdminTokensResponse {
 // ── Analysis types ──────────────────────────────────────────────────────────
 
 export interface SessionSummary {
+  created_date?: string | null // IST day the session was run (replay and stepwise can replay an older market date)
   practice?: { category: string; strategy: string } | null // a Strategy Practice run
   trading_style?: 'intraday'|'swing'; portfolio_id?:string; entry_date?:string|null;exit_date?:string|null;
   snapshot_session_ids?: string[]
@@ -577,6 +585,9 @@ export interface SessionSummary {
   instrument_type: string
   session_type: string
   strike: number | null
+  /** The session's own CE / PE strikes (options sessions; absent on an older backend). */
+  strike_ce?: number | null
+  strike_pe?: number | null
   expiry: string | null
   session_capital: number
   net_pnl: number
@@ -899,6 +910,15 @@ export interface GuardRailSettings {
   guardrail_maxentry_value?: number
   guardrail_mingap_enabled?: boolean
   guardrail_mingap_minutes?: number
+  guardrail_timing_enabled?: boolean
+  guardrail_timing_interval_min?: 3 | 5
+  guardrail_timing_window_secs?: 10 | 15 | 20 | 25 | 30
+  guardrail_labels_sim?: boolean
+  guardrail_labels_stepwise?: boolean
+  guardrail_labels_paper?: boolean
+  guardrail_labels_sim_since?: number // set by the server when the box is ticked
+  guardrail_labels_stepwise_since?: number
+  guardrail_labels_paper_since?: number
 }
 
 export interface GuardRailStatusResponse {
@@ -908,6 +928,20 @@ export interface GuardRailStatusResponse {
   cooldown_enabled: boolean
   consecutive_losses: number
   settings: GuardRailSettings
+  /** Live on / off of every guardrail that can be switched during the session (Phase 28). */
+  active?: Record<string, boolean>
+  block_rect?: BlockRect | null
+}
+
+/** The Block Rectangle box of a session (Phase 28): `active` turns false once a bar has closed outside it. */
+export interface BlockRect {
+  right: 'CE' | 'PE' | null
+  strike: number | null
+  expiry: string | null
+  price_min: number
+  price_max: number
+  interval_secs: number
+  active: boolean
 }
 
 // ── AI Helper types ─────────────────────────────────────────────────────────
@@ -1168,7 +1202,7 @@ const api = {
   async findStrikeByPrice(
     symbol: string, date: string, expiry: string, right: 'CE' | 'PE',
     maxPrice: number, referenceTime: string, historyMode: 'live' | 'replay' = 'replay', granularity?: 'minute',
-  ): Promise<{ strike: number; price: number; symbol: string; date: string; right: string }> {
+  ): Promise<{ strike: number; price: number; above_cap?: boolean; symbol: string; date: string; right: string }> {
     const params = new URLSearchParams({ symbol, date, expiry, right, max_price: String(maxPrice), reference_time: referenceTime, history_mode: historyMode })
     if (granularity) params.set('granularity', granularity)
     const url = `${BACKEND_URL}/api/data/options/find-strike-by-price?${params}`
@@ -1177,7 +1211,10 @@ const api = {
       const body = await res.json().catch(() => ({}))
       throw new Error(body?.detail || `Find strike failed: ${res.status}`)
     }
-    return res.json()
+    const found = await res.json()
+    // No strike within the search window is at or below the cap: the closest one was chosen (never ATM). Say so.
+    if (found?.above_cap) flashMessage(`Max Price ${right}: no strike at or below ${maxPrice}; using the closest, ${found.strike} at ${found.price}.`, 'info', 'Max Price')
+    return found
   },
 
   async startSimulation(req: SimulationStartRequest = {}): Promise<SimulationStartResponse> {
@@ -1503,7 +1540,7 @@ const api = {
     return res.json()
   },
 
-  async getWallet(date: string, sessionId?: string | null, mode?: 'paper' | 'sim', includeResetStatus = false): Promise<WalletResponse> {
+  async getWallet(date: string, sessionId?: string | null, mode?: 'paper' | 'sim' | 'stepwise', includeResetStatus = false): Promise<WalletResponse> {
     const qs = new URLSearchParams({ date })
     if (sessionId) qs.set('session_id', sessionId)
     if (mode) qs.set('mode', mode)
@@ -1526,7 +1563,7 @@ const api = {
     return res.json()
   },
 
-  async resetWallet(date: string, amount?: number, mode?: 'paper' | 'sim'): Promise<WalletResponse> {
+  async resetWallet(date: string, amount?: number, mode?: 'paper' | 'sim' | 'stepwise'): Promise<WalletResponse> {
     const res = await fetch(`${BACKEND_URL}/api/wallet/reset?${new URLSearchParams({ date, ...(mode ? { mode } : {}) })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ..._authHeaders() },
@@ -1685,6 +1722,31 @@ const api = {
     return response.json()
   },
 
+  /** Admin Holidays screen: the market holidays (built-in NSE list plus the admin's own) and the add / remove actions. */
+  holidayAdmin: {
+    async call(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<HolidayList> {
+      const res = await fetch(`${BACKEND_URL}/api/admin/holidays${path}`, {
+        method, signal: controlSignal(),
+        headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ..._authHeaders() },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const detail = await res.json().then(value => (typeof value?.detail === 'string' ? value.detail : '')).catch(() => '')
+        throw new ApiError(detail || 'Could not reach the holidays list', res.status)
+      }
+      return res.json()
+    },
+    list(): Promise<HolidayList> { return api.holidayAdmin.call('', 'GET') },
+    add(date: string, note: string): Promise<HolidayList> { return api.holidayAdmin.call('', 'POST', { date, note }) },
+    remove(date: string): Promise<HolidayList> { return api.holidayAdmin.call(`/${encodeURIComponent(date)}`, 'DELETE') },
+  },
+
+  async getAdminScripts(): Promise<Catalogue> {
+    const res = await fetch(`${BACKEND_URL}/api/admin/scripts`, { headers: _authHeaders() })
+    if (!res.ok) throw new ApiError('Could not load the scripts catalogue', res.status)
+    return res.json()
+  },
+
   async getAdminTokens(): Promise<AdminTokensResponse> {
     const res = await fetch(`${BACKEND_URL}/api/admin/tokens`, {
       headers: _authHeaders(),
@@ -1713,6 +1775,8 @@ const api = {
     endDate?: string
     instrumentType?: string
     sessionType?: string
+    createdFrom?: string // run-on day (IST), inclusive
+    createdTo?: string
   } = {}): Promise<SessionSummary[]> {
     const params = new URLSearchParams({include_shared:'true'})
     if(opts.tradingStyle)params.set('trading_style',opts.tradingStyle)
@@ -1722,6 +1786,8 @@ const api = {
     if (opts.endDate) params.set('end_date', opts.endDate)
     if (opts.instrumentType) params.set('instrument_type', opts.instrumentType)
     if (opts.sessionType) params.set('session_type', opts.sessionType)
+    if (opts.createdFrom) params.set('created_from', opts.createdFrom)
+    if (opts.createdTo) params.set('created_to', opts.createdTo)
     const res = await fetch(`${BACKEND_URL}/api/analysis/sessions?${params}`, {
       headers: _authHeaders(),
     })
@@ -1869,7 +1935,7 @@ const api = {
     if (!res.ok) throw new Error(`Cancel strategy failed: ${res.status}`)
   },
 
-  async updateStrategySize(strategy_id: string, session_id: string, target_profit_size: 'full' | 'half'): Promise<void> {
+  async updateStrategySize(strategy_id: string, session_id: string, target_profit_size: TargetSize): Promise<void> {
     const res = await fetch(`${BACKEND_URL}/api/strategies/${strategy_id}/size`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', ..._authHeaders() },
       body: JSON.stringify({ session_id, target_profit_size }),
@@ -2141,6 +2207,39 @@ const api = {
       throw new Error(data.detail || `Block failed: ${res.status}`)
     }
     return res.json()
+  },
+
+  /** Switch guardrails on or off for this session only; the saved settings are not changed. Returns the live flags. */
+  async setSessionGuardrails(session_id: string, guardrails: Record<string, boolean>): Promise<Record<string, boolean>> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/session`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, guardrails }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Guardrail change failed: ${res.status}`)
+    }
+    return (await res.json()).active
+  },
+
+  /** Draw the Block Rectangle: refuse orders until a bar on the drawn chart closes outside the box. Replaces the previous box. */
+  async setBlockRect(session_id: string, body: { right: 'CE' | 'PE' | null; strike: number | null; expiry: string | null; price_min: number; price_max: number; interval_secs: number }): Promise<BlockRect> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/block-rect`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, ...body }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Block rectangle failed: ${res.status}`)
+    }
+    return (await res.json()).block_rect
+  },
+
+  async clearBlockRect(session_id: string): Promise<void> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/block-rect?session_id=${encodeURIComponent(session_id)}`, { method: 'DELETE', headers: _authHeaders() })
+    if (!res.ok) throw new Error(`Could not remove the block: ${res.status}`)
   },
 
   async getGuardRailStatus(session_id: string): Promise<GuardRailStatusResponse> {

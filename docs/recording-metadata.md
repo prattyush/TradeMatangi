@@ -51,6 +51,15 @@ The recording stops by itself 10 seconds after every session on the recorded scr
 - The check lives in `SessionEndWatcher` (`shared/recordingMeta.ts`) and is fed by the same once-a-second sampler, inside the same try/catch, so it cannot affect trading.
 - Dev only (2026-11-09). Recordings made on a `preprod` build do not stop by themselves until this reaches `preprod`; press Stop recording as before.
 
+## Start recording with the session (setting)
+Settings > Analytics (website, webapp) or Settings > Analytics (Windows app): **Start screen recording when a session starts** (`auto_start_recording`, off by default, saved with the user's settings). When on, pressing **Start** (sim, stepwise, paper or real) starts the recording as the first thing the handler does, before any network call, because the browser only opens the screen-share picker for a recent click (a few seconds). The **picker still opens each time**: the user chooses the screen or window, so "automatic" means no REC button, not no choice.
+- Only the screen that pressed Start records (a companion screen in the Windows app does not), and only the first session of a screen: adding a session to a group, or Start while a recording is already running, leaves the recording alone.
+- If the session does not start (an error, a cancelled start), the recording is stopped again if the picker was already answered; one still showing is dismissed by the user.
+- If the browser refuses or the picker is dismissed, the usual error line says "Recording did not start with the session. Use the record button to start it."; the session itself is not affected.
+- Strategy Practice runs and session restore / re-attach do not start a recording.
+- The automatic stop after the session ends (above) applies as usual.
+- Needs HTTPS or localhost like the manual button. In the Windows app the picker comes from the WebView; test it on Windows first.
+
 ## Limits
 - A recording covers the session shown on the screen where it was started. Pop-out windows and other linked sessions are not sampled.
 - Chrome may ask once to allow multiple downloads.

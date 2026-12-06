@@ -78,6 +78,8 @@ const bundle = { access_token: 'access-token-1', refresh_token: 'refresh-token-1
 /** Stand in for the TradeMatangi server on the given hosts (the app talks to an absolute https URL). */
 export async function mockServer(page: Page, hosts: string[] = ['tradematangi.co.in']): Promise<MockServer> {
   const state: MockServer = { requests: [], rejectLogin: false, oldServer: false, google: { known: true, reject: false }, swing: newSwingState(), browsePages: [], browseMore: true, analysis: newAnalysisState(), live: { starts: [], puts: [], stops: [], eventRequests: [], nextId: 1 } }
+  // The mock data is fixed in November 2026; the app's "last 30 days" and similar windows read the real clock, so pin "today" to the day after the data.
+  await page.clock.setFixedTime(new Date('2026-11-10T06:00:00Z'))
   const answer = (route: Route, status: number, body?: unknown) =>
     route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 

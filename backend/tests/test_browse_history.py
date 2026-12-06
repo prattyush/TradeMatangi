@@ -194,6 +194,34 @@ def test_daily_is_one_call_and_the_next_page_is_cached(fetch):
     assert len(fetch.calls) == 1
 
 
+def test_ten_minute_buckets_sit_on_clock_boundaries(fetch):
+    page = bh.page("NIFTY", 10, ANCHOR, days=1)
+    assert page["interval"] == 10
+    assert all(c["time"] % 600 == 0 for c in page["candles"])
+    assert page["candles"][0]["time"] == int(pd.Timestamp("2026-10-09 09:10:00", tz="UTC").timestamp())  # 09:15 falls in the 09:10 bucket
+
+
+def test_week_is_monday_start_bars_from_the_daily_file_in_one_page(fetch):
+    page = bh.page("NIFTY", bh.WEEK, ANCHOR)
+    assert page["interval"] == bh.WEEK and page["more"] is False
+    assert [call[3] for call in fetch.calls] == [True] and len(fetch.calls) == 1   # the daily file, one provider call
+    times = [c["time"] for c in page["candles"]]
+    assert times == sorted(times) and len(times) > 90                                # about two years of weeks
+    assert all(pd.Timestamp(t, unit="s").weekday() == 0 and t % 86400 == 0 for t in times)  # Monday midnight (IST-as-UTC)
+    last = page["candles"][-1]
+    assert last["time"] == int(pd.Timestamp("2026-10-05").tz_localize("UTC").timestamp())   # the week of Friday 9 Oct, which is complete
+    # The week's figures are the first open, highest high, lowest low, last close, summed volume of its trading days (rows() gives 100/102/99/101, volume 10).
+    assert (last["open"], last["high"], last["low"], last["close"], last["volume"]) == (100.0, 102.0, 99.0, 101.0, 50.0)
+    assert page["partial"] is False                                                     # TODAY is Monday 12 Oct, a new week; the anchor week is finished
+    assert bh.page("NIFTY", bh.WEEK, ANCHOR, before=page["before"]) ["candles"] == []   # nothing older to ask for
+
+
+def test_the_week_in_progress_is_marked_partial(fetch, monkeypatch):
+    monkeypatch.setattr(swing_market, "today", lambda: "2026-10-09")
+    page = bh.page("NIFTY", bh.WEEK, date(2026, 10, 9))
+    assert page["partial"] is True
+
+
 def test_files_are_shared_with_minute_history_and_never_second_level(fetch, tmp_path):
     bh.page("NIFTY", 3, ANCHOR, days=1)
     calls = len(fetch.calls)

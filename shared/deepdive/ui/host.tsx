@@ -23,6 +23,8 @@ export interface DiveChartProps {
   pickHint?: string
   /** Epoch seconds (the chart clock) to centre the chart on, e.g. a trade's entry; absent = the whole day as before. */
   focusTime?: number
+  /** The Underlying chart offers Day and Week (a view only; marking needs a minute interval). */
+  dayWeek?: boolean
 }
 
 /**

@@ -672,6 +672,76 @@ for(const drawing of [
   expect(await page.evaluate(()=>(window as any).invalidRemovals)).toBe(0);
 });
 
+test('Lightweight trading chart: click a pending order line or a strategy line, Shift, click the new price', async ({page})=>{
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/tests/phase22/harness.html');
+  await page.waitForSelector('.website-kline canvas');
+  // Reach the real series (no test interface in production code) to turn a price into a pixel row.
+  await page.evaluate(async()=>{
+    const url=performance.getEntriesByType('resource').find(r=>/deps\/lightweight-charts/.test(r.name))!.name;
+    const {createChart}=await import(/* @vite-ignore */ url);
+    const element=document.createElement('div');document.body.append(element);
+    const chart=createChart(element,{width:10,height:10});
+    const proto=Object.getPrototypeOf(chart),add=proto.addCandlestickSeries;
+    proto.addCandlestickSeries=function(...args:any[]){const s=add.apply(this,args);(window as any).candleSeries=s;return s};
+    chart.remove();element.remove();
+  });
+  await page.evaluate(()=>(window as any).switchRenderer('lightweight'));
+  await page.waitForSelector('.tv-lightweight-charts');
+  await page.waitForFunction(()=>((window as any).lastCandles?.length??0)>0);
+  await page.evaluate(()=>(window as any).setProps({
+    strategyPaneActive:true,strategyPosition:{symbol:'NIFTY',side:'LONG',quantity:50,avg_entry_price:100,entry_commission:1},
+    targetProfitStrategies:[{strategy_id:'s1',strategy_type:'TargetProfit',status:'RUNNING',symbol:'NIFTY',right:null,target_profit_value:107.5,target_profit_is_pct:false,target_profit_size:'full'}],
+    onStrategyDrag:async(id:string,price:number)=>{(window as any).strategyShifts=[...((window as any).strategyShifts??[]),{id,price}]},
+  }));
+  const rect=await page.locator('.tv-lightweight-charts').boundingBox();
+  const row=(price:number)=>page.evaluate((p)=>(window as any).candleSeries.priceToCoordinate(p) as number,price);
+  const click=async(price:number)=>{
+    const y=await row(price);
+    await page.mouse.move(rect!.x+160,rect!.y+y,{steps:4});
+    await page.waitForTimeout(150);
+    await page.mouse.down();await page.waitForTimeout(40);await page.mouse.up();
+    await page.waitForTimeout(250);
+  };
+  const patches=()=>page.evaluate(()=>(window as any).requests.filter((r:any)=>r.method==='PATCH'));
+
+  // The pending SELL limit at 105: click picks it, Escape drops it.
+  await click(105);
+  const bar=page.getByRole('toolbar',{name:/Sell L 105.00 selected/});
+  await expect(bar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  expect(await patches()).toHaveLength(0);
+
+  // Pick, Shift, click 109: one PATCH with the new limit price (a multiple of the 0.05 tick), and the broker book is read back.
+  await click(105);
+  await bar.getByRole('button',{name:'Shift'}).click();
+  await expect(page.getByText('click the new price')).toBeVisible();
+  await click(109);
+  await expect.poll(async()=>(await patches()).length).toBe(1);
+  const sent=(await patches())[0].body;
+  expect(Math.abs(sent.limit_price-109)).toBeLessThan(0.6);
+  expect(Math.round(sent.limit_price*100)%5).toBe(0);
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+
+  // The strategy target line at 107.5: pick, Shift, click: the strategy price is updated through the host, snapped to 0.05.
+  await click(107.5);
+  const strategyBar=page.getByRole('toolbar',{name:/Target 107.50 selected/});
+  await expect(strategyBar).toBeVisible();
+  await strategyBar.getByRole('button',{name:'Shift'}).click();
+  await click(103);
+  await expect.poll(()=>page.evaluate(()=>(window as any).strategyShifts?.length??0)).toBe(1);
+  const shifted=await page.evaluate(()=>(window as any).strategyShifts[0]);
+  expect(shifted.id).toBe('s1');
+  expect(Math.abs(shifted.price-103)).toBeLessThan(0.6);
+  expect(Math.round(shifted.price*100)%5).toBe(0);
+
+  // Empty chart picks nothing.
+  await click(101);
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('one collapsible tools panel controls only the active KLine chart', async ({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('/tests/phase22/harness.html');await page.waitForSelector('.website-kline canvas');

@@ -178,6 +178,7 @@ export default function TradePanel({
         <PendingLabelPanel
           sessionId={sessionId!}
           pendingExitLabels={pendingExitLabels}
+          hideAmounts={milestones}
           openLegs={openLegs}
           savedEntryRtKeys={savedEntryRtKeys}
           onSaveEntry={onSaveEntry!}

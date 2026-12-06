@@ -29,6 +29,8 @@
 /* Cells of the neighbouring months keep their grid slot (display:none would slide the whole month left) and only disappear. */
 .dd-cal-cell[hidden] { display: flex; visibility: hidden; }
 .dd-cal-cell.off { opacity: .35; }
+.dd-cal-cell.holiday { opacity: 1; background: #2a1c1c; border-color: #4a2a2a; }
+.dd-cal-cell.holiday .dd-cal-day { color: #f87171; opacity: .6; text-decoration: line-through; cursor: not-allowed; }
 .dd-cal-cell.marked { background: #172033; border-color: #2c3b57; }
 .dd-cal-cell.selected { border-color: #60a5fa; }
 .dd-cal-day { background: none; border: none; color: #e5e7eb; font-size: 13px; padding: 0 6px; cursor: pointer; }

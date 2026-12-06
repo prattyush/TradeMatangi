@@ -1,4 +1,5 @@
 import { createDesktopBehaviorApi } from './behaviorApi'
+import type { TargetSize } from '../../shared/charts/targetSize'
 import { DEFAULT_MAX_LOSS_PCT, DEFAULT_MAX_WIN_PCT, pnlMilestone } from '../../shared/pnlMilestone'
 import { useRiskSwitch } from '../../shared/useRiskSwitch'
 import BehaviorManagerModal from '../../shared/analysis/behavior/BehaviorManagerModal'
@@ -15,7 +16,7 @@ import { browserSwingSubscribe } from "../../shared/swingStream";
 import { nativeSwingSubscribe } from "./swingStream";
 import { recordFeedReceipt, startPerformanceDiagnostics } from '../../frontend/src/services/performanceDiagnostics'
 import NotificationCenter, { NotificationIcon, type HistoryRequest } from "../../shared/NotificationCenter"
-import { flashError, setNotificationAccount } from "../../shared/notifications"
+import { flashError, flashGuardrail, flashMessage, setNotificationAccount } from "../../shared/notifications"
 import KotakLoginDialog from './KotakLoginDialog'
 import {updateDayScreens,pinnedSwingPortfolio} from './swingScreens'
 import SwingWindow from './SwingWindow'
@@ -30,10 +31,13 @@ import { desktopRecordingSessions } from "../../shared/recordingClocks"
 import { requiredContracts, primaryLinkedScreen } from "./sessionContracts"
 import { premiumPresetsFor } from '../../shared/optionPremiumPresets'
 import { metadataQuery } from './optionMetadata'
+import { tileHistoryAllowed } from '../../shared/charts/historyTools'
 import { BoundedHistoryCache, browseCandles, browseHistoryPath, browseHorizonDays, mergeHistory, oldestDate, type BrowseHistoryPage, type UnderlyingHistoryPage } from './historyPaging'
 import { strategySettingsPayload, settingsWalletContext } from './settingsFields'
 import { accountSettingsRequest } from './desktopSettingsRequest'
 import { parseGuardrailError } from './guardrailFeedback'
+import GuardrailMenu from '../../shared/GuardrailMenu'
+import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import { DesktopSettingsModal, type ChartSettings } from './DesktopSettingsModal'
 import { ToolbarIcon } from './ToolbarIcon'
 import { ToolbarActionButton } from './ToolbarActionButton'
@@ -42,8 +46,10 @@ import { TradingSseDecoder, TradingStreamController, TradingStreamDrain, Trading
 import { bounded, createWindowCloser, controlledScreens, SAVE_TIMEOUT_MS, journalKey, recoverState, type RecoveryJournal } from './windowLifecycle'
 import { StepInput } from './StepInput'
 import { availableExitQuantity, isStopOrder, orderBusy, orderPosition } from './orderEditing'
-import { retainedPanes, compactLayout, type PreparedSession } from './sessionPreparation'
+import { retainedPanes, aboveCapNotices, compactLayout, type PreparedSession } from './sessionPreparation'
 import { practiceTiles, type PracticeLaunch } from './tools/practice/launch'
+import { patternName } from '../../shared/analysis/patternName'
+import { tradeOutcome, type TradeOutcomeTone } from '../../shared/tradeOutcome'
 import { snapStartTime } from '../../shared/practice/model'
 import { FloatingOrderWindow, type FloatingOrderDraft } from './FloatingOrderWindow'
 import { ticketSizingPayload, ticketSizingLabel, switchTicketSizing, ticketQuantityTiers, TICKET_SIZING_CHOICES } from './ticketSizing'
@@ -56,8 +62,9 @@ import { ChartTile } from './ChartTile'
 import { replayCandles } from './chartState'
 import { shouldConsumeDrawingCommand } from './drawingState'
 import type { Candle, DesktopOrder, DesktopPosition, DesktopTrade, DesktopTradingSnapshot } from './contracts'
-import { aggregateLiveTileCandles, appendLiveTick, reconcileLiveTicks } from './liveCandles'
-import { LiveEventJournal, applyLiveStreamPayloadToSnapshot, sameLiveTileConfiguration, type LiveSnapshot, type LiveTileState } from './liveStreamState'
+import { TileErrorBoundary } from './TileErrorBoundary'
+import { aggregateLiveTileCandles, appendLiveTick, reconcileLiveTicks, sanitizeCandles } from './liveCandles'
+import { LiveEventJournal, applyLiveStreamPayloadToSnapshot, cleanLiveSnapshot, sameLiveTileConfiguration, type LiveSnapshot, type LiveTileState } from './liveStreamState'
 import { isDesktopTradingSnapshot } from './paperTradingState'
 import { shouldShowMessage, useDismissMessage } from './useDismissMessage'
 import { mergeScreenDraft, screenContentKey, type ScreenDraft } from './screenConflict'
@@ -65,6 +72,7 @@ import { enqueueScreenSave, saveScreenRecord } from './screenSave'
 
 const DesktopAnalysis = lazy(() => import('./DesktopAnalysis'))
 const ToolsView = lazy(() => import('./tools/ToolsView'))
+const TileHistoryView = lazy(() => import('./TileHistoryView'))
 
 interface HistoricalPage { candles: Candle[]; available?: boolean; unavailable_reason?: string }
 interface Instrument { symbol: string; display_name: string; exchange: string; chart_type?: string; option_eligible: boolean; supported_intervals: number[] }
@@ -105,9 +113,9 @@ interface DrawingAction { id: number; action: 'delete' | 'hide' | 'lock' }
 type DrawingMode = 'once' | 'repeat'
 type ConversionTarget = 'LIMIT' | 'STOPLOSS' | 'TARGET'
 type ChartOrderType = 'MARKET' | 'TARGET_PERCENT' | 'LIMIT' | 'TARGET' | 'AUTO_STOP' | 'AUTO_STOP_LIMIT'
-type OrderAction = 'FILL_MISSING_SL' | 'USE_SL_BUY' | 'USE_SL_SELL' | 'BULK_LIMIT' | 'BULK_MOVE_SL' | 'START_TARGET_PROFIT' | 'START_TARGET_PROFIT_HALF' | 'START_UNDERLYING_TARGET_HALF' | 'START_LOCK_PROFIT' | 'START_AGGRESSIVE_SL' | 'START_BREAKEVEN' | 'START_UNDERLYING_TARGET' | 'START_UNDERLYING_SL' | 'START_UNDERLYING_SL_HALF'
+type OrderAction = 'FILL_MISSING_SL' | 'USE_SL_BUY' | 'USE_SL_SELL' | 'BULK_LIMIT' | 'BULK_MOVE_SL' | 'START_TARGET_PROFIT' | 'START_RISK_FREE_TARGET' | 'START_TARGET_PROFIT_HALF' | 'START_TARGET_PROFIT_3Q' | 'START_UNDERLYING_TARGET_HALF' | 'START_UNDERLYING_TARGET_3Q' | 'START_LOCK_PROFIT' | 'START_AGGRESSIVE_SL' | 'START_BREAKEVEN' | 'START_UNDERLYING_TARGET' | 'START_UNDERLYING_SL' | 'START_UNDERLYING_SL_HALF' | 'START_UNDERLYING_SL_3Q'
 interface TradeTicket { tile: TileConfig; side: 'BUY' | 'SELL'; slPrice: number; orderType: ChartOrderType | null; anchor: { x: number; y: number }; sizeKey?: string; sessionId: string; settings: DesktopTradingSnapshot['settings'] }
-interface UnderlyingStrategyTicket { targetProfitSize?: 'full' | 'half'; strategyType: 'UnderlyingTargetProfit' | 'UnderlyingStoploss'; price: number; anchor: { x: number; y: number } }
+interface UnderlyingStrategyTicket { targetProfitSize?: TargetSize; strategyType: 'UnderlyingTargetProfit' | 'UnderlyingStoploss'; price: number; anchor: { x: number; y: number } }
 type PricePickAction = { label?: string; orderId?: string; conversion?: ConversionTarget; ticket?: TradeTicket; missingSl?: { tile: TileConfig; requestId: string; quantity: number }; draft?: { tileId: string; contractKey: string; sessionId: string; apply: (price: number) => void } }
 type DesktopMode = 'Browse' | 'Paper' | 'Real' | 'Replay' | 'Stepwise'
 const isHistoricalTradingMode = (value: string) => value === 'Stepwise' || value === 'Replay'
@@ -260,7 +268,10 @@ export function DesktopOpenOrders({ orders, onUpdate, onCancel, onSplit, lotSize
   return <section className="desktop-open-orders"><strong>Open Orders ({orders.length})</strong>{orders.length === 0 && <span>No pending orders</span>}{orders.map(order => <div className="desktop-open-order" key={order.order_id}><span>{order.symbol}{order.strike ? ` ${order.strike}${order.right ?? ''}` : ''}</span>{order.split_operation && ['prepared', 'modifying', 'submitting', 'unknown', 'failed'].includes(order.split_operation.state) && <small role="status">{order.split_operation.message ?? 'Split pending broker confirmation; refresh broker orders'}</small>}<span>{order.side} · {order.is_stoploss ? 'SL' : order.order_type} · {order.quantity} @ {(order.order_type === 'LIMIT' ? order.limit_price : order.trigger_price).toFixed(2)}</span>{!readOnly && (editing === order.order_id ? <div className="desktop-order-edit"><label>Price<div className="desktop-order-price-controls"><StepInput aria-label="Order price" onClick={() => onPickPrice?.(order, value => setPrice(value.toFixed(2)))} min={0.01} step={0.25} value={price} onValue={value => { onCancelPick?.(); setPrice(value) }} disabled={busy} /><button type="button" aria-label="Pick order edit price on chart" title="Click a price on this order's chart" disabled={busy || !onPickPrice} onClick={() => onPickPrice?.(order, value => setPrice(value.toFixed(2)))}>⊕</button><button type="button" title="Use last traded price" aria-label="Use LTP for order edit" disabled={busy || !(Number(priceForOrder?.(order)) > 0)} onClick={() => { onCancelPick?.(); setPrice(Number(priceForOrder?.(order)).toFixed(2)) }}>LTP</button></div></label>{isStopOrder(order) && <label>Qty<StepInput aria-label="Order quantity" min={order.right ? lotSize : 1} step={order.right ? lotSize : 1} max={availableExitQuantity(order, orderPosition(order, snapshot), orders, order.order_id) + (order.broker_filled_quantity ?? 0)} value={quantity} onValue={setQuantity} disabled={busy} /><small>lot {order.right ? lotSize : 1} · max {availableExitQuantity(order, orderPosition(order, snapshot), orders, order.order_id) + (order.broker_filled_quantity ?? 0)}</small></label>}<button className="order-icon-button" aria-label="Save order edits" title="Save order edits" disabled={busy} onClick={() => void save(order)}>✓</button><button className="order-icon-button" aria-label="Cancel order edits" title="Cancel order edits" disabled={busy} onClick={() => setEditing(null)}>✕</button></div> : <div className="desktop-order-actions"><button disabled={busy || orderBusy(order)} onClick={() => beginEdit(order)}>Edit</button><button className="order-icon-button" aria-label="Split order" title="Split into two orders in whole lots" disabled={busy || (order.quantity - (order.broker_filled_quantity ?? 0)) < 2 * (order.right ? Math.max(1, lotSize) : 1) || ['prepared', 'modifying', 'submitting', 'unknown'].includes(order.split_operation?.state ?? '') || ['queued', 'modifying', 'cancelling', 'replacing', 'unknown'].includes(order.broker_conversion?.state ?? '')} onClick={() => void split(order)}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 14V9L3 4M8 9l5-5M1 4h4V0M11 0v4h4" /></svg></button><button disabled={busy} onClick={() => void cancel(order)}>Cancel</button><button disabled={busy} title="Force cancel (bypass broker confirmation)" onClick={() => forceCancel(order)}>Force Cancel</button></div>)}</div>)}{error && <small role="alert">{error}</small>}</section>
 }
 
-function WorkspaceToolPanel({ toolsCollapsed, setToolsCollapsed, snapshot, tiles, activeTileId, setActiveTileId, activeTileLabel, activePosition, sessionCapital, positionMarginRate, indicators, toggleIndicator, clearIndicators, sendDrawing, sendDrawingAction, activeDrawingTool, drawingMode, setDrawingMode, tradeHistoryCount, onOpenTradeHistory, labelState, labelMetadata, labelMetadataStatus, labelMetadataError, onReloadLabelMetadata, onSaveTradeLabel, behaviorApi, strategies, onCancelStrategy, onUpdateStrategyPrice, onUpdateStrategySize, tradingActive, ordersReadOnly, openOrders, orderLotSize, onSplitOrder, onUpdateOrder, onCancelOrder, priceForOrder, onPickPrice, onCancelPick }: { toolsCollapsed: boolean; setToolsCollapsed: (value: boolean) => void; snapshot: DesktopTradingSnapshot | null; tiles: TileConfig[]; activeTileId: string; setActiveTileId: (tileId: string) => void; activeTileLabel: string; activePosition: DesktopPosition | null; sessionCapital: number; positionMarginRate: number; indicators: string[]; toggleIndicator: (name: string) => void; clearIndicators: () => void; sendDrawing: (tool: string) => void; sendDrawingAction: (action: DrawingAction['action']) => void; activeDrawingTool: string | null; drawingMode: DrawingMode; setDrawingMode: (mode: DrawingMode) => void; tradeHistoryCount: number; onOpenTradeHistory: () => void; labelState: DesktopTradeLabelState | null; labelMetadata: DesktopLabelMetadata; labelMetadataStatus: DesktopLabelMetadataStatus; labelMetadataError: string; onReloadLabelMetadata: () => void; onSaveTradeLabel: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void>; behaviorApi: BehaviorApi; strategies: DesktopTradingSnapshot['strategies']; onCancelStrategy: (strategyId: string) => void; onUpdateStrategySize: (strategyId: string, size: 'full' | 'half') => void; onUpdateStrategyPrice: (strategyId: string, currentPrice: number) => void; tradingActive: boolean; ordersReadOnly: boolean; openOrders: DesktopOrder[]; orderLotSize: number; onSplitOrder: (order: DesktopOrder, operationId: string) => Promise<void>; onUpdateOrder: (order: DesktopOrder, price: number, quantity: number) => Promise<void>; onCancelOrder: (order: DesktopOrder, force?: boolean) => Promise<void>; priceForOrder: (order: DesktopOrder) => number; onPickPrice: (order: DesktopOrder, apply: (price: number) => void) => void; onCancelPick: () => void }) {
+/** The class of a P&L text: green, red, or the default colour for a flat trade. */
+const outcomeClass = (tone: TradeOutcomeTone) => tone === 'win' ? 'trade-buy' : tone === 'loss' ? 'trade-sell' : ''
+
+function WorkspaceToolPanel({ toolsCollapsed, setToolsCollapsed, snapshot, tiles, activeTileId, setActiveTileId, activeTileLabel, activePosition, sessionCapital, positionMarginRate, indicators, toggleIndicator, clearIndicators, sendDrawing, sendDrawingAction, activeDrawingTool, drawingMode, setDrawingMode, tradeHistoryCount, onOpenTradeHistory, hideAmounts, labelState, labelMetadata, labelMetadataStatus, labelMetadataError, onReloadLabelMetadata, onSaveTradeLabel, behaviorApi, strategies, onCancelStrategy, onUpdateStrategyPrice, onUpdateStrategySize, tradingActive, ordersReadOnly, openOrders, orderLotSize, onSplitOrder, onUpdateOrder, onCancelOrder, priceForOrder, onPickPrice, onCancelPick }: { toolsCollapsed: boolean; setToolsCollapsed: (value: boolean) => void; snapshot: DesktopTradingSnapshot | null; tiles: TileConfig[]; activeTileId: string; setActiveTileId: (tileId: string) => void; activeTileLabel: string; activePosition: DesktopPosition | null; sessionCapital: number; positionMarginRate: number; indicators: string[]; toggleIndicator: (name: string) => void; clearIndicators: () => void; sendDrawing: (tool: string) => void; sendDrawingAction: (action: DrawingAction['action']) => void; activeDrawingTool: string | null; drawingMode: DrawingMode; setDrawingMode: (mode: DrawingMode) => void; tradeHistoryCount: number; hideAmounts?: boolean; onOpenTradeHistory: () => void; labelState: DesktopTradeLabelState | null; labelMetadata: DesktopLabelMetadata; labelMetadataStatus: DesktopLabelMetadataStatus; labelMetadataError: string; onReloadLabelMetadata: () => void; onSaveTradeLabel: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void>; behaviorApi: BehaviorApi; strategies: DesktopTradingSnapshot['strategies']; onCancelStrategy: (strategyId: string) => void; onUpdateStrategySize: (strategyId: string, size: TargetSize) => void; onUpdateStrategyPrice: (strategyId: string, currentPrice: number) => void; tradingActive: boolean; ordersReadOnly: boolean; openOrders: DesktopOrder[]; orderLotSize: number; onSplitOrder: (order: DesktopOrder, operationId: string) => Promise<void>; onUpdateOrder: (order: DesktopOrder, price: number, quantity: number) => Promise<void>; onCancelOrder: (order: DesktopOrder, force?: boolean) => Promise<void>; priceForOrder: (order: DesktopOrder) => number; onPickPrice: (order: DesktopOrder, apply: (price: number) => void) => void; onCancelPick: () => void }) {
   const hasPosition = Boolean(activePosition && activePosition.side !== 'FLAT' && activePosition.quantity > 0)
   const walletPct = hasPosition && sessionCapital > 0 ? (activePosition!.quantity * activePosition!.avg_entry_price * positionMarginRate / sessionCapital) * 100 : null
   return <aside className="tool-panel" aria-label="Chart tools">
@@ -269,17 +280,17 @@ function WorkspaceToolPanel({ toolsCollapsed, setToolsCollapsed, snapshot, tiles
     <button className="panel-clear tools-disclosure" aria-expanded={!toolsCollapsed} onClick={() => setToolsCollapsed(!toolsCollapsed)}>{toolsCollapsed ? '▸' : '▾'} Draw / Indicators</button>
     {!toolsCollapsed && <><section><strong>Draw</strong><div className="segmented"><button className={drawingMode === 'once' ? 'active' : ''} aria-pressed={drawingMode === 'once'} onClick={() => setDrawingMode('once')}>Once</button><button className={drawingMode === 'repeat' ? 'active' : ''} aria-pressed={drawingMode === 'repeat'} onClick={() => setDrawingMode('repeat')}>Repeat</button></div><div className="tool-grid icon-tool-grid">{drawingTools.map(item => <button key={item.tool} className={`tool-icon ${activeDrawingTool === item.tool ? 'active' : ''}`} aria-label={item.label} aria-pressed={activeDrawingTool === item.tool} data-tooltip={item.label} title={item.label} onClick={() => sendDrawing(item.tool)}>{item.icon}</button>)}</div><div className="tool-actions icon-actions"><button className="tool-icon" aria-label="Lock selected drawing" data-tooltip="Lock selected drawing" title="Lock selected drawing" onClick={() => sendDrawingAction('lock')}>🔒</button><button className="tool-icon" aria-label="Hide selected drawing" data-tooltip="Hide selected drawing" title="Hide selected drawing" onClick={() => sendDrawingAction('hide')}>◌</button><button className="tool-icon" aria-label="Delete selected drawing" data-tooltip="Delete selected drawing" title="Delete selected drawing" onClick={() => sendDrawingAction('delete')}>⌫</button></div></section>
     <section><strong>Indicators</strong><div className="tool-grid">{allIndicators.map(name => <button key={name} className={indicators.includes(name) ? 'active' : ''} aria-pressed={indicators.includes(name)} onClick={() => toggleIndicator(name)}>{indicatorLabel(name)}</button>)}</div></section></>}
-    {tradingActive && <section><strong>Trading</strong><button className="panel-clear history-tool-button" title="Trade history" aria-label="Trade history" onClick={onOpenTradeHistory}>History {tradeHistoryCount ? `(${tradeHistoryCount})` : ''}</button><DesktopOpenOrders orders={openOrders} lotSize={orderLotSize} snapshot={snapshot} onSplit={onSplitOrder} readOnly={ordersReadOnly} onUpdate={onUpdateOrder} onCancel={onCancelOrder} priceForOrder={priceForOrder} onPickPrice={onPickPrice} onCancelPick={onCancelPick} />{labelState && <DesktopLabelPanel key={snapshot?.session.session_id} state={labelState} metadata={labelMetadata} metadataStatus={labelMetadataStatus} metadataError={labelMetadataError} onReloadMetadata={onReloadLabelMetadata} onSave={onSaveTradeLabel} behaviorApi={behaviorApi} sessionId={snapshot?.session.session_id ?? ''} />}{strategies.length > 0 && <div className="desktop-strategy-list"><strong>Running strategies</strong>{strategies.map(strategy => <div className="desktop-strategy-row" key={strategy.strategy_id}><span>{strategy.strategy_type} {strategy.right ?? ''}{strategy.strike ? ` ${strategy.strike}` : ''}{strategy.price ? ` @${strategy.price.toFixed(2)}` : ''}</span>{(strategy.strategy_type === 'TargetProfit' || strategy.strategy_type === 'UnderlyingTargetProfit' || strategy.strategy_type === 'UnderlyingStoploss') && <select aria-label="Edit take profit size" value={strategy.target_profit_size ?? 'full'} onChange={event => onUpdateStrategySize(strategy.strategy_id, event.target.value as 'full' | 'half')}><option value="full">Full</option><option value="half">Half</option></select>}{strategy.price !== undefined && strategy.price !== null && <button onClick={() => onUpdateStrategyPrice(strategy.strategy_id, strategy.price ?? 0)}>Move</button>}<button onClick={() => onCancelStrategy(strategy.strategy_id)}>Cancel</button></div>)}</div>}</section>}
+    {tradingActive && <section><strong>Trading</strong><button className="panel-clear history-tool-button" title="Trade history" aria-label="Trade history" onClick={onOpenTradeHistory}>History {tradeHistoryCount ? `(${tradeHistoryCount})` : ''}</button><DesktopOpenOrders orders={openOrders} lotSize={orderLotSize} snapshot={snapshot} onSplit={onSplitOrder} readOnly={ordersReadOnly} onUpdate={onUpdateOrder} onCancel={onCancelOrder} priceForOrder={priceForOrder} onPickPrice={onPickPrice} onCancelPick={onCancelPick} />{labelState && <DesktopLabelPanel key={snapshot?.session.session_id} hideAmounts={hideAmounts} state={labelState} metadata={labelMetadata} metadataStatus={labelMetadataStatus} metadataError={labelMetadataError} onReloadMetadata={onReloadLabelMetadata} onSave={onSaveTradeLabel} behaviorApi={behaviorApi} sessionId={snapshot?.session.session_id ?? ''} />}{strategies.length > 0 && <div className="desktop-strategy-list"><strong>Running strategies</strong>{strategies.map(strategy => <div className="desktop-strategy-row" key={strategy.strategy_id}><span>{strategy.strategy_type} {strategy.right ?? ''}{strategy.strike ? ` ${strategy.strike}` : ''}{strategy.price ? ` @${strategy.price.toFixed(2)}` : ''}</span>{(strategy.strategy_type === 'TargetProfit' || strategy.strategy_type === 'UnderlyingTargetProfit' || strategy.strategy_type === 'UnderlyingStoploss') && <select aria-label="Edit take profit size" value={strategy.target_profit_size ?? 'full'} onChange={event => onUpdateStrategySize(strategy.strategy_id, event.target.value as TargetSize)}><option value="full">Full</option><option value="half">Half</option><option value="three_quarter">3/4</option></select>}{strategy.price !== undefined && strategy.price !== null && <button onClick={() => onUpdateStrategyPrice(strategy.strategy_id, strategy.price ?? 0)}>Move</button>}<button onClick={() => onCancelStrategy(strategy.strategy_id)}>Cancel</button></div>)}</div>}</section>}
     {!toolsCollapsed && <button className="panel-clear" disabled={!indicators.length} onClick={clearIndicators}>Clear indicators</button>}
   </aside>
 }
 
 function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl = false, onClose, onRefresh }: { trades: DesktopTrade[]; roundTrips: DesktopRoundTrip[]; labels: DesktopTradeLabel[]; sessionCapital: number; hidePnl?: boolean; onClose: () => void; onRefresh?: () => Promise<void> }) {
   const [refreshing, setRefreshing] = useState(false)
-  const rows = [...trades].sort((left, right) => Number(right.timestamp ?? right.created_at ?? 0) - Number(left.timestamp ?? left.created_at ?? 0))
+  const rows = trades.filter(Boolean).sort((left, right) => Number(right.timestamp ?? right.created_at ?? 0) - Number(left.timestamp ?? left.created_at ?? 0))
   const exitSummary = new Map<string, { pnl: number; pnlPct: number; strategy: string }>()
-  for (const roundTrip of roundTrips) {
-    const lastExit = roundTrip.exit_trades[roundTrip.exit_trades.length - 1]
+  for (const roundTrip of roundTrips.filter(Boolean)) {
+    const lastExit = (roundTrip.exit_trades ?? []).filter(Boolean).slice(-1)[0]
     if (!lastExit) continue
     const tradeId = String(lastExit.trade_id ?? lastExit.order_id ?? '')
     if (!tradeId) continue
@@ -287,7 +298,7 @@ function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl
     exitSummary.set(tradeId, {
       pnl: roundTrip.pnl,
       pnlPct: sessionCapital > 0 ? (roundTrip.pnl / sessionCapital) * 100 : 0,
-      strategy: label?.expected_strategy ?? '',
+      strategy: patternName(label?.expected_category, label?.expected_strategy),
     })
   }
   const fmtTime = (value: unknown) => {
@@ -310,7 +321,7 @@ function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl
           <span>{String(trade.quantity ?? '-')}</span>
           <span>{fmtPrice(trade.price ?? trade.filled_price)}</span>
           <span>{[trade.symbol, trade.strike, trade.right].filter(Boolean).join(' ') || '-'}</span>
-          <span className={summary && !hidePnl ? summary.pnl >= 0 ? 'trade-buy' : 'trade-sell' : ''}>{summary && !hidePnl ? `${summary.pnlPct >= 0 ? '+' : ''}${summary.pnlPct.toFixed(2)}%` : '-'}</span>
+          <span className={summary ? hidePnl ? outcomeClass(tradeOutcome(summary.pnl).tone) : summary.pnl >= 0 ? 'trade-buy' : 'trade-sell' : ''}>{summary ? hidePnl ? tradeOutcome(summary.pnl).text : `${summary.pnlPct >= 0 ? '+' : ''}${summary.pnlPct.toFixed(2)}%` : '-'}</span>
           <span>{summary?.strategy || '-'}</span>
         </div> })}
       </div>
@@ -318,7 +329,7 @@ function TradeHistoryModal({ trades, roundTrips, labels, sessionCapital, hidePnl
   </div>
 }
 
-export function DesktopLabelPanel({ state, metadata, metadataStatus, metadataError, onReloadMetadata, onSave, behaviorApi, sessionId }: { behaviorApi: BehaviorApi; sessionId: string; state: DesktopTradeLabelState | null; metadata: DesktopLabelMetadata; metadataStatus: DesktopLabelMetadataStatus; metadataError: string; onReloadMetadata: () => void; onSave: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void> }) {
+export function DesktopLabelPanel({ hideAmounts = false, state, metadata, metadataStatus, metadataError, onReloadMetadata, onSave, behaviorApi, sessionId }: { hideAmounts?: boolean; behaviorApi: BehaviorApi; sessionId: string; state: DesktopTradeLabelState | null; metadata: DesktopLabelMetadata; metadataStatus: DesktopLabelMetadataStatus; metadataError: string; onReloadMetadata: () => void; onSave: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void> }) {
   const [popup, setPopup] = useState<{ mode: 'entry' | 'exit'; roundTrip: DesktopRoundTrip } | null>(null)
   const [exitsExpanded, setExitsExpanded] = useState(false)
   if (!state) return null
@@ -332,12 +343,24 @@ export function DesktopLabelPanel({ state, metadata, metadataStatus, metadataErr
     {openRows.map(roundTrip => <button className="desktop-label-row" key={`open-${roundTrip.index}`} onClick={() => openPopup('entry', roundTrip)}><span>{title(roundTrip)} open</span><span>Expected</span></button>)}
     {closedRows.length > 0 && <div className="desktop-label-heading"><span>📝 Pending exit ({closedRows.length})</span></div>}
     {closedRows.length > 2 && <button type="button" className="desktop-label-row" aria-expanded={exitsExpanded} onClick={() => setExitsExpanded(value => !value)}>{exitsExpanded ? 'Show fewer pending exits' : `Show all ${closedRows.length} pending exits`}</button>}
-    {(exitsExpanded ? closedRows : closedRows.slice(0, 2)).map(roundTrip => <button className="desktop-label-row" key={`closed-${roundTrip.index}`} onClick={() => openPopup('exit', roundTrip)}><span>{title(roundTrip)} close</span><span className={roundTrip.pnl >= 0 ? 'trade-buy' : 'trade-sell'}>{roundTrip.pnl >= 0 ? '+' : ''}{roundTrip.pnl.toFixed(2)}</span></button>)}
-    {popup && <DesktopLabelPopup mode={popup.mode} roundTrip={popup.roundTrip} existing={existing(popup.roundTrip)} metadata={metadata} metadataStatus={metadataStatus} metadataError={metadataError} onReloadMetadata={onReloadMetadata} onClose={() => setPopup(null)} behaviorApi={behaviorApi} sessionId={sessionId} onSave={async (roundTrip, fields, behaviors) => { await onSave(roundTrip, fields, behaviors); setPopup(null) }} />}
+    {(exitsExpanded ? closedRows : closedRows.slice(0, 2)).map(roundTrip => {
+      // The Expected strategy entered for the trade says more than CE / PE: it shows which setup keeps failing (Phase 28 Sprint 19).
+      const strategyName = patternName(existing(roundTrip)?.expected_category, existing(roundTrip)?.expected_strategy)
+      const outcome = tradeOutcome(roundTrip.pnl)
+      return <button className="desktop-label-row" key={`closed-${roundTrip.index}`} onClick={() => openPopup('exit', roundTrip)}>
+        {strategyName
+          ? <span className="desktop-label-name"><span className="desktop-label-strategy" title={strategyName}>{strategyName}</span><small>{title(roundTrip)} close</small></span>
+          : <span>{title(roundTrip)} close</span>}
+        {hideAmounts
+          ? <span className={outcomeClass(outcome.tone)}>{outcome.text}</span>
+          : <span className={roundTrip.pnl >= 0 ? 'trade-buy' : 'trade-sell'}>{roundTrip.pnl >= 0 ? '+' : ''}{roundTrip.pnl.toFixed(2)}</span>}
+      </button>
+    })}
+    {popup && <DesktopLabelPopup hideAmounts={hideAmounts} mode={popup.mode} roundTrip={popup.roundTrip} existing={existing(popup.roundTrip)} metadata={metadata} metadataStatus={metadataStatus} metadataError={metadataError} onReloadMetadata={onReloadMetadata} onClose={() => setPopup(null)} behaviorApi={behaviorApi} sessionId={sessionId} onSave={async (roundTrip, fields, behaviors) => { await onSave(roundTrip, fields, behaviors); setPopup(null) }} />}
   </section>
 }
 
-function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus, metadataError, onReloadMetadata, onClose, onSave, behaviorApi, sessionId }: { behaviorApi: BehaviorApi; sessionId: string; mode: 'entry' | 'exit'; roundTrip: DesktopRoundTrip; existing?: DesktopTradeLabel; metadata: DesktopLabelMetadata; metadataStatus: DesktopLabelMetadataStatus; metadataError: string; onReloadMetadata: () => void; onClose: () => void; onSave: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void> }) {
+function DesktopLabelPopup({ hideAmounts = false, mode, roundTrip, existing, metadata, metadataStatus, metadataError, onReloadMetadata, onClose, onSave, behaviorApi, sessionId }: { hideAmounts?: boolean; behaviorApi: BehaviorApi; sessionId: string; mode: 'entry' | 'exit'; roundTrip: DesktopRoundTrip; existing?: DesktopTradeLabel; metadata: DesktopLabelMetadata; metadataStatus: DesktopLabelMetadataStatus; metadataError: string; onReloadMetadata: () => void; onClose: () => void; onSave: (roundTrip: DesktopRoundTrip, fields: Partial<DesktopTradeLabel>, behaviors?: Record<string, boolean>) => Promise<void> }) {
   const isEntry = mode === 'entry'
   // Behavior questions of this popup's type (entry questions for an open trade, exit questions for a closed one).
   const behavior = useBehaviorData(behaviorApi, sessionId)
@@ -349,14 +372,29 @@ function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus
   const [strategy, setStrategy] = useState(isEntry ? existing?.expected_strategy ?? '' : existing?.actual_strategy ?? '')
   const [tag, setTag] = useState(isEntry ? existing?.entry_tag || 'AS_PER_PATTERN' : existing?.exit_tag || 'AS_PER_PATTERN')
   const label = `${roundTrip.right ?? 'EQ'}${roundTrip.strike ? ` ${roundTrip.strike}` : ''}`
+  const summaryStrategy = patternName(existing?.expected_category, existing?.expected_strategy)
+  // Phase 28 Sprint 17: a closed trade whose entry was never labelled also gets an Expected tab, so both can be entered here. Both tabs stay
+  // mounted (the other hidden), so the behavior checklists keep their answers when the tab is switched.
+  const showTabs = !isEntry && !(existing?.expected_category || existing?.expected_strategy)
+  const [tab, setTab] = useState<'actual' | 'expected'>('actual')
+  const [expCategory, setExpCategory] = useState('')
+  const [expStrategy, setExpStrategy] = useState('')
+  const [expTag, setExpTag] = useState('AS_PER_PATTERN')
+  const [expBehaviors, setExpBehaviors] = useState<Record<string, boolean>>({})
+  const expectedFilled = showTabs && Boolean(expCategory || expStrategy)
+  // Expected alone would be stored as the Actual too (a blank Actual is filled from Expected) and count as a right guess: ask for both.
+  const needsActual = expectedFilled && !(category && strategy)
+  const actualHidden = showTabs && tab === 'expected'
   return <div className="modal-backdrop label-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <section className="label-modal" role="dialog" aria-modal="true" aria-label={isEntry ? 'Label expected strategy' : 'Label actual strategy'}>
       <header><strong>{isEntry ? 'Expected Pattern' : 'Actual Pattern'}</strong><button onClick={onClose}>x</button></header>
       <div className="label-modal-body">
-        <div className="label-summary"><span>{label} {isEntry ? 'open' : 'close'}</span>{!isEntry && <b className={roundTrip.pnl >= 0 ? 'trade-buy' : 'trade-sell'}>{roundTrip.pnl >= 0 ? '+' : ''}{roundTrip.pnl.toFixed(2)}</b>}</div>
+        <div className="label-summary"><span>{!isEntry && summaryStrategy ? <><b className="label-summary-strategy">{summaryStrategy}</b> · </> : null}{label} {isEntry ? 'open' : 'close'}</span>{!isEntry && (hideAmounts ? <b className={outcomeClass(tradeOutcome(roundTrip.pnl).tone)}>{tradeOutcome(roundTrip.pnl).text}</b> : <b className={roundTrip.pnl >= 0 ? 'trade-buy' : 'trade-sell'}>{roundTrip.pnl >= 0 ? '+' : ''}{roundTrip.pnl.toFixed(2)}</b>)}</div>
         {metadataStatus === 'loading' && <div className="label-metadata-status">Loading saved label values…</div>}
         {metadataStatus === 'error' && <div className="label-metadata-status error">Could not load saved label values. <button onClick={onReloadMetadata}>Retry</button><small>{metadataError}</small></div>}
         {metadataStatus === 'ready' && !metadata.categories.length && !metadata.strategies.length && <div className="label-metadata-status">No saved Pattern Library categories or strategies are available for this account yet.</div>}
+        {showTabs && <div role="tablist" aria-label="Pattern" className="label-tabs" style={{ display: 'flex', gap: 6 }}>{(['actual', 'expected'] as const).map(name => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? 'selected' : ''} style={{ flex: 1 }} onClick={() => setTab(name)}>{name === 'actual' ? 'Actual' : `Expected${expectedFilled ? ' ✓' : ''}`}</button>)}</div>}
+        <div style={{ display: actualHidden ? 'none' : 'contents' }}>
         <label>Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">Category</option>{metadata.categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <label>Strategy<select value={strategy} onChange={event => setStrategy(event.target.value)}><option value="">Strategy</option>{metadata.strategies.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         {isEntry && category && strategy && <StatsPanel entries={metadata.deep_dive ?? []} category={category} strategy={strategy} trade={{ right: roundTrip.right, action: String(roundTrip.entry_trades[0]?.side ?? '') }} />}
@@ -364,10 +402,20 @@ function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus
         <datalist id={`desktop-label-tags-${mode}-${roundTrip.index}`}>{(isEntry ? metadata.entry_tags : metadata.exit_tags).map(value => <option key={value} value={value} />)}</datalist>
         {behavior.status === 'ready' && <BehaviorPicker kind={mode} questions={behavior.questions} initial={behavior.markedFor(roundTrip.index)} onAnswersChange={setBehaviors} onManage={() => setManaging(true)} />}
         {behavior.status === 'error' && <div className="label-metadata-status">Behavior questions unavailable: {behavior.error}</div>}
+        </div>
+        {showTabs && <div role="tabpanel" aria-label="Expected pattern" style={{ display: tab === 'expected' ? 'contents' : 'none' }}>
+          <label>Expected category<select value={expCategory} onChange={event => setExpCategory(event.target.value)}><option value="">Category</option>{metadata.categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          <label>Expected strategy<select value={expStrategy} onChange={event => setExpStrategy(event.target.value)}><option value="">Strategy</option>{metadata.strategies.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          {expCategory && expStrategy && <StatsPanel entries={metadata.deep_dive ?? []} category={expCategory} strategy={expStrategy} trade={{ right: roundTrip.right, action: String(roundTrip.entry_trades[0]?.side ?? '') }} />}
+          <label>Entry tag<input list={`desktop-label-tags-expected-${roundTrip.index}`} value={expTag} onChange={event => setExpTag(event.target.value)} placeholder="AS_PER_PATTERN" /></label>
+          <datalist id={`desktop-label-tags-expected-${roundTrip.index}`}>{metadata.entry_tags.map(value => <option key={value} value={value} />)}</datalist>
+          {behavior.status === 'ready' && <BehaviorPicker kind="entry" questions={behavior.questions} initial={behavior.markedFor(roundTrip.index)} onAnswersChange={setExpBehaviors} onManage={() => setManaging(true)} />}
+        </div>}
+        {needsActual && <div className="label-metadata-status" role="note">Pick the Actual pattern too (Actual tab), so the Expected one is not counted as a match.</div>}
         {saveError && <div className="label-metadata-status error" role="alert">{saveError}</div>}
       </div>
       {managing && <BehaviorManagerModal api={behaviorApi} zIndex={100} onClose={() => setManaging(false)} onChanged={() => void behavior.refresh()} />}
-      <footer><button onClick={onClose}>Cancel</button><button className="selected" disabled={saving} onClick={() => { setSaving(true); setSaveError(''); void onSave(roundTrip, isEntry ? { expected_category: category, expected_strategy: strategy, entry_tag: tag || 'AS_PER_PATTERN' } : { actual_category: category, actual_strategy: strategy, exit_tag: tag || 'AS_PER_PATTERN' }, behaviors).catch(error => setSaveError(readableError(error))).finally(() => setSaving(false)) }}>{saving ? 'Saving…' : 'Save'}</button></footer>
+      <footer><button onClick={onClose}>Cancel</button><button className="selected" disabled={saving || needsActual} onClick={() => { setSaving(true); setSaveError(''); void onSave(roundTrip, isEntry ? { expected_category: category, expected_strategy: strategy, entry_tag: tag || 'AS_PER_PATTERN' } : { actual_category: category, actual_strategy: strategy, exit_tag: tag || 'AS_PER_PATTERN', ...(expectedFilled ? { expected_category: expCategory, expected_strategy: expStrategy, entry_tag: expTag || 'AS_PER_PATTERN' } : {}) }, expectedFilled ? { ...expBehaviors, ...behaviors } : behaviors).catch(error => setSaveError(readableError(error))).finally(() => setSaving(false)) }}>{saving ? 'Saving…' : 'Save'}</button></footer>
     </section>
   </div>
 }
@@ -393,7 +441,7 @@ function InstrumentPicker({ initial, lockedTradingDate, referenceTime, sessionId
       if (!active) return
       setMetadata(value)
       const at = Math.floor(new Date(draft.tradingDate + 'T' + referenceTime + 'Z').getTime() / 1000)
-      const rows = page.candles.filter(candle => candle.timestamp <= at)
+      const rows = sanitizeCandles(page.candles).filter(candle => candle.timestamp <= at)
       const opening = rows[rows.length - 1]?.close ?? null
       setOpeningPrice(opening)
       setDraft(current => ({ ...current, expiry: value.expiries.includes(current.expiry) ? current.expiry : value.expiries[0] ?? '', strike: current.strike || (opening ? String(Math.round(opening / value.strike_interval) * value.strike_interval) : '') }))
@@ -433,8 +481,13 @@ function InstrumentPicker({ initial, lockedTradingDate, referenceTime, sessionId
 }
 
 
-function DesktopTile({ minuteHistory, refreshVersion, contextDays, config, catalogue, connection, api, settings, serverUrl, drawingRequest, onDrawingError, replayCursor, replayRunId, replayCandle, replayAttached, liveTile, liveTicks, onLiveTick, onConfigure, onMaximize, onIntervalChange, maximized, active, indicators, drawingCommand, drawingAction, drawingMode, onDrawingComplete, onActivate, tradingSnapshot, pricePickAction, onPricePick, onOrderDrag, onOrderCancel, onOrderConvertRequest, onOrderQuantityUpdate, onChartOrderAction, onStrategyDrag, onStrategyTargetProfitPct, onStrategyCancel, swapTargets }: { minuteHistory?: boolean; refreshVersion: number; contextDays: number; config: TileConfig; catalogue: Instrument[]; connection: string; api: Api; settings: ChartSettings; serverUrl: string; drawingRequest: (path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: Record<string, unknown>) => Promise<unknown>; onDrawingError?: (error: unknown) => void; replayCursor?: number; replayRunId?: string; replayCandle?: Candle; replayAttached?: boolean; liveTile?: LiveTileState; liveTicks: Candle[]; onLiveTick: (key: string, tick: Candle) => void; onConfigure: () => void; onMaximize: () => void; onIntervalChange: (interval: string) => void; maximized: boolean; active: boolean; indicators: string[]; drawingCommand: DrawingCommand | null; drawingAction: DrawingAction | null; drawingMode: DrawingMode; onDrawingComplete: (commandId: number, tool: string) => void; onActivate: () => void; tradingSnapshot?: DesktopTradingSnapshot | null; pricePickAction?: PricePickAction | null; onPricePick?: (price: number) => void; onOrderDrag?: (order: DesktopOrder, price: number) => void; onOrderCancel?: (order: DesktopOrder, force?: boolean) => void; onOrderConvertRequest?: (order: DesktopOrder, target: ConversionTarget) => void; onOrderQuantityUpdate?: (order: DesktopOrder, quantity: number) => Promise<void>; onChartOrderAction?: (tile: TileConfig, action: OrderAction, price: number, anchor: { x: number; y: number }) => void; onStrategyDrag?: (strategyId: string, price: number) => void; onStrategyTargetProfitPct?: (strategyId: string, percentage: number) => Promise<void>; onStrategyCancel?: (strategyId:string)=>Promise<void>; swapTargets?: TileSwap[] }) {
+const noop = () => undefined
+function DesktopTile({ historyTools, authToken, onUnauthorized, minuteHistory, refreshVersion, contextDays, config, catalogue, connection, api, settings, serverUrl, drawingRequest, onDrawingError, replayCursor, replayRunId, replayCandle, replayAttached, liveTile, liveTicks, onLiveTick, onConfigure, onMaximize, onIntervalChange, maximized, active, indicators, drawingCommand, drawingAction, drawingMode, onDrawingComplete, onActivate, tradingSnapshot, pricePickAction, onPricePick, onOrderDrag, onOrderCancel, onOrderConvertRequest, onOrderQuantityUpdate, onChartOrderAction, onStrategyDrag, onStrategyTargetProfitPct, onStrategyCancel, swapTargets }: { historyTools?: unknown; authToken?: string; onUnauthorized?: () => void; minuteHistory?: boolean; refreshVersion: number; contextDays: number; config: TileConfig; catalogue: Instrument[]; connection: string; api: Api; settings: ChartSettings; serverUrl: string; drawingRequest: (path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: Record<string, unknown>) => Promise<unknown>; onDrawingError?: (error: unknown) => void; replayCursor?: number; replayRunId?: string; replayCandle?: Candle; replayAttached?: boolean; liveTile?: LiveTileState; liveTicks: Candle[]; onLiveTick: (key: string, tick: Candle) => void; onConfigure: () => void; onMaximize: () => void; onIntervalChange: (interval: string) => void; maximized: boolean; active: boolean; indicators: string[]; drawingCommand: DrawingCommand | null; drawingAction: DrawingAction | null; drawingMode: DrawingMode; onDrawingComplete: (commandId: number, tool: string) => void; onActivate: () => void; tradingSnapshot?: DesktopTradingSnapshot | null; pricePickAction?: PricePickAction | null; onPricePick?: (price: number) => void; onOrderDrag?: (order: DesktopOrder, price: number) => void; onOrderCancel?: (order: DesktopOrder, force?: boolean) => void; onOrderConvertRequest?: (order: DesktopOrder, target: ConversionTarget) => void; onOrderQuantityUpdate?: (order: DesktopOrder, quantity: number) => Promise<void>; onChartOrderAction?: (tile: TileConfig, action: OrderAction, price: number, anchor: { x: number; y: number }) => void; onStrategyDrag?: (strategyId: string, price: number) => void; onStrategyTargetProfitPct?: (strategyId: string, percentage: number) => Promise<void>; onStrategyCancel?: (strategyId:string)=>Promise<void>; swapTargets?: TileSwap[] }) {
   const [metadata, setMetadata] = useState<OptionMetadata | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  // History view (Phase 28 Sprint 12d): only on an underlying tile of a trading session the setting allows; closes itself when that stops being true.
+  const historyOn = tileHistoryAllowed({ kind: config.kind, hasSession: Boolean(tradingSnapshot), signedIn: Boolean(authToken) }, historyTools, tradingSnapshot?.session.session_type)
+  useEffect(() => { if (!historyOn) setHistoryOpen(false) }, [historyOn])
   const [candles, setCandles] = useState<Candle[]>([])
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(false)
@@ -450,7 +503,7 @@ function DesktopTile({ minuteHistory, refreshVersion, contextDays, config, catal
   const pageCursor = useRef<string | null | undefined>(undefined)
   useEffect(() => { historyGeneration.current++; pageCursor.current = undefined; setOlderCandles([]) }, [config.symbol, historyAnchor, config.interval, config.kind, replayRunId, liveTile ? canonicalKey(liveTile.instrument) : ''])
   useEffect(() => { if (config.kind === 'option' && connection === 'connected') void api<OptionMetadata>('metadata', new URLSearchParams({ symbol: config.symbol, as_of_date: config.tradingDate })).then(setMetadata).catch(error => setStatus(String(error))) }, [config.kind, config.symbol, config.tradingDate, connection])
-  useEffect(() => { if (connection !== 'connected' || (config.kind === 'option' && (!config.expiry || !config.strike || !metadata?.available))) return; let active = true; setCandles([]); setStatus(''); setLoading(true); const params = new URLSearchParams({ symbol: config.symbol, trading_date: config.tradingDate, interval_minutes: config.interval, context_days: String(contextDays) }); if (minuteHistory) params.set('granularity', 'minute'); if (config.kind === 'option') { params.set('expiry', config.expiry); params.set('strike', config.strike); params.set('right', config.right) }; const cacheKey = `${instrumentKeyForTile(config, catalogue)}:${config.tradingDate}:${config.interval}:${contextDays}${minuteHistory ? ':m' : ''}`; const promise = historyCache.get(cacheKey) ?? api<HistoricalPage>(config.kind === 'option' ? 'optionHistory' : 'history', params).then(page => { if (page.available === false) setStatus(page.unavailable_reason ?? 'Option unavailable'); return page.candles }); historyCache.set(cacheKey, promise); void promise.then(nextCandles => { if (active) { loadedDataKey.current = `${config.kind}:${config.symbol}:${config.tradingDate}:${config.interval}:${config.expiry ?? ''}:${config.strike ?? ''}:${config.right ?? ''}`; setCandles(nextCandles); setHistoryVersion(version => version + 1) } }).catch(error => active && setStatus(String(error))).finally(() => active && setLoading(false)); return () => { active = false } }, [contextDays, minuteHistory, config.expiry, config.interval, config.kind, config.right, config.strike, config.symbol, config.tradingDate, connection, metadata?.available, catalogue])
+  useEffect(() => { if (connection !== 'connected' || (config.kind === 'option' && (!config.expiry || !config.strike || !metadata?.available))) return; let active = true; setCandles([]); setStatus(''); setLoading(true); const params = new URLSearchParams({ symbol: config.symbol, trading_date: config.tradingDate, interval_minutes: config.interval, context_days: String(contextDays) }); if (minuteHistory) params.set('granularity', 'minute'); if (config.kind === 'option') { params.set('expiry', config.expiry); params.set('strike', config.strike); params.set('right', config.right) }; const cacheKey = `${instrumentKeyForTile(config, catalogue)}:${config.tradingDate}:${config.interval}:${contextDays}${minuteHistory ? ':m' : ''}`; const promise = historyCache.get(cacheKey) ?? api<HistoricalPage>(config.kind === 'option' ? 'optionHistory' : 'history', params).then(page => { if (page.available === false) setStatus(page.unavailable_reason ?? 'Option unavailable'); return sanitizeCandles(page.candles) }); historyCache.set(cacheKey, promise); void promise.then(nextCandles => { if (active) { loadedDataKey.current = `${config.kind}:${config.symbol}:${config.tradingDate}:${config.interval}:${config.expiry ?? ''}:${config.strike ?? ''}:${config.right ?? ''}`; setCandles(nextCandles); setHistoryVersion(version => version + 1) } }).catch(error => active && setStatus(String(error))).finally(() => active && setLoading(false)); return () => { active = false } }, [contextDays, minuteHistory, config.expiry, config.interval, config.kind, config.right, config.strike, config.symbol, config.tradingDate, connection, metadata?.available, catalogue])
   const label = config.kind === 'option' ? `${config.symbol} ${config.expiry} ${config.strike} ${config.right}` : config.symbol
   const catalogueInstrument = catalogue.find(item => item.symbol === config.symbol) ?? fallbackCatalogue[0]
   const chartInstrument = useMemo(
@@ -531,7 +584,7 @@ function DesktopTile({ minuteHistory, refreshVersion, contextDays, config, catal
   useEffect(() => {
     if (config.kind === 'option' && tradingSnapshot && entryReason) reportOptionEntryDiagnostic({ tile_id: config.id, contract_key: tileContractKey, session_id: tradingSnapshot.session.session_id, session_state: tradingSnapshot.session.state, session_symbol: tradingSnapshot.session.symbol, reason: entryReason })
   }, [config.id, config.kind, tileContractKey, tradingSnapshot?.session.session_id, tradingSnapshot?.session.state, tradingSnapshot?.session.symbol, entryReason])
-  return <div className={`workspace-tile ${maximized ? 'is-maximized' : ''}`}><ChartTile shareDayDrawings selectedDate={historyAnchor} drawingRefreshKey={refreshVersion} symbol={label} interval={`${config.interval}m`} supportedIntervals={catalogueInstrument.supported_intervals} onIntervalChange={onIntervalChange} candles={displayedCandles} loadOlder={loadOlder} viewportResetKey={`${historyVersion}:${refreshVersion}:${replayRunId ?? ''}`} loading={subscribedTile ? false : loading || replaySyncing} message={subscribedTile && subscribedTile.availability !== 'available' ? (subscribedTile.reason ?? subscribedTile.availability) : replaySyncing ? 'Attaching to replay...' : status} settings={settings} isReplaying={Boolean(replayCursor)} isLive={Boolean(subscribedTile)} replayDatasetKey={replayDatasetKey} instrument={chartInstrument} baseUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={onDrawingError} onConfigure={onConfigure} onMaximize={onMaximize} maximized={maximized} active={active} indicators={indicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={onActivate} trades={tradingSnapshot?.trades ?? noTrades} openOrders={tileOrders} strategies={tileStrategies} position={tilePosition} levelsPosition={levelPosition} brokeragePerOrder={tradingSnapshot?.session.brokerage_per_order ?? 1} aggregatePnl={tradingSnapshot?.pnl.day} positionMarkPrice={positionMarkPrice} sessionCapital={tradingSnapshot?.session.session_capital ?? 0} lotSize={instrumentLotSize(config.kind, tradingSnapshot)} tradingSettings={tradingSnapshot?.settings ?? null} tradingEnabled={Boolean(tradingSnapshot)} orderEntryEnabled={equityEntryEnabled(config.kind, config.symbol, tradingSnapshot)} entryUnavailableReason={entryReason} shortEntryEnabled={config.kind === 'spot' && tradingSnapshot?.session.instrument_type === 'equity'} underlyingStrategyEnabled={Boolean(tradingSnapshot) && config.kind === 'spot' && tradingSnapshot?.session.instrument_type === 'options'} pricePickAction={pricePickAction} onPricePick={onPricePick} onOrderDrag={onOrderDrag} onStrategyDrag={onStrategyDrag} onStrategyTargetProfitPct={onStrategyTargetProfitPct} onStrategyCancel={onStrategyCancel} onOrderCancel={onOrderCancel} onOrderConvertRequest={onOrderConvertRequest} onOrderQuantityUpdate={onOrderQuantityUpdate} onChartOrderAction={(action, price, anchor) => onChartOrderAction?.(config, action, price, anchor)} swapTargets={swapTargets} /></div>
+  return <div className={`workspace-tile ${maximized ? 'is-maximized' : ''}`} style={historyOn ? { position: 'relative' } : undefined}><ChartTile shareDayDrawings selectedDate={historyAnchor} drawingRefreshKey={refreshVersion} symbol={label} interval={`${config.interval}m`} supportedIntervals={catalogueInstrument.supported_intervals} onIntervalChange={onIntervalChange} candles={displayedCandles} loadOlder={loadOlder} viewportResetKey={`${historyVersion}:${refreshVersion}:${replayRunId ?? ''}`} loading={subscribedTile ? false : loading || replaySyncing} message={subscribedTile && subscribedTile.availability !== 'available' ? (subscribedTile.reason ?? subscribedTile.availability) : replaySyncing ? 'Attaching to replay...' : status} settings={settings} isReplaying={Boolean(replayCursor)} isLive={Boolean(subscribedTile)} replayDatasetKey={replayDatasetKey} instrument={chartInstrument} baseUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={onDrawingError} onConfigure={onConfigure} onMaximize={onMaximize} maximized={maximized} active={active} indicators={indicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={onActivate} trades={tradingSnapshot?.trades ?? noTrades} openOrders={tileOrders} strategies={tileStrategies} position={tilePosition} levelsPosition={levelPosition} brokeragePerOrder={tradingSnapshot?.session.brokerage_per_order ?? 1} aggregatePnl={tradingSnapshot?.pnl.day} positionMarkPrice={positionMarkPrice} sessionCapital={tradingSnapshot?.session.session_capital ?? 0} lotSize={instrumentLotSize(config.kind, tradingSnapshot)} tradingSettings={tradingSnapshot?.settings ?? null} tradingEnabled={Boolean(tradingSnapshot)} orderEntryEnabled={equityEntryEnabled(config.kind, config.symbol, tradingSnapshot)} entryUnavailableReason={entryReason} shortEntryEnabled={config.kind === 'spot' && tradingSnapshot?.session.instrument_type === 'equity'} underlyingStrategyEnabled={Boolean(tradingSnapshot) && config.kind === 'spot' && tradingSnapshot?.session.instrument_type === 'options'} pricePickAction={pricePickAction} onPricePick={onPricePick} onOrderDrag={onOrderDrag} onStrategyDrag={onStrategyDrag} onStrategyTargetProfitPct={onStrategyTargetProfitPct} onStrategyCancel={onStrategyCancel} onOrderCancel={onOrderCancel} onOrderConvertRequest={onOrderConvertRequest} onOrderQuantityUpdate={onOrderQuantityUpdate} onChartOrderAction={(action, price, anchor) => onChartOrderAction?.(config, action, price, anchor)} swapTargets={swapTargets} />{historyOn && !historyOpen && <button type="button" className="tile-history-button" onClick={event => { event.stopPropagation(); setHistoryOpen(true) }} title="Day / Week history of this symbol (not live; the live chart keeps running)" style={{ position: 'absolute', left: 56, bottom: 30, zIndex: 12, background: 'rgba(22,27,34,0.9)', border: '1px solid #30363d', color: '#8b949e', borderRadius: 4, cursor: 'pointer', fontSize: 11, fontWeight: 600, padding: '1px 8px' }}>History</button>}{historyOn && historyOpen && <Suspense fallback={null}><TileHistoryView baseUrl={serverUrl} token={authToken ?? ''} onUnauthorized={onUnauthorized ?? noop} symbol={config.symbol} sessionDate={historyAnchor} historicalDays={contextDays} onBack={() => setHistoryOpen(false)} /></Suspense>}</div>
 }
 
 type Connection = 'connected' | 'reconnecting' | 'offline' | 'authentication_required'
@@ -961,6 +1014,9 @@ function ScreenController(props: ScreenControllerProps) {
   const [handoffError, setHandoffError] = useState('')
   const [handoffFailed, setHandoffFailed] = useState(false)
   useDismissMessage(handoffError, setHandoffError, 10_000)
+  // Run errors are toasts (the message history keeps them); `flashError` drops the copy `reportTradingError` already flashed.
+  const shownRunError = strategyError || replayError || liveError || tradingError || drawingError
+  useEffect(() => { if (shownRunError) flashError(shownRunError, 'Desktop') }, [shownRunError])
   useEffect(() => { if (handoffError) setHandoffFailed(true) }, [handoffError])
   const authenticatedRef = useRef(connection !== 'authentication_required')
   const tradingStreamEventRef = useRef<Record<string, number>>({})
@@ -982,8 +1038,21 @@ function ScreenController(props: ScreenControllerProps) {
     lastTradingErrorRef.current = ''
     setTradingError('')
   }, [])
-  const [guardrailPopup, setGuardrailPopup] = useState<{ type: string; reason: string } | null>(null)
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: string; reason: string } | null>(null)
+  // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself.
+  const setGuardrailPopup = useCallback((next: { type: string; reason: string } | null | ((previous: { type: string; reason: string } | null) => { type: string; reason: string } | null)) => {
+    if (next && typeof next === 'object' && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
+    setGuardrailPopupState(next)
+  }, [])
   const [blockPending, setBlockPending] = useState(false)
+  // The Block Rectangle box: read from each snapshot, cleared at once when the backend reports a bar closed outside it.
+  type BlockRectInfo = NonNullable<NonNullable<DesktopTradingSnapshot['guardrails']>['block_rect']>
+  const [blockRect, setBlockRect] = useState<BlockRectInfo | null>(null)
+  const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
+  useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
+  const snapshotBlockRect = JSON.stringify(trading?.guardrails?.block_rect ?? null)
+  const blockRectSession = trading?.session.session_id
+  useEffect(() => { setBlockRect(JSON.parse(snapshotBlockRect)); if (!blockRectSession) disarmBlockRect() }, [snapshotBlockRect, blockRectSession])
   const guardrailSeen = useRef('')
   useEffect(() => {
     const state = trading?.guardrails
@@ -1024,7 +1093,7 @@ function ScreenController(props: ScreenControllerProps) {
     }
   }
   const liveJournalRef = useRef(new LiveEventJournal())
-  const setLiveSnapshot = (snapshot: LiveSnapshot | null, replaceStream = false) => { setLive(current => snapshot ? current && current.stream_id !== snapshot.stream_id && !replaceStream ? current : liveJournalRef.current.reconcile(current, snapshot) : null); if (snapshot) clearLiveError() }
+  const setLiveSnapshot = (rawSnapshot: LiveSnapshot | null, replaceStream = false) => { const snapshot = rawSnapshot ? cleanLiveSnapshot(rawSnapshot) : null; setLive(current => snapshot ? current && current.stream_id !== snapshot.stream_id && !replaceStream ? current : liveJournalRef.current.reconcile(current, snapshot) : null); if (snapshot) clearLiveError() }
   const updateLiveSnapshot = (updater: (snapshot: LiveSnapshot | null) => LiveSnapshot | null) => {
     setLive(current => {
       const next = updater(current)
@@ -1652,55 +1721,61 @@ function ScreenController(props: ScreenControllerProps) {
   useEffect(() => {
     if (!live || connection === 'authentication_required') return
     let cancelled = false
-    let inFlight = false
+    let drainInFlight = false
+    let healthInFlight = false
     let lastHealthCheck = 0
     let lastProviderRetry = 0
-    const timer = window.setInterval(() => {
-      if (inFlight) return
-      inFlight = true
-      if (hasNativeHost) {
-        void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
-          .then(async stream => {
-            if (cancelled) return
-            if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
-            if (Date.now() - lastHealthCheck < 15_000 || connection !== 'connected') return
-            lastHealthCheck = Date.now()
-            try {
-              let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
-              if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
-                lastProviderRetry = Date.now()
-                snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
-              }
-              if (!cancelled) {
-                setLiveSnapshot(snapshot)
-                clearLiveError()
-              }
-            } catch (error) {
-              if (cancelled) return
-              if (isMissingLiveStream(error)) {
-                stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
-                await startLive(undefined, true)
-              } else reportLiveError(error)
-            }
-          })
-          .catch(error => { if (!cancelled) reportLiveError(error) })
-          .finally(() => { inFlight = false })
-      } else {
-        if (Date.now() - lastHealthCheck < 15_000) { inFlight = false; return }
-        lastHealthCheck = Date.now()
-        void liveRequest(`${live.stream_id}/snapshot`, 'GET').then(async current => {
-          let snapshot = current
-          if (current.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
+    let lastDrain = Date.now()
+    // The health snapshot used to run inside the one-second tick drain and held
+    // it until the request finished, so a slow snapshot froze the live ticks
+    // for as long as it took (issue #925). They are now two independent loops.
+    const checkHealth = () => {
+      if (healthInFlight || Date.now() - lastHealthCheck < 15_000) return
+      if (hasNativeHost && connection !== 'connected') return
+      healthInFlight = true
+      lastHealthCheck = Date.now()
+      const startedAt = Date.now()
+      void (async () => {
+        try {
+          let snapshot = await liveRequest(`${live.stream_id}/snapshot`, 'GET')
+          if (snapshot.tiles.some(tile => tile.availability === 'provider_error') && Date.now() - lastProviderRetry >= 30_000) {
             lastProviderRetry = Date.now()
             snapshot = await liveRequest(`${live.stream_id}/refresh`, 'POST')
           }
-          if (!cancelled) setLiveSnapshot(snapshot)
-        }).catch(error => {
+          if (!cancelled) {
+            setLiveSnapshot(snapshot)
+            if (hasNativeHost) clearLiveError()
+          }
+        } catch (error) {
           if (cancelled) return
-          if (isMissingLiveStream(error)) void startLive(undefined, true)
-          else reportLiveError(error)
-        }).finally(() => { inFlight = false })
-      }
+          if (isMissingLiveStream(error)) {
+            if (hasNativeHost) stopNativeStream(`browse-live:${activeScreenId}:${live.stream_id}`)
+            await startLive(undefined, true)
+          } else reportLiveError(error)
+        } finally {
+          const took = Date.now() - startedAt
+          if (took > 2_000) recordRendererDiagnostic('live_health_snapshot_slow', { live_stream_id: live.stream_id, duration_ms: took })
+          healthInFlight = false
+        }
+      })()
+    }
+    const drainNative = () => {
+      if (drainInFlight) return
+      drainInFlight = true
+      void readNativeStreamState<unknown>(`browse-live:${activeScreenId}:${live.stream_id}`)
+        .then(stream => {
+          if (cancelled) return
+          const gap = Date.now() - lastDrain
+          lastDrain = Date.now()
+          if (gap > 3_000) recordRendererDiagnostic('live_tick_drain_gap', { live_stream_id: live.stream_id, gap_ms: gap })
+          if (stream?.connection === 'connected') applyLiveStreamPayload(stream.latest_payload)
+        })
+        .catch(error => { if (!cancelled) reportLiveError(error) })
+        .finally(() => { drainInFlight = false })
+    }
+    const timer = window.setInterval(() => {
+      if (hasNativeHost) drainNative()
+      checkHealth()
     }, 1000)
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [live?.stream_id, hasNativeHost, serverUrl, reportLiveError, connection])
@@ -1732,10 +1807,14 @@ function ScreenController(props: ScreenControllerProps) {
   const practiceRef = useRef<PracticeLaunch | null>(null)
   const practiceHandled = useRef(0)
   const [practiceStage, setPracticeStage] = useState<PracticeLaunch | null>(null)
-  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string } | null>(null)
+  const [lastPractice, setLastPractice] = useState<{ sessionId: string; strategy: string; category?: string } | null>(null)
   const startRun = async () => {
     if (startPending.current || historicalStarting || (trading && trading.session.state !== 'ended' && (isLiveTradingMode(mode) ? Boolean(live) : Boolean(replay && replay.state !== 'stopped')))) return
     startPending.current = true
+    // "Start screen recording when a session starts": before any await, because the screen picker only opens for a recent click.
+    // This window's own screen only (not a companion screen); stopped again below if the session does not start.
+    const autoRecording = Boolean(sharedPreferences.auto_start_recording) && !companion && recordingState === 'idle'
+    if (autoRecording) void startRecording(`TradeMatangi_${mode}_${isLiveTradingMode(mode) ? paperMarketDate() : runDate}.webm`, { automatic: true })
     const context = contextRef.current
     const assertContext = () => { if (contextRef.current !== context) throw new Error('Session initialization cancelled: account or server changed') }
     setHistoricalStarting(true)
@@ -1854,6 +1933,8 @@ function ScreenController(props: ScreenControllerProps) {
       })
       assertContext()
       let preparedTiles = retainedPanes(preparation)
+      const aboveCap = aboveCapNotices(preparation)
+      if (aboveCap.length) setTradingNotice(aboveCap.join(' '))
       const tiles = preparedTiles.map(tile => liveTile(tile))
       const backendInterval = Math.min(...preparedTiles.map(tile => Number(tile.interval)))
       const seedOptions = preparedTiles.filter(tile => tile.kind === 'option' && tile.symbol === startBody?.symbol)
@@ -1922,7 +2003,7 @@ function ScreenController(props: ScreenControllerProps) {
           setSharedTradingSession(false)
         }
         setTrading(tradeSnapshot)
-        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy } : null)
+        setLastPractice(practiceRef.current ? { sessionId: tradeSnapshot.session.session_id, strategy: practiceRef.current.practice.strategy, category: practiceRef.current.practice.category } : null)
         setPreStartWallet(tradeSnapshot.wallet_balance)
         setRunDate(preparation.date)
         const retainedIds = new Set(preparedTiles.map(tile => tile.id))
@@ -1959,6 +2040,7 @@ function ScreenController(props: ScreenControllerProps) {
     } finally {
       startPending.current = false
       setHistoricalStarting(false)
+      if (autoRecording && !committed) stopRecording()
     }
     return { committed, failure }
   }
@@ -2227,6 +2309,7 @@ function ScreenController(props: ScreenControllerProps) {
       for (const event of events) {
         if (Number(event.event_id) <= previousCursor) continue
         if (event.type === 'guardrail_activated') setGuardrailPopup({ type: String(event.guardrail_type), reason: String(event.reason) })
+        if (event.type === 'block_rect_lifted') { setBlockRect(null); flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails') }
         if (event.type === 'strategy_rejected') setStrategyError(`AutoStop rejected: ${String(event.reason)}`)
         if (event.type === 'broker_error') reportTradingError(String(event.message ?? 'Broker request failed'))
         if (event.type === 'real_session_status') { setRealClosing(Boolean(event.closing)); if (event.message) setTradingNotice(String(event.message)) }
@@ -2407,7 +2490,7 @@ function ScreenController(props: ScreenControllerProps) {
     } catch (error) { reportTradingError(`Order accepted; trading state refresh failed: ${String(error)}`) }
   }
 
-  const startDesktopStrategy = async (strategyType: 'AutoStop' | 'BreakEven' | 'TargetProfit' | 'LockProfit' | 'AggressiveStoploss' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss', right: 'CE' | 'PE' | null, price?: number, ticket?: TradeTicket, chartTile?: TileConfig, targetProfitSize: 'full' | 'half' = 'full') => {
+  const startDesktopStrategy = async (strategyType: 'AutoStop' | 'BreakEven' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'AggressiveStoploss' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss', right: 'CE' | 'PE' | null, price?: number, ticket?: TradeTicket, chartTile?: TileConfig, targetProfitSize: TargetSize = 'full') => {
     if (!trading) return
     // The desktop route scopes the URL by session, but it delegates to the
     // shared strategy request model which also requires session_id in its
@@ -2420,6 +2503,7 @@ function ScreenController(props: ScreenControllerProps) {
     body.target_profit_size = targetProfitSize
     body.underlying_stoploss_size = targetProfitSize
     if (strategyType === 'LockProfit' && price !== undefined) body.lock_profit_value = price
+    if (strategyType === 'RiskFreeTarget' && price !== undefined) body.risk_free_target_price = price
     if (strategyType === 'UnderlyingStoploss' && price !== undefined) body.underlying_sl_price = price
     if (strategyType === 'AutoStop' && ticket) {
       const sizing = sizePayload(ticket)
@@ -2595,12 +2679,17 @@ function ScreenController(props: ScreenControllerProps) {
       setPricePickAction({ missingSl: { tile, quantity, requestId: crypto.randomUUID() } })
       return
     }
-    if (action === 'START_UNDERLYING_TARGET' || action === 'START_UNDERLYING_TARGET_HALF' || (action === 'START_UNDERLYING_SL' || action === 'START_UNDERLYING_SL_HALF')) {
-      setUnderlyingStrategyTicket({ strategyType: (action === 'START_UNDERLYING_SL' || action === 'START_UNDERLYING_SL_HALF') ? 'UnderlyingStoploss' : 'UnderlyingTargetProfit', targetProfitSize: (action === 'START_UNDERLYING_TARGET_HALF' || action === 'START_UNDERLYING_SL_HALF') ? 'half' : 'full', price, anchor })
+    if (action === 'START_UNDERLYING_TARGET' || action === 'START_UNDERLYING_TARGET_HALF' || action === 'START_UNDERLYING_TARGET_3Q' || action === 'START_UNDERLYING_SL' || action === 'START_UNDERLYING_SL_HALF' || action === 'START_UNDERLYING_SL_3Q') {
+      const underlyingSize: TargetSize = action.endsWith('_3Q') ? 'three_quarter' : action.endsWith('_HALF') ? 'half' : 'full'
+      setUnderlyingStrategyTicket({ strategyType: action.startsWith('START_UNDERLYING_SL') ? 'UnderlyingStoploss' : 'UnderlyingTargetProfit', targetProfitSize: underlyingSize, price, anchor })
       return
     }
-    if (action === 'START_TARGET_PROFIT' || action === 'START_TARGET_PROFIT_HALF' || action === 'START_LOCK_PROFIT') {
-      await startDesktopStrategy(action === 'START_LOCK_PROFIT' ? 'LockProfit' : 'TargetProfit', tile.kind === 'option' ? tile.right as 'CE' | 'PE' : null, price, undefined, tile, action === 'START_TARGET_PROFIT_HALF' ? 'half' : 'full')
+    if (action === 'START_TARGET_PROFIT' || action === 'START_TARGET_PROFIT_HALF' || action === 'START_TARGET_PROFIT_3Q' || action === 'START_LOCK_PROFIT') {
+      await startDesktopStrategy(action === 'START_LOCK_PROFIT' ? 'LockProfit' : 'TargetProfit', tile.kind === 'option' ? tile.right as 'CE' | 'PE' : null, price, undefined, tile, action === 'START_TARGET_PROFIT_3Q' ? 'three_quarter' : action === 'START_TARGET_PROFIT_HALF' ? 'half' : 'full')
+      return
+    }
+    if (action === 'START_RISK_FREE_TARGET') {
+      await startDesktopStrategy('RiskFreeTarget', tile.kind === 'option' ? tile.right as 'CE' | 'PE' : null, price, undefined, tile)
       return
     }
     if (action === 'START_AGGRESSIVE_SL') {
@@ -2647,6 +2736,32 @@ function ScreenController(props: ScreenControllerProps) {
       setTrading(result.snapshot)
       setGuardrailPopup({ type: 'BLOCK', reason: result.reason })
     } catch (error) { reportTradingError(error) } finally { setBlockPending(false) }
+  }
+  const toggleGuardrail = async (name: string, active: boolean) => {
+    if (!trading) return
+    try {
+      const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${trading.session.session_id}/guardrails/active`, 'PUT', { guardrails: { [name]: active } })
+      setTrading(result.snapshot)
+    } catch (error) { reportTradingError(error) }
+  }
+  const drawBlockRect = () => {
+    if (!trading) return
+    const sessionId = trading.session.session_id
+    armBlockRect(async drawn => {
+      try {
+        const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${sessionId}/guardrails/block-rect`, 'PUT', { ...blockRectTarget(drawn.instrument), ...blockRectBounds(drawn.points), interval_secs: drawn.intervalSecs })
+        setTrading(result.snapshot)
+        flashMessage('Block rectangle on: orders are blocked until a bar closes outside the box.', 'warning', 'Guardrails')
+      } catch (error) { reportTradingError(error) }
+    })
+    flashMessage('Block rectangle: pick the Rectangle tool and draw the box on a chart, around the current price.', 'info', 'Guardrails')
+  }
+  const clearBlockRect = async () => {
+    if (!trading) return
+    try {
+      const result = await desktopTradingRequest<{ snapshot: DesktopTradingSnapshot }>(`${trading.session.session_id}/guardrails/block-rect`, 'DELETE')
+      setTrading(result.snapshot)
+    } catch (error) { reportTradingError(error) }
   }
   const flattenTrading = async () => {
     if (!trading) return
@@ -2926,16 +3041,16 @@ function ScreenController(props: ScreenControllerProps) {
       {isTradingMode(mode) && !companion && <><span className={`trading-pill session-indicator ${sharedTradingSession ? 'good' : ''}`} title={sharedTradingSession ? 'Shared session' : 'This screen session'} aria-label={sharedTradingSession ? 'Shared session' : 'This screen session'}>{trading ? (sharedTradingSession ? '⇄' : '▣') : '◌'}</span><button className="trading-pill good wallet-button" title={mode === "Real" ? `Broker funds${trading?.broker_funds_updated_at ? " as of " + new Date(trading.broker_funds_updated_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : " — refresh for latest"}` : "Practice wallet"} onClick={() => { setWalletAmount(String(Math.round(trading?.wallet_balance ?? preStartWallet ?? 0))); if (!walletOpen) void loadPreStartWallet(isLiveTradingMode(mode) ? paperMarketDate() : runDate).catch(reportTradingError); setWalletOpen(value => !value) }} aria-label={`Wallet ${preStartWallet === null && !trading ? "—" : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString("en-IN")}`}`}><ToolbarIcon name="Wallet" /> {preStartWallet === null && !trading ? '—' : `₹${Math.round(trading?.wallet_balance ?? preStartWallet ?? 0).toLocaleString('en-IN')}`}</button>{trading && <>{(() => {
         const milestone = trading.settings.desktop_pnl_display_mode === 'milestones' ? pnlMilestone(trading.pnl.day, trading.session.session_capital, trading.settings.guardrail_ban_capital_pct ?? DEFAULT_MAX_LOSS_PCT, trading.settings.pnl_max_win_pct ?? DEFAULT_MAX_WIN_PCT) : null
         return <span className={`trading-pill ${milestone ? milestone.tone === 'win' ? 'good' : milestone.tone === 'loss' ? 'bad' : '' : trading.pnl.day >= 0 ? 'good' : 'bad'}`}>P&L {milestone ? milestone.text : trading.settings.desktop_pnl_display_mode === 'percent' ? `${trading.pnl.day_pct.toFixed(2)}%` : `₹${Math.round(trading.pnl.day).toLocaleString('en-IN')}`}</span>
-      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button></>}</>}
+      })()}<button className="flatten-button icon-button" title="Flatten" aria-label="Flatten" onClick={() => void flattenTrading().catch(reportTradingError)}><ToolbarIcon name="Flatten" /></button><button className="block-button icon-button" title="Block trading" aria-label="Block trading" disabled={blockPending || trading.guardrails?.ban_active} onClick={() => void blockTrading()}><ToolbarIcon name="Block" /></button><GuardrailMenu flags={trading.guardrails?.active ?? {}} onToggle={toggleGuardrail} blockRect={blockRect} blockRectArmed={blockRectArmed} onDrawBlockRect={drawBlockRect} onCancelBlockRect={disarmBlockRect} onClearBlockRect={clearBlockRect} /></>}</>}
       {isTradingMode(mode) && <button disabled={!trading || trading.session.state === 'ended'} onClick={() => setOrderWindowOpen(true)}>Order</button>}
       {isHistoricalTradingMode(mode) && trading && trading.session.state !== 'ended' && (!replay || replay.state === 'stopped') && <span className="run-controls"><ToolbarActionButton icon="Refresh" disabled={historicalStarting} onClick={() => void startRun()}>Recover charts</ToolbarActionButton><ToolbarActionButton icon={sharedTradingSession ? 'Detach' : 'Stop'} disabled={historicalStarting} onClick={() => { void (async () => { if (!sharedTradingSession) await desktopTradingRequest(`${trading.session.session_id}/stop`, 'POST'); setTrading(null); setSharedTradingSession(false); setOrderWindowOpen(false) })().catch(reportTradingError) }}>{sharedTradingSession ? 'Detach session' : 'Stop session'}</ToolbarActionButton></span>}
       {isHistoricalTradingMode(mode) && !companion && (() => {
         // Strategy Practice: the strategy in the toolbar while it runs (never the recorded side or marks), then a way to the review.
-        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy } : lastPractice
+        const practice = trading?.session.practice ? { sessionId: trading.session.session_id, strategy: trading.session.practice.strategy, category: trading.session.practice.category } : lastPractice
         if (!practice) return null
         const finished = (!trading || trading.session.state === 'ended') && (!replay || replay.state === 'stopped')
         return <span className="run-controls" data-testid="practice-badge" title="A practice run: its trades are kept apart from your normal replays and Performance totals">
-          <small>Practice: {practice.strategy}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
+          <small>Practice: {patternName(practice.category, practice.strategy)}{mode === 'Stepwise' ? ' · Stepwise' : ''}</small>
           {finished && <ToolbarActionButton icon="Inspect" onClick={() => props.onReviewPractice(practice.sessionId)}>Review practice</ToolbarActionButton>}
         </span>
       })()}
@@ -2957,7 +3072,6 @@ function ScreenController(props: ScreenControllerProps) {
       <label className="layout-control">Layout <select value={activeScreen.layout} onChange={event => setLayout(event.target.value as Layout)}><option value="1">1 chart</option><option value="2-side">2 side-by-side</option><option value="2-stacked">2 stacked</option><option value="3-wide-top">3 wide-top</option><option value="4-grid">4 grid</option><option value="4-one-three">4 panes — 1+3</option><option value="5-equal">5 panes — Equal</option><option value="5-wide-right">5 panes — Wide R</option></select></label>
       <button className="icon-button" title="Chart settings" aria-label="Chart settings" onClick={() => setShowSettings(true)}>⚙</button><span tabIndex={0} className={`connection connection-dot ${connection}`} aria-label={`Connection: ${connection}`} data-tooltip={`Backend: ${connection}${live?.feed ? ` · Feed: ${live.feed.connection} (${live.feed.actual_provider ?? live.feed.selected_provider})` : ''}`} title={`Backend: ${connection}`}>●</span><ToolbarActionButton icon="Logout" onClick={logoutDesktop}>Log out</ToolbarActionButton>
     </header>
-    {(strategyError || replayError || liveError || tradingError || drawingError) && <p className="run-error">{strategyError || replayError || liveError || tradingError || drawingError}</p>}
     {!tradingError && tradingNotice && <p className="run-notice">{tradingNotice}</p>}
     {walletOpen && isTradingMode(mode) && <div className="wallet-popover">
       <strong>Wallet</strong>
@@ -2985,8 +3099,8 @@ function ScreenController(props: ScreenControllerProps) {
       <div className="ticket-buttons"><button onClick={() => { const picker = underlyingStrategyTicket; void startDesktopStrategy(picker.strategyType, 'CE', picker.price, undefined, undefined, picker.targetProfitSize).then(() => setUnderlyingStrategyTicket(null)).catch(reportTradingError) }}>CE</button><button onClick={() => { const picker = underlyingStrategyTicket; void startDesktopStrategy(picker.strategyType, 'PE', picker.price, undefined, undefined, picker.targetProfitSize).then(() => setUnderlyingStrategyTicket(null)).catch(reportTradingError) }}>PE</button></div>
     </div>}
     <section className={`workspace-shell ${toolPanelOpen ? '' : 'tools-collapsed'}`}>
-      {toolPanelOpen && <WorkspaceToolPanel toolsCollapsed={toolsCollapsed} setToolsCollapsed={setToolsCollapsed} snapshot={trading} tiles={activeScreen.tiles} activeTileId={activeToolTile} setActiveTileId={setActiveToolTileId} activeTileLabel={(() => { const tile = activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0]; return tile?.kind === 'option' ? `${tile.symbol} ${tile.strike}${tile.right}` : tile?.symbol ?? 'Chart' })()} activePosition={isTradingMode(mode) ? positionForTile(activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0], trading) : null} sessionCapital={trading?.session.session_capital ?? 0} positionMarginRate={trading?.session.instrument_type === 'equity' && (activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0])?.kind !== 'option' ? 0.2 : 1} indicators={selectedIndicators} toggleIndicator={toggleIndicator} clearIndicators={clearIndicators} sendDrawing={sendDrawing} sendDrawingAction={sendDrawingAction} activeDrawingTool={activeDrawingTool} drawingMode={drawingMode} setDrawingMode={setDrawingMode} tradeHistoryCount={trading?.trades.length ?? 0} onOpenTradeHistory={() => setTradeHistoryOpen(true)} tradingActive={Boolean(trading) && !companion} ordersReadOnly={trading?.session.state === 'ended'} openOrders={trading?.open_orders ?? []} orderLotSize={trading?.option_lot_size ?? trading?.session.lot_size ?? 1} onSplitOrder={splitListedOrder} onUpdateOrder={updateListedOrder} onCancelOrder={cancelOrderLine} priceForOrder={order => { const tile = tileForOrder(order); return tile ? paneCurrentPrice(tile) : 0 }} onPickPrice={pickOrderEditPrice} onCancelPick={cancelDraftPick} labelState={isTradingMode(mode) ? tradeLabelState : null} labelMetadata={labelMetadata} labelMetadataStatus={labelMetadataStatus} labelMetadataError={labelMetadataError} onReloadLabelMetadata={() => void loadLabelMetadata()} onSaveTradeLabel={saveTradeLabel} behaviorApi={behaviorApi} strategies={isTradingMode(mode) ? trading?.strategies ?? [] : []} onCancelStrategy={id => { void cancelDesktopStrategy(id).catch(reportTradingError) }} onUpdateStrategySize={(id, size) => { if (!trading) return; void desktopTradingRequest(`${trading.session.session_id}/strategies/${id}/size`, 'PATCH', { session_id: trading.session.session_id, target_profit_size: size }).then(() => desktopTradingRequest<DesktopTradingSnapshot>(`${trading.session.session_id}/snapshot`, 'GET')).then(setTrading).catch(reportTradingError) }} onUpdateStrategyPrice={requestDesktopStrategyPrice} />}
-      <section className={`tile-grid tiles-${activeScreen.layout} ${maximizedTileId ? 'has-maximized' : ''}`}>{activeScreen.tiles.map((tile, tileIndex) => { const state = replay?.tile_states.find(item => item.tile_id === tile.id); const liveState = (mode === 'Browse' || isLiveTradingMode(mode)) ? live?.tiles.find(item => item.tile_id === tile.id) : undefined; const cacheKey = liveState?.instrument ? canonicalKey(liveState.instrument) : instrumentKeyForTile(tile, catalogue); return <DesktopTile key={tile.id} minuteHistory={mode === 'Browse'} refreshVersion={chartRefreshVersion} contextDays={Number(sharedPreferences.historical_days ?? 2)} config={tile} catalogue={catalogue} connection={connection} api={api} settings={chartSettings} serverUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={reportDrawingError} replayCursor={replay?.cursor} replayRunId={replay?.run_id} replayCandle={state?.interval_minutes === Number(tile.interval) ? state.candle : undefined} replayAttached={Boolean(state && state.interval_minutes === Number(tile.interval))} liveTile={liveState} liveTicks={liveTickCache[cacheKey] ?? noLiveTicks} onLiveTick={onLiveTick} maximized={maximizedTileId === tile.id} active={props.workspaceVisible && activeToolTile === tile.id} indicators={tileIndicators[tile.id] ?? noIndicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={() => setActiveToolTileId(tile.id)} onConfigure={() => setPickerTileId(tile.id)} onMaximize={() => setMaximizedTileId(current => current === tile.id ? null : tile.id)} onIntervalChange={interval => saveTile({ ...tile, interval })} tradingSnapshot={isTradingMode(mode) ? trading : null} pricePickAction={pricePickAction?.draft ? pricePickAction.draft.tileId === tile.id ? pricePickAction : null : activeToolTile === tile.id ? pricePickAction : null} onPricePick={price => void completePricePick(price).catch(error => { setTradingNotice(''); reportTradingError(error) })} onOrderDrag={updateOrderLine} onStrategyDrag={updateDesktopStrategyPrice} onOrderCancel={cancelOrderLine} onOrderConvertRequest={requestOrderConvert} onOrderQuantityUpdate={updateOrderQuantity} onChartOrderAction={(tileForAction, action, price, anchor) => void placeChartOrder(tileForAction, action, price, anchor).catch(error => { setTradingNotice(''); reportTradingError(error) })} onStrategyTargetProfitPct={updateDesktopTargetProfitPct} onStrategyCancel={!companion ? cancelDesktopStrategy : undefined} swapTargets={swapTargetsForLayout(activeScreen.layout, tileIndex).map(target => ({ dir: target.dir, label: target.label, onClick: () => swapTiles(tileIndex, target.target) }))} />})}</section>
+      {toolPanelOpen && <WorkspaceToolPanel toolsCollapsed={toolsCollapsed} setToolsCollapsed={setToolsCollapsed} snapshot={trading} tiles={activeScreen.tiles} activeTileId={activeToolTile} setActiveTileId={setActiveToolTileId} activeTileLabel={(() => { const tile = activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0]; return tile?.kind === 'option' ? `${tile.symbol} ${tile.strike}${tile.right}` : tile?.symbol ?? 'Chart' })()} activePosition={isTradingMode(mode) ? positionForTile(activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0], trading) : null} sessionCapital={trading?.session.session_capital ?? 0} positionMarginRate={trading?.session.instrument_type === 'equity' && (activeScreen.tiles.find(item => item.id === activeToolTile) ?? activeScreen.tiles[0])?.kind !== 'option' ? 0.2 : 1} indicators={selectedIndicators} toggleIndicator={toggleIndicator} clearIndicators={clearIndicators} sendDrawing={sendDrawing} sendDrawingAction={sendDrawingAction} activeDrawingTool={activeDrawingTool} drawingMode={drawingMode} setDrawingMode={setDrawingMode} hideAmounts={trading?.settings.desktop_pnl_display_mode === 'milestones'} tradeHistoryCount={trading?.trades.length ?? 0} onOpenTradeHistory={() => setTradeHistoryOpen(true)} tradingActive={Boolean(trading) && !companion} ordersReadOnly={trading?.session.state === 'ended'} openOrders={trading?.open_orders ?? []} orderLotSize={trading?.option_lot_size ?? trading?.session.lot_size ?? 1} onSplitOrder={splitListedOrder} onUpdateOrder={updateListedOrder} onCancelOrder={cancelOrderLine} priceForOrder={order => { const tile = tileForOrder(order); return tile ? paneCurrentPrice(tile) : 0 }} onPickPrice={pickOrderEditPrice} onCancelPick={cancelDraftPick} labelState={isTradingMode(mode) ? tradeLabelState : null} labelMetadata={labelMetadata} labelMetadataStatus={labelMetadataStatus} labelMetadataError={labelMetadataError} onReloadLabelMetadata={() => void loadLabelMetadata()} onSaveTradeLabel={saveTradeLabel} behaviorApi={behaviorApi} strategies={isTradingMode(mode) ? trading?.strategies ?? [] : []} onCancelStrategy={id => { void cancelDesktopStrategy(id).catch(reportTradingError) }} onUpdateStrategySize={(id, size) => { if (!trading) return; void desktopTradingRequest(`${trading.session.session_id}/strategies/${id}/size`, 'PATCH', { session_id: trading.session.session_id, target_profit_size: size }).then(() => desktopTradingRequest<DesktopTradingSnapshot>(`${trading.session.session_id}/snapshot`, 'GET')).then(setTrading).catch(reportTradingError) }} onUpdateStrategyPrice={requestDesktopStrategyPrice} />}
+      <section className={`tile-grid tiles-${activeScreen.layout} ${maximizedTileId ? 'has-maximized' : ''}`}>{activeScreen.tiles.map((tile, tileIndex) => { const state = replay?.tile_states.find(item => item.tile_id === tile.id); const liveState = (mode === 'Browse' || isLiveTradingMode(mode)) ? live?.tiles.find(item => item.tile_id === tile.id) : undefined; const cacheKey = liveState?.instrument ? canonicalKey(liveState.instrument) : instrumentKeyForTile(tile, catalogue); return <TileErrorBoundary key={tile.id} label={tile.kind === 'option' ? `${tile.symbol} ${tile.expiry ?? ''} ${tile.strike ?? ''} ${tile.right ?? ''}`.trim() : tile.symbol} onError={(error, componentStack) => recordRendererDiagnostic('tile_render_failed', { tile_id: tile.id, symbol: tile.symbol, error: String(error), stack: error instanceof Error ? error.stack?.slice(0, 4000) : undefined, component_stack: componentStack?.slice(0, 4000) })}><DesktopTile historyTools={sharedPreferences.history_tools_on_trading_charts} authToken={browserToken} onUnauthorized={() => setConnection('authentication_required')} minuteHistory={mode === 'Browse'} refreshVersion={chartRefreshVersion} contextDays={Number(sharedPreferences.historical_days ?? 2)} config={tile} catalogue={catalogue} connection={connection} api={api} settings={chartSettings} serverUrl={serverUrl} drawingRequest={drawingRequest} onDrawingError={reportDrawingError} replayCursor={replay?.cursor} replayRunId={replay?.run_id} replayCandle={state?.interval_minutes === Number(tile.interval) ? state.candle : undefined} replayAttached={Boolean(state && state.interval_minutes === Number(tile.interval))} liveTile={liveState} liveTicks={liveTickCache[cacheKey] ?? noLiveTicks} onLiveTick={onLiveTick} maximized={maximizedTileId === tile.id} active={props.workspaceVisible && activeToolTile === tile.id} indicators={tileIndicators[tile.id] ?? noIndicators} drawingCommand={drawingCommand} drawingAction={drawingAction} drawingMode={drawingMode} onDrawingComplete={onDrawingComplete} onActivate={() => setActiveToolTileId(tile.id)} onConfigure={() => setPickerTileId(tile.id)} onMaximize={() => setMaximizedTileId(current => current === tile.id ? null : tile.id)} onIntervalChange={interval => saveTile({ ...tile, interval })} tradingSnapshot={isTradingMode(mode) ? trading : null} pricePickAction={pricePickAction?.draft ? pricePickAction.draft.tileId === tile.id ? pricePickAction : null : activeToolTile === tile.id ? pricePickAction : null} onPricePick={price => void completePricePick(price).catch(error => { setTradingNotice(''); reportTradingError(error) })} onOrderDrag={updateOrderLine} onStrategyDrag={updateDesktopStrategyPrice} onOrderCancel={cancelOrderLine} onOrderConvertRequest={requestOrderConvert} onOrderQuantityUpdate={updateOrderQuantity} onChartOrderAction={(tileForAction, action, price, anchor) => void placeChartOrder(tileForAction, action, price, anchor).catch(error => { setTradingNotice(''); reportTradingError(error) })} onStrategyTargetProfitPct={updateDesktopTargetProfitPct} onStrategyCancel={!companion ? cancelDesktopStrategy : undefined} swapTargets={swapTargetsForLayout(activeScreen.layout, tileIndex).map(target => ({ dir: target.dir, label: target.label, onClick: () => swapTiles(tileIndex, target.target) }))} /></TileErrorBoundary>})}</section>
     </section>
     {tradeHistoryOpen && <TradeHistoryModal trades={trading?.trades ?? []} roundTrips={[...(tradeLabelState?.open ?? []), ...(tradeLabelState?.completed ?? [])]} labels={tradeLabelState?.labels ?? []} sessionCapital={trading?.session.session_capital ?? 0} hidePnl={trading?.settings.desktop_pnl_display_mode === 'milestones'} onClose={() => setTradeHistoryOpen(false)} onRefresh={trading?.session.session_id ? async () => {
       const sessionId = trading.session.session_id
@@ -2995,7 +3109,7 @@ function ScreenController(props: ScreenControllerProps) {
         setTradeLabelState(state)
       } catch (error) { reportTradingError(error) }
     } : undefined} />}
-    {guardrailPopup && <div className={guardrailPopup.type === 'BAN' ? 'guardrail-ban-notice' : 'modal-backdrop'}><section className="instrument-modal" role="alertdialog" aria-modal={guardrailPopup.type !== 'BAN'} aria-label="Guardrail active"><header><strong>{guardrailPopup.type === 'BAN' ? 'Trading Suspended' : guardrailPopup.type === 'COOLDOWN' ? 'Cooldown Active' : 'Trading Paused'}</strong></header><p>{guardrailPopup.reason}</p>{guardrailPopup.type === 'BAN' ? <p>Trading is suspended for this session. Start a new session to resume trading.</p> : <footer><button onClick={() => setGuardrailPopup(null)}>Got it</button></footer>}</section></div>}
+    {guardrailPopup?.type === 'BAN' && <div className="guardrail-ban-notice"><section className="instrument-modal" role="alertdialog" aria-modal={false} aria-label="Guardrail active"><header><strong>Trading Suspended</strong></header><p>{guardrailPopup.reason}</p><p>Trading is suspended for this session. Start a new session to resume trading.</p></section></div>}
     {trading && trading.session.state !== 'ended' && <FloatingOrderWindow key={`${serverUrl}:${trading.session.session_id}`} visible={orderWindowOpen && props.workspaceVisible && (Boolean(props.assignedId) || props.selectedId === activeScreenId)} tiles={activeScreen.tiles} activeTileId={activeToolTile} snapshot={trading} priceForTile={paneCurrentPrice} onSubmit={submitFloatingOrder} onReconcile={async () => { const snapshot = await desktopTradingRequest<DesktopTradingSnapshot>(`${trading.session.session_id}/snapshot`, 'GET'); setTrading(snapshot); return snapshot }} onClose={() => { cancelDraftPick(); setOrderWindowOpen(false) }} onPickPrice={requestDraftPrice} onCancelPick={cancelDraftPick} highTierDisabled={screenHighTierDisabled} />}
     {showKotakLogin && <KotakLoginDialog request={settingsAccountRequest} onCancel={()=>setShowKotakLogin(false)} onConnected={()=>{setShowKotakLogin(false);const context=contextRef.current;void settingsAccountRequest<{broker:string;authenticated:boolean;active_session_id?:string|null;restrictions_enabled?:boolean}>('broker/status','GET').then(value=>{if(context===contextRef.current)setRealBroker(value)}).catch(reportTradingError)}}/>}
     {pickerTile && <InstrumentPicker initial={pickerTile} lockedTradingDate={isTradingMode(mode) ? (trading && trading.session.state !== 'ended' ? trading.session.date : isLiveTradingMode(mode) ? paperMarketDate() : runDate) : undefined} referenceTime={isLiveTradingMode(mode) ? paperMarketTime() : trading?.session.state !== 'ended' && trading?.current_time ? new Date(trading.current_time * 1000).toISOString().slice(11, 19) : `${runStartTime}:00`} sessionId={trading?.session.state !== 'ended' ? trading?.session.session_id : undefined} mode={mode} prepare={prepareDesktopSession} catalogue={catalogue} api={api} onSave={saveTile} onClose={() => setPickerTileId(null)} />}{showSettings && <DesktopSettingsModal behaviorApi={behaviorApi} settings={chartSettings} accountRequest={settingsAccountRequest} walletResetContext={settingsWalletContext(mode, runDate, paperMarketDate()).label} walletResetDisabled={mode === 'Real' || Boolean(trading && trading.session.state !== 'ended') || historicalStarting || walletLocked} resetWallet={async amount => { const context = settingsWalletContext(mode, runDate, paperMarketDate()); const result = await desktopTradingRequest<{ balance: number }>(`wallet/reset?date=${encodeURIComponent(context.date)}&desktop_mode=${encodeURIComponent(context.desktopMode)}`, 'POST', { amount }); setPreStartWallet(result.balance) }} loadSettings={async () => { const value = await desktopTradingRequest<Record<string, unknown>>('settings/current', 'GET'); setSharedPreferences(value); return value }} loadChartSettings={async () => { const result = await desktopRecordRequest('chart-settings', 'GET') as { settings: Partial<ChartSettings> }; return { ...defaultChartSettings, ...result.settings } }} saveGuardrails={values => desktopTradingRequest<Record<string, unknown>>('guardrails/settings', 'PUT', values)} onSave={saveChartSettings} onSaveTradingSettings={saveDesktopTradingSettings} onClose={() => { setShowSettings(false); if (realEnabled) { const context = contextRef.current; void settingsAccountRequest<{ broker: string; authenticated: boolean; active_session_id?: string | null; restrictions_enabled?: boolean }>('broker/status', 'GET').then(value => { if (context === contextRef.current) setRealBroker(value) }).catch(reportTradingError) } }} />}

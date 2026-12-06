@@ -1,4 +1,5 @@
 import type { AnalysisTrade } from '../api'
+import { candleBucket } from '../../charts/chartInterval'
 import type { PerformanceCycle } from '../performance'
 export interface ExecutionMarker { key: string; timestamp: number; price: number; color: string; text: string; approximate: boolean; trades: AnalysisTrade[] }
 export function analysisMarkers(trades: AnalysisTrade[], candles: { time: number; close: number }[], contract?: { right: string; strike: number; expiry: string;exchange?:string;product?:string }, filter = 'all', getText?: (trade: AnalysisTrade, forOption?: boolean) => string, intervalMinutes=3, labelContract=false): ExecutionMarker[] {
@@ -8,7 +9,7 @@ export function analysisMarkers(trades: AnalysisTrade[], candles: { time: number
     if (contract && (trade.right !== contract.right || trade.strike !== contract.strike || trade.expiry !== contract.expiry || (contract.exchange!=null&&trade.exchange!==contract.exchange) || (contract.product!=null&&trade.product!==contract.product))) continue
     if (!contract && filter !== 'all' && trade.right && trade.right !== filter) continue
     if (!Number.isFinite(trade.timestamp) || !Number.isFinite(trade.price) || trade.price <= 0) continue
-    const timestamp = Math.floor(trade.timestamp / (intervalMinutes*60)) * (intervalMinutes*60)
+    const timestamp = candleBucket(trade.timestamp, intervalMinutes)
     const approximate = !contract && Boolean(trade.right) && !(Number(trade.underlying_price) > 0)
     const price = !contract && trade.right ? (Number(trade.underlying_price) > 0 ? Number(trade.underlying_price) : closes.get(timestamp)) : trade.price
     if (price == null || !Number.isFinite(price) || price <= 0) continue

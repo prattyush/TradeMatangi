@@ -81,6 +81,16 @@ export function riskSwitchActive(active: boolean, dayPnl: number, capital: numbe
   return share >= (active ? RISK_SWITCH_EXIT : RISK_SWITCH_ENTER) - EPSILON
 }
 
+/**
+ * Milestones hides P&L text on an exit line, but a stoploss or exit that would take the day's total P&L to half of Max loss (the point where the
+ * risk switch turns on) must say so: this is true when the total after the line fills is at that share. A pure threshold (no hysteresis): the
+ * line price, not a drifting P&L, is what moves it.
+ */
+export function exitCrossesRiskSwitch(projectedTotalPnl: number | null | undefined, capital: number, maxLossPct: number): boolean {
+  if (projectedTotalPnl == null) return false
+  return lossShare(projectedTotalPnl, capital, maxLossPct) >= RISK_SWITCH_ENTER - EPSILON
+}
+
 /** The mode to draw with: Milestones becomes percent while the switch is on; every other mode is left alone. */
 export function effectiveDisplayMode(mode: PnlDisplayMode, riskActive: boolean): PnlDisplayMode {
   return mode === 'milestones' && riskActive ? 'percent' : mode

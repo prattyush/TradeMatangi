@@ -1,4 +1,5 @@
 import { bindChartMenu, ChartMenuButton, useChartMenuGesture, type MenuPoint } from '../../../shared/charts/ChartMenuGesture'
+import { targetSizeLabel } from '../../../shared/charts/targetSize'
 import { pnlMilestone } from '../../../shared/pnlMilestone'
 import { applyDefaultView } from './chartViewport'
 import type { PnlDisplaySettings } from '../hooks/useTradingDisplaySettings'
@@ -7,9 +8,14 @@ import { flashError } from '../services/notifications'
 import { recordPerformance } from '../services/performanceDiagnostics'
 import { openPositionTrades, RecentLiveTicks, reconcileChartObjects } from '../services/tradingChartState'
 import { rememberChartData } from '../services/chartDataCache'
+import { makeLoadOlder } from '../../../shared/browse/underlyingPaging'
+import { SCROLL_BACK_MAX_BARS } from '../../../shared/charts/historyTools'
+import { desktopDrawingRequest } from '../services/desktopDrawingRequest'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { attachRectangle, type RectanglePrimitive } from '../indicators/rectanglePrimitive'
 import { LightweightDrawControls, useLightweightDrawing } from './analysis/LightweightChartTools'
+import LineShiftBar, { type LineSelection } from './LineShiftBar'
+import { nearestLine, stoplossSideProblem } from './lineShiftRules'
 import type { LwStore } from './analysis/lightweightDrawings'
 import {
   createChart,
@@ -30,7 +36,7 @@ import { PositionPnlPrimitive } from '../indicators/positionPnlPrimitive'
 import { attachVolumeStudies, type VolumeStudies } from '../indicators/volumeStudies'
 import { VWAP_COLOR, type VolumeCandle } from '../indicators/vwap'
 import { positionPnlLevels, projectedTotalPnlPctAtTarget, pnlTargetLevels, parsePnlTargets } from '../indicators/positionPnlLevels'
-import { exitOrderLineLabel } from '../orderLineLabel'
+import { exitOrderLineLabel, milestoneExitCrossesRisk } from '../orderLineLabel'
 import { replayAsOfTime } from '../replayAsOf'
 import {
   computeOptionsRocComparison,
@@ -69,6 +75,8 @@ export interface Props {
   externalLoading?: boolean
   externalMessage?: string
   externalLoadOlder?: (before: number) => Promise<unknown>
+  /** The "History tools on trading charts" setting allows this session type: this pane (underlying only) loads older minute candles when scrolled to its left edge. */
+  historyEnabled?: boolean
   drawingStorageKey?: string
   /**
    * Save the drawings to the database, shared with the KLine chart (same records), instead of keeping them in this browser. `drawingStore` is where
@@ -101,6 +109,11 @@ export interface Props {
   // Open order price lines
   onSwingOrderDrag?: (order: Order, price: number) => Promise<void>
   onOrderSelect?: (order: Order) => void
+  /** Phase 28 Sprint 15: click a strategy target line or a pending order line, **Shift**, then click the new price. */
+  onOrderShift?: (order: Order, price: number) => Promise<unknown>
+  onStrategyShift?: (id: string, price: number) => Promise<void>
+  /** Strategies whose price is being saved (a line on one of them is not picked). */
+  pendingStrategyIds?: ReadonlySet<string>
   openOrders?: Order[]
   targetProfitStrategies?: StrategyResponse[]
   strategyPosition?: Position
@@ -310,8 +323,8 @@ function targetProfitLinePrice(strategy: StrategyResponse, position?: Position, 
 }
 
 function targetProfitLineLabel(strategy: StrategyResponse, price: number, position?: Position, pnlPctMode?: boolean, sessionCapital?: number, aggregatePnl?: number, currentPrice?: number, brokeragePerOrder = 0): string {
-  if (!pnlPctMode) return `TP ${strategy.target_profit_size === 'half' ? 'Half' : 'Full'} ${price.toFixed(2)}`
-  if (!position || position.side === 'FLAT' || position.quantity <= 0 || !sessionCapital || sessionCapital <= 0) return `TP ${strategy.target_profit_size === 'half' ? 'Half' : 'Full'} ${price.toFixed(2)}`
+  if (!pnlPctMode) return `TP ${targetSizeLabel(strategy.target_profit_size)} ${price.toFixed(2)}`
+  if (!position || position.side === 'FLAT' || position.quantity <= 0 || !sessionCapital || sessionCapital <= 0) return `TP ${targetSizeLabel(strategy.target_profit_size)} ${price.toFixed(2)}`
   const positionPct = strategy.target_profit_is_pct
     ? `+${strategy.target_profit_value}%`
     : formatProjectedPnl((position.side === 'LONG' ? 1 : -1) * (price - position.avg_entry_price) * position.quantity, true, sessionCapital)
@@ -319,7 +332,7 @@ function targetProfitLineLabel(strategy: StrategyResponse, price: number, positi
     ? projectedTotalPnlPctAtTarget(position, currentPrice, price, aggregatePnl, sessionCapital, brokeragePerOrder)
     : null
   const totalLabel = totalPct === null ? '' : ` / ${totalPct >= 0 ? '+' : ''}${totalPct.toFixed(1)}%`
-  return `TP ${strategy.target_profit_size === 'half' ? 'Half' : 'Full'} ${positionPct}${totalLabel}`
+  return `TP ${targetSizeLabel(strategy.target_profit_size)} ${positionPct}${totalLabel}`
 }
 
 function orderLineTypeLabel(order: Order): string {
@@ -475,7 +488,7 @@ function RatioIndicatorPanel({ comparison, series, ratioMode, height, expanded, 
 
 export default function Chart({
   lightweightState,
-  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, drawingStorageKey, persistDrawings = false, drawingStore, headerStart,
+  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, historyEnabled=false, drawingStorageKey, persistDrawings = false, drawingStore, headerStart,
   symbol, tradingDate, startTime, intervalMinutes, historyMode = 'replay',
   latestTick, completedBar, onPriceUpdate, height = 380,
   paneType = 'equity', strike, expiry, right, onReselectStrike,
@@ -485,6 +498,9 @@ export default function Chart({
   onRatioIndicatorsChange,
   openOrders,
   onOrderSelect,
+  onOrderShift,
+  onStrategyShift,
+  pendingStrategyIds,
   onSwingOrderDrag,
   targetProfitStrategies,
   strategyPosition,
@@ -545,6 +561,8 @@ export default function Chart({
   const drawingTools = useLightweightDrawing(persistDrawings ? drawingStore ?? null : null)
   const drawingToolsRef = useRef(drawingTools)
   drawingToolsRef.current = drawingTools
+  // The rectangle "Draw block rectangle" reports needs this chart's candle length.
+  useEffect(() => { drawingTools.setIntervalSecs(intervalMinutes * 60) })
   const sharedDrawModeRef = useRef(drawingTools.state.mode)
   sharedDrawModeRef.current = drawingTools.state.mode
   useEffect(() => {
@@ -573,8 +591,79 @@ export default function Chart({
   orderSelectionRef.current = {orders: openOrders, onSelect: onOrderSelect, onDrag:onSwingOrderDrag}
   const swingDragPending = useRef(new Set<string>())
   const swingClickUntil = useRef(0)
+  // Shift a strategy target line or a pending order line (Phase 28 Sprint 15): pick the line, Shift, click the new price.
+  const [lineSel, setLineSel] = useState<LineSelection | null>(null)
+  const lineSelRef = useRef<LineSelection | null>(null)
+  lineSelRef.current = lineSel
+  const lineShiftBusy = useRef(false)
   const orderPriceLinesRef = useRef<Map<string, IPriceLine>>(new Map())
   const strategyPriceLinesRef = useRef<Map<string, IPriceLine>>(new Map())
+  const clearLine = useCallback(() => {
+    const sel = lineSelRef.current
+    if (!sel) return
+    try { (sel.kind === 'strategy' ? strategyPriceLinesRef : orderPriceLinesRef).current.get(sel.id)?.applyOptions({ lineWidth: 1 }) } catch { /* chart removed */ }
+    setLineSel(null)
+  }, [])
+  /** The armed Shift click: move the picked line to the clicked price (snapped to the tick) through the host's update. */
+  const shiftLine = async (sel: LineSelection, rawPrice: number) => {
+    if (lineShiftBusy.current) return
+    try {
+      if (sel.kind === 'strategy') {
+        const price = snapSwingPrice(rawPrice, 0.05)
+        if (!(price > 0) || !onStrategyShift) return
+        if (pendingStrategyIds?.has(sel.id)) throw new Error('This strategy is updating; wait for it to finish')
+        lineShiftBusy.current = true
+        await onStrategyShift(sel.id, price)
+      } else {
+        const order = openOrders?.find(item => item.order_id === sel.id)
+        if (!order || !onOrderShift) throw new Error('That order is no longer pending')
+        const price = snapSwingPrice(rawPrice, swingOrderTick(order))
+        if (!(price > 0)) return
+        const problem = stoplossSideProblem(order, latestTick?.close ?? liveWindowRef.current?.close, price)
+        if (problem) throw new Error(problem)
+        lineShiftBusy.current = true
+        swingDragPending.current.add(sel.id)
+        try { await onOrderShift(order, price) } finally { swingDragPending.current.delete(sel.id) }
+      }
+    } catch (error) {
+      flashError(error, 'Charts')
+    } finally {
+      lineShiftBusy.current = false
+      clearLine()
+    }
+  }
+  /** A chart click with no tool armed: pick a line within 7 px, or (after Shift) place the picked one. True when the click was used. */
+  const lineClickRef = useRef<(point: { x: number; y: number }, rawPrice: number) => boolean>(() => false)
+  lineClickRef.current = (point, rawPrice) => {
+    const series = seriesRef.current
+    const box = containerRef.current
+    if (!series || !box || (!onOrderShift && !onStrategyShift)) return false
+    const sel = lineSelRef.current
+    if (sel?.armed) { void shiftLine(sel, rawPrice); return true }
+    const rows = [
+      ...(onStrategyShift ? [...strategyPriceLinesRef.current].map(([id, line]) => ({ kind: 'strategy' as const, id, price: line.options().price, y: series.priceToCoordinate(line.options().price) })) : []),
+      ...(onOrderShift ? [...orderPriceLinesRef.current].map(([id, line]) => ({ kind: 'order' as const, id, price: line.options().price, y: series.priceToCoordinate(line.options().price) })) : []),
+    ]
+    const hit = nearestLine(rows, point.y)
+    if (sel) clearLine()
+    if (!hit) return false
+    if (hit.kind === 'strategy' && pendingStrategyIds?.has(hit.id)) { flashError(new Error('This strategy is updating; wait for it to finish'), 'Charts'); return true }
+    if (hit.kind === 'order' && swingDragPending.current.has(hit.id)) return true
+    const order = hit.kind === 'order' ? openOrders?.find(item => item.order_id === hit.id) : undefined
+    if (hit.kind === 'order' && !order) return false
+    const label = hit.kind === 'strategy' ? `Target ${hit.price.toFixed(2)}` : `${order!.side === 'BUY' ? 'Buy' : 'Sell'} ${orderLineTypeLabel(order!)} ${hit.price.toFixed(2)}`
+    try { (hit.kind === 'strategy' ? strategyPriceLinesRef : orderPriceLinesRef).current.get(hit.id)?.applyOptions({ lineWidth: 2 }) } catch { /* chart removed */ }
+    if (menuGesture === 'doubleclick') swingClickUntil.current = Date.now() + 400
+    const rect = box.getBoundingClientRect()
+    setLineSel({ kind: hit.kind, id: hit.id, label, x: rect.left + point.x, y: rect.top + point.y, armed: false })
+    return true
+  }
+  useEffect(() => {
+    if (!lineSel) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') clearLine() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [lineSel, clearLine])
   const onPriceSelectRef = useRef<((price: number) => void) | null>(null)
   const onContextMenuRef = useRef(onContextMenu)
   const onCandlesChangeRef = useRef(onCandlesChange)
@@ -751,10 +840,13 @@ export default function Chart({
     ema9Ref.current = e9
     ema21Ref.current = e21
     const detachSharedDrawings = persistDrawingsRef.current ? drawingToolsRef.current.attach(chart, series) : null
+    if (detachSharedDrawings) drawingToolsRef.current.setIntervalSecs(intervalMinutes * 60)
     volumeStudiesRef.current = attachVolumeStudies(chart, { vwap: showVwap, volume: showVolume, onAvailableChange: setVolumeAvailable })
 
     chart.subscribeClick((param: MouseEventParams) => {
       if (!param.point || !seriesRef.current || Date.now() < swingClickUntil.current) return
+      // A shared drawing tool is armed (or Shift is waiting for the click that places a Text): the click belongs to it, not to an order line or a price pick.
+      if (sharedDrawModeRef.current !== 'none') return
       // Absorb the click that activated the draw mode (e.g. dropdown item click)
       if (ignoreNextClickRef.current) { ignoreNextClickRef.current = false; return }
       const price = seriesRef.current.coordinateToPrice(param.point.y)
@@ -774,6 +866,8 @@ export default function Chart({
         if (order) { if (menuGesture === 'doubleclick') swingClickUntil.current = Date.now() + 400; orderSelectionRef.current.onSelect(order); return }
       }
 
+      if (drawModeRef.current === 'none' && !orderSelectionRef.current.onSelect && lineClickRef.current(param.point, price)) return
+
       if (!param.time) return  // drawing modes need a time reference
       const time = param.time as number
 
@@ -781,7 +875,7 @@ export default function Chart({
       if (mode === 'hline') {
         const line = seriesRef.current.createPriceLine({
           price, color: '#e6edf3', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: price.toFixed(0),
+          axisLabelVisible: false, title: '',
         })
         drawingsRef.current.push({ type: 'hline', ref: line })
         setDrawingCount(c => c + 1)
@@ -1044,7 +1138,7 @@ export default function Chart({
       const saved: SavedDrawing[] = lightweightState?.current.drawings ?? JSON.parse(drawingStorageKey ? localStorage.getItem(drawingStorageKey) ?? '[]' : '[]')
       for (const d of saved) {
         if (d.type === 'hline') {
-          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '', ...d.options, price: d.price })
+          const ref = seriesRef.current.createPriceLine({ color: '#e6edf3', lineWidth: 1, lineStyle: 2, ...d.options, axisLabelVisible: false, title: '', price: d.price })
           drawingsRef.current.push({ type: 'hline', ref })
         } else if (d.type === 'rect') {
           if (d.p1 && d.p2) drawingsRef.current.push({ type: 'rect', ref: attachRectangle(seriesRef.current, d.p1, d.p2) })
@@ -1284,6 +1378,64 @@ export default function Chart({
     return ()=>chart.timeScale().unsubscribeVisibleLogicalRangeChange(load)
   }, [externalLoadOlder])
 
+  // ── Scroll-back (the "History tools on trading charts" setting; underlying pane only) ───────────────────────────────────────────────
+  // Older minute candles are requested when the left edge comes into view, one request at a time, and joined in front of what the
+  // series holds. The live tick path is not touched: ticks still go through series.update on the forming bar, which the series itself
+  // holds, so reading its data and setting it back in one synchronous step cannot lose or double a tick. Nothing here is published to the
+  // page (indicator candles, order-ticket candles): scroll-back only changes the picture.
+  useEffect(() => {
+    if (!historyEnabled || externalCandles !== undefined || externalLoadOlder || right || (paneType !== 'equity' && paneType !== undefined)) return
+    const chart = chartRef.current
+    const series = seriesRef.current
+    const e9 = ema9Ref.current
+    const e21 = ema21Ref.current
+    if (!chart || !series || !e9 || !e21) return
+    const loadOlder = makeLoadOlder({ request: desktopDrawingRequest, symbol, interval: intervalMinutes, date: tradingDate, enabled: true })
+    if (!loadOlder) return
+    let busy = false
+    let more = true
+    let disposed = false
+    let held = 0
+    const onRange = (range: { from: number; to: number } | null) => {
+      if (!range || range.from >= 5 || busy || !more || disposed) return
+      const first = candleTimesRef.current[0]
+      if (!first) return
+      busy = true
+      void loadOlder(first)
+        .then(page => {
+          // The chart was reloaded (new interval, symbol or refresh) while the page was on its way: it is not for this data any more.
+          if (disposed || candleTimesRef.current[0] !== first) return
+          more = page.more
+          const older = page.candles.filter(row => row.time < first)
+          if (!older.length) return
+          const current = series.data() as CandlestickData[]
+          const range = chart.timeScale().getVisibleLogicalRange()
+          series.setData([...older.map(toCandle), ...current])
+          candleTimesRef.current = [...older.map(row => row.time), ...candleTimesRef.current]
+          // EMA over completed bars only (the forming bar joins when it completes), as the first load does.
+          const forming = liveWindowRef.current?.start
+          const completed = [...older, ...current.map(row => ({ time: Number(row.time), close: row.close }))].filter(row => row.time !== forming)
+          const closes = completed.map(row => row.close)
+          const ema9vals = computeEMA(closes, 9)
+          const ema21vals = computeEMA(closes, 21)
+          const line = (values: (number | null)[]): LineData[] => completed.flatMap((row, i) => values[i] === null ? [] : [{ time: row.time as Time, value: values[i]! }])
+          e9.setData(line(ema9vals))
+          e21.setData(line(ema21vals))
+          const last9 = ema9vals.filter(value => value !== null)
+          const last21 = ema21vals.filter(value => value !== null)
+          if (last9.length) lastEma9Ref.current = last9[last9.length - 1]!
+          if (last21.length) lastEma21Ref.current = last21[last21.length - 1]!
+          if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + older.length, to: range.to + older.length })
+          held += older.length
+          if (held >= SCROLL_BACK_MAX_BARS) more = false
+        })
+        .catch(error => { more = false; if (!disposed) flashError(error, 'Chart history') })
+        .finally(() => { busy = false })
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
+    return () => { disposed = true; chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange) }
+  }, [historyEnabled, externalCandles, externalLoadOlder, right, paneType, symbol, tradingDate, intervalMinutes, historyMode, startTime, liveFromTs, effectiveReloadKey])
+
   // ── Live tick processing — latestTick is already filtered by caller ─────────
   const intervalSecs = CANDLE_INTERVAL_SECS(intervalMinutes)
 
@@ -1469,10 +1621,14 @@ export default function Chart({
       const price = orderDisplayPrice(order)
       let label = (order.side === 'BUY' ? 'B' : 'S') + (order.order_type === 'LIMIT' ? 'L' : 'T')
 
-      if (isExitOrderForPosition(order, position) && pnlDisplay?.mode === 'milestones') {
-        label = `${orderLineTypeLabel(order)} ${order.quantity}`
-      } else if (isExitOrderForPosition(order, position)) {
-        label = exitOrderLineLabel(orderLineTypeLabel(order), price, order.quantity, position, pnlPctMode, sessionCapital, aggregatePnl, latestTick?.close ?? liveWindowRef.current?.close, brokeragePerOrder)
+      if (isExitOrderForPosition(order, position)) {
+        const markPrice = latestTick?.close ?? liveWindowRef.current?.close
+        // Milestones hides the P&L text, except on a line whose fill would take the day's total to half of Max loss (the risk switch point).
+        const milestoneQuiet = pnlDisplay?.mode === 'milestones'
+          && !milestoneExitCrossesRisk(price, position, sessionCapital, aggregatePnl, markPrice, brokeragePerOrder, pnlDisplay.maxLossPct)
+        label = milestoneQuiet
+          ? `${orderLineTypeLabel(order)} ${order.quantity}`
+          : exitOrderLineLabel(orderLineTypeLabel(order), price, order.quantity, position, pnlPctMode || pnlDisplay?.mode === 'milestones', sessionCapital, aggregatePnl, markPrice, brokeragePerOrder)
       }
 
       try {
@@ -1489,7 +1645,7 @@ export default function Chart({
         }
       } catch { /* disposed */ }
     }
-  }, [openOrders, paneType, right, strike, expiry, position, pnlPctMode, pnlDisplay?.mode, sessionCapital, aggregatePnl, latestTick?.close, brokeragePerOrder])
+  }, [openOrders, paneType, right, strike, expiry, position, pnlPctMode, pnlDisplay?.mode, pnlDisplay?.maxLossPct, sessionCapital, aggregatePnl, latestTick?.close, brokeragePerOrder])
 
   // Running profit strategies use their own lines, separate from pending orders.
   useEffect(() => {
@@ -1500,9 +1656,10 @@ export default function Chart({
     for (const strategy of strategyPaneActive ? targetProfitStrategies ?? [] : []) {
       if (strategy.status !== 'RUNNING' || strategy.symbol !== symbol) continue
       const isUnderlyingTarget = strategy.strategy_type === 'UnderlyingTargetProfit'
+      const isRiskFree = strategy.strategy_type === 'RiskFreeTarget'
       if (isUnderlyingTarget) {
         if (paneType !== 'equity' || (strategy.right !== 'CE' && strategy.right !== 'PE')) continue
-      } else if (strategy.strategy_type !== 'TargetProfit' ||
+      } else if ((strategy.strategy_type !== 'TargetProfit' && !isRiskFree) ||
           (paneType === 'equity' ? strategy.right != null : strategy.right !== right)) {
         continue
       }
@@ -1512,7 +1669,7 @@ export default function Chart({
         : strategyPosition
       // The target has no purpose once its option/equity position is fully closed.
       if (!position || position.side === 'FLAT' || position.quantity <= 0) continue
-      const price = isUnderlyingTarget ? strategy.target_profit_value : targetProfitLinePrice(strategy, position, sessionCapital)
+      const price = isUnderlyingTarget ? strategy.target_profit_value : isRiskFree ? strategy.price : targetProfitLinePrice(strategy, position, sessionCapital)
       if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue
       try {
         wanted.add(strategy.strategy_id)
@@ -1520,8 +1677,10 @@ export default function Chart({
           price, color: '#f59e0b', lineWidth: 1 as const,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: isUnderlyingTarget
-            ? `UT ${strategy.right} ${strategy.target_profit_size === 'half' ? 'Half' : 'Full'} ${price.toFixed(2)}`
+          title: isRiskFree
+            ? `Risk-free ${price.toFixed(2)}`
+            : isUnderlyingTarget
+            ? `UT ${strategy.right} ${targetSizeLabel(strategy.target_profit_size)} ${price.toFixed(2)}`
             : targetProfitLineLabel(strategy, price, position, pnlPctMode, sessionCapital, aggregatePnl, latestTick?.close ?? liveWindowRef.current?.close, brokeragePerOrder),
         }
         const line = strategyPriceLinesRef.current.get(strategy.strategy_id)
@@ -1757,6 +1916,7 @@ export default function Chart({
         position: 'relative',
       }}
     >
+      <LineShiftBar selection={lineSel} onShift={() => setLineSel(current => current && { ...current, armed: true })} onCancel={clearLine} />
       {/* Pane toolbar — paddingRight leaves room for the absolute-positioned ✕ remove button */}
       <div data-chart-toolbar style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px',

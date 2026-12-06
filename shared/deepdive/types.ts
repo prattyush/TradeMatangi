@@ -150,6 +150,8 @@ export interface SaveToPatternsResult { chart_id: string; merged: boolean; added
 /** Every deep dive operation. Implemented over the website's fetch and the desktop's patterns transport. */
 export interface DeepDiveApi {
   listDives(): Promise<DiveSummary[]>
+  /** Market holiday dates (`YYYY-MM-DD`): the Mark days calendar shows them closed. */
+  holidays(): Promise<string[]>
   getDive(ref: DiveRef, ownerId?: string): Promise<Dive>
   getStats(ref: DiveRef, side?: Side, ownerId?: string): Promise<DiveStats>
   getStatsAll(): Promise<StatsAllEntry[]>

@@ -1,3 +1,4 @@
+import type { TargetSize } from '../../shared/charts/targetSize'
 /** Renderer-neutral desktop API contracts. Timestamps are UTC-labelled IST wall-clock seconds. */
 export type InstrumentKey =
   | { kind: 'equity' | 'index'; exchange: 'NSE' | 'BSE'; symbol: string }
@@ -50,7 +51,7 @@ export interface DesktopStrategy {
   strategy_id: string; strategy_type: string; symbol: string
   right: 'CE' | 'PE' | null; status: string; triggered: boolean
   price?: number | null; strike?: number | null; expiry?: string | null; contract_key?: string | null
-  target_profit_size?: 'full' | 'half'
+  target_profit_size?: TargetSize
   target_profit_value?: number | null; target_profit_is_pct?: boolean
 }
 
@@ -110,7 +111,7 @@ export interface DesktopTradingSnapshot {
   cleanup_pending?: boolean
   settlement_pending?: boolean
   engine_generation?: number | null
-  guardrails?: { type?: string; blocked: boolean; reason: string; ban_active: boolean; block_until_bar: number; settings: Record<string, unknown> }
+  guardrails?: { type?: string; blocked: boolean; reason: string; ban_active: boolean; block_until_bar: number; active?: Record<string, boolean>; block_rect?: { right: 'CE' | 'PE' | null; strike: number | null; expiry: string | null; price_min: number; price_max: number; interval_secs: number; active: boolean } | null; timing?: { enabled: boolean; interval_min: number; window_secs?: number; allowed_now: boolean; seconds_to_window: number }; settings: Record<string, unknown> }
   version: number
   option_lot_size?: number
   owned?: boolean

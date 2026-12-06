@@ -6,7 +6,7 @@ import { AppWindowControls } from '../../../shared/AppWindowControls'
  * Three multi-select dropdowns filter the gallery. Click a card to view the full
  * OHLC chart with inline classification editing.
  */
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   createChart, IChartApi, ISeriesApi, LineData, Time,
 } from 'lightweight-charts'
@@ -14,6 +14,13 @@ import api, { ChartStructureItem, OHLCCandle } from '../services/api'
 import FineStructures from './FineStructures'
 import { loadHistoricalDays } from '../components/SettingsModal'
 import { applyDefaultView } from '../components/chartViewport'
+import { withWebsiteAnalysis } from '../services/analysisEnvironment'
+import { LightweightChartTools, useLightweightTools } from '../components/analysis/LightweightChartTools'
+import { useLightweightStore } from '../components/analysis/useLightweightStore'
+import { useScrollBack } from '../components/analysis/useScrollBack'
+import { desktopDrawingRequest } from '../services/desktopDrawingRequest'
+import { DAY, intervalLabel, isCoarse, WEEK } from '../../../shared/charts/chartInterval'
+import { loadCoarseHistory, makeLoadOlder } from '../../../shared/browse/underlyingPaging'
 
 // ── EMA helpers ───────────────────────────────────────────────────────────────
 
@@ -181,7 +188,33 @@ function ChartModal({
   const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const [candles, setCandles] = useState<OHLCCandle[]>([])
-  const [showEma, setShowEma] = useState(true)
+  // The chart is the 3-minute day (3), or Day / Week to read the trend around it; earlier days load when the left edge is reached.
+  const [view, setView] = useState<number>(3)
+  const [viewMore, setViewMore] = useState(true)
+  const coarseView = isCoarse(view)
+  const seriesApi = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const rowsRef = useRef<OHLCCandle[]>([])
+  // Drawings are saved per account and instrument, shared with the KLine charts and the other Pattern screens.
+  const tools = useLightweightTools(useLightweightStore({ symbol: item.symbol }))
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  const draw = (rows: OHLCCandle[]) => {
+    rowsRef.current = rows
+    seriesApi.current?.setData(rows.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close })))
+    tools.setVolumeData(coarseView ? [] : rows)
+    const closes = rows.map(c => c.close)
+    const a = computeEMA(closes, 9), b = computeEMA(closes, 21)
+    const e9data: LineData[] = [], e21data: LineData[] = []
+    rows.forEach((c, i) => {
+      if (a[i] !== null) e9data.push({ time: c.time as Time, value: a[i]! })
+      if (b[i] !== null) e21data.push({ time: c.time as Time, value: b[i]! })
+    })
+    ema9Ref.current?.setData(e9data)
+    ema21Ref.current?.setData(e21data)
+  }
+  const olderLoader = useMemo(() => makeLoadOlder({ request: desktopDrawingRequest, symbol: item.symbol, interval: view, date: item.date, enabled: true }), [item.symbol, item.date, view])
+  const scrollBack = useScrollBack({ chartRef: chartApi, loader: olderLoader, oldest: () => rowsRef.current[0]?.time, prepend: older => { draw([...(older as OHLCCandle[]), ...rowsRef.current]); if (coarseView) tools.redrawToBars() } })
+  const showEma = tools.showEma
   const [loading, setLoading] = useState(true)
   const [editOpen, setEditOpen] = useState<string>('')
   const [editMid, setEditMid] = useState<string>('')
@@ -201,7 +234,17 @@ function ChartModal({
 
   useEffect(() => {
     const symbol = item.symbol === 'BSESEN' ? 'BSESEN' : item.symbol
+    if (coarseView) {
+      let cancelled = false
+      void loadCoarseHistory(desktopDrawingRequest, symbol, item.date, view).then(page => {
+        if (cancelled) return
+        setViewMore(page.more)
+        setCandles(page.candles as OHLCCandle[])
+      }).catch(() => {})
+      return () => { cancelled = true }
+    }
     api.chartStructureGetOHLC(symbol, item.date, 3, loadHistoricalDays()).then(data => {
+      setViewMore(true)
       setCandles(data.candles)
       if (data.structure) setStructure(data.structure)
       setEditOpen(data.structure?.opening_type || 'undefined')
@@ -209,10 +252,12 @@ function ChartModal({
       setEditClose(data.structure?.closing_type || 'undefined')
       setLoading(false)
     }).catch(() => setLoading(false))
-  }, [item])
+  }, [item, view])
 
+  // The chart is made once candles exist and kept while the view changes (so scroll-back can add to it).
+  const hasCandles = candles.length > 0 && !loading
   useEffect(() => {
-    if (!chartRef.current || candles.length === 0) return
+    if (!chartRef.current || !hasCandles) return
 
     const chart = createChart(chartRef.current, {
       width: chartRef.current.clientWidth,
@@ -231,42 +276,41 @@ function ChartModal({
     })
     const e9 = chart.addLineSeries({ color: '#f0883e', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
     const e21 = chart.addLineSeries({ color: '#79c0ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+    seriesApi.current = series
     ema9Ref.current = e9
     ema21Ref.current = e21
-    series.setData(candles.map(c => ({
-      time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close,
-    })))
-    applyDefaultView(chart, candles.map(c => c.time), item.date, 3)
+    const detachTools = attachTools.current(chart, series)
+    const unwatch = scrollBack.watch(chart)
 
     const onResize = () => { chart.resize(chartRef.current!.clientWidth, chartRef.current!.clientHeight) }
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
+      unwatch()
+      detachTools()
       chart.remove()
+      chartApi.current = null
+      seriesApi.current = null
       ema9Ref.current = null
       ema21Ref.current = null
     }
-  }, [candles])
+  }, [hasCandles])
+
+  // The candles of the chosen view (the chart's own, before any older days were added).
+  useEffect(() => {
+    if (!seriesApi.current || candles.length === 0) return
+    chartApi.current?.applyOptions({ timeScale: { timeVisible: !coarseView } })
+    scrollBack.start(viewMore)
+    draw(candles)
+    tools.snapToBars(coarseView)
+    applyDefaultView(chartApi.current, candles.map(c => c.time), item.date, view, coarseView ? 'last150' : 'fit')
+  }, [candles, hasCandles]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // EMA compute + visibility
   useEffect(() => {
     ema9Ref.current?.applyOptions({ visible: showEma })
     ema21Ref.current?.applyOptions({ visible: showEma })
   }, [showEma])
-
-  useEffect(() => {
-    if (!ema9Ref.current || !ema21Ref.current || candles.length === 0) return
-    const closes = candles.map(c => c.close)
-    const ema9vals = computeEMA(closes, 9)
-    const ema21vals = computeEMA(closes, 21)
-    const e9data: LineData[] = [], e21data: LineData[] = []
-    for (let i = 0; i < candles.length; i++) {
-      if (ema9vals[i] !== null) e9data.push({ time: candles[i].time as Time, value: ema9vals[i]! })
-      if (ema21vals[i] !== null) e21data.push({ time: candles[i].time as Time, value: ema21vals[i]! })
-    }
-    ema9Ref.current.setData(e9data)
-    ema21Ref.current.setData(e21data)
-  }, [candles])
 
   const save = async () => {
     try {
@@ -333,12 +377,11 @@ function ChartModal({
         </div>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-          <button onClick={() => setShowEma(v => !v)} style={{
-            padding: '3px 10px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-            border: `1px solid ${showEma ? '#f0883e' : '#30363d'}`,
-            borderRadius: 6, background: showEma ? '#1f3a5f' : '#161b22',
-            color: showEma ? '#f0883e' : '#484f58',
-          }}>EMA 9/21</button>
+          <LightweightChartTools tools={tools} />
+          <select aria-label="Candle interval" value={view} onChange={e => setView(Number(e.target.value))}
+            style={{ background: '#161b22', color: '#e6edf3', border: '1px solid #30363d', borderRadius: 4, fontSize: 11, padding: '3px 5px' }}>
+            {[3, DAY, WEEK].map(value => <option key={value} value={value}>{intervalLabel(value)}</option>)}
+          </select>
         </div>
 
         {loading ? (
@@ -402,7 +445,7 @@ function SelectField({
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
-export default function ChartStructures({ onClose }: { onClose: () => void }) {
+function ChartStructuresPage({ onClose }: { onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<'broad' | 'fine'>('broad')
   const [types, setTypes] = useState<{ opening: TypeDef[]; midday: TypeDef[]; closing: TypeDef[] }>({
     opening: [], midday: [], closing: [],
@@ -572,3 +615,6 @@ function StructureCard({ item, onClick }: { item: ChartStructureItem; onClick: (
     </div>
   )
 }
+
+// The drawing tools (here and in Fine Structures) save through the analysis environment, as on the KLine charts.
+export default withWebsiteAnalysis(ChartStructuresPage)

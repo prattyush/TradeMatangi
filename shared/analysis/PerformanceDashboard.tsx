@@ -7,12 +7,15 @@ import { useAnalysisError } from "./environment";
 import { useAnalysisEnvironment } from "./environment";
 import { AnalysisChart, OptionsChart } from "./TradeAnalysis";
 import HabitsView from "./habits/HabitsView";
+import { labelDimensionValue, patternName } from "./patternName";
 import type { AnalysisTrade } from "./api";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   cyclesCsv,
   type CycleIdentity,
   type Comparison,
+  type GuessBreakdown,
+  type GuessRow,
   type PerformanceCycle,
   type PerformanceFilters,
   type PerformanceReport,
@@ -161,6 +164,186 @@ function ComparisonTable({
         *Unique completed cycles containing this method. Cycles can appear in
         several groups; these contextual results are not additive.
       </p>
+    </section>
+  );
+}
+
+/** Per setup: how often the other label agreed (a right guess) and what the trades were worth either way. */
+/** The sentence above a breakdown: the costliest confusion and its share of the money lost on wrong guesses. */
+export function guessBreakdownSummary(groups: GuessBreakdown[], side: "expected" | "actual"): string {
+  const wrong = groups.filter((g) => !g.right);
+  if (!wrong.length) return "No wrong guesses.";
+  const worst = wrong[0];
+  if (worst.net_pnl >= 0) return "The wrong guesses did not lose money.";
+  const lost = wrong.reduce((sum, g) => sum + Math.min(0, g.net_pnl), 0);
+  const share = lost < 0 ? Math.round((100 * worst.net_pnl) / lost) : 100;
+  const trades = `${worst.count} trade${worst.count === 1 ? "" : "s"}`;
+  return `Most costly mix-up: ${side === "expected" ? "actually" : "expected as"} ${label(worst.key)}, ${trades}, ${money(worst.net_pnl)} (${share}% of the money lost on wrong guesses).`;
+}
+
+/** What a guessed setup really was (or was expected as), costliest confusion first; a count opens those trades below. */
+function GuessBreakdownTable({
+  groups,
+  side,
+  onSelect,
+}: {
+  groups: GuessBreakdown[];
+  side: "expected" | "actual";
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  return (
+    <div className="pa-breakdown">
+      <p>{guessBreakdownSummary(groups, side)}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>{side === "expected" ? "Was actually" : "Was expected as"}</th>
+            <th>Trades</th>
+            <th>Share of wrong</th>
+            <th>Net</th>
+            <th>Per trade</th>
+            <th>Win %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.pair} className={g.right ? "pa-breakdown-right" : undefined}>
+              <td>
+                {label(g.key)}
+                {g.right && <small className="pa-badge">Right guess</small>}
+              </td>
+              <td>
+                <button onClick={() => onSelect(g.pair, "label:guess_pair")}>
+                  {g.count} trade{g.count === 1 ? "" : "s"}
+                </button>
+              </td>
+              <td>{g.share_of_wrong == null ? "—" : `${g.share_of_wrong.toFixed(0)}%`}</td>
+              <td className={tint(g.net_pnl)}>{money(g.net_pnl)}</td>
+              <td className={tint(g.mean)}>{money(g.mean)}</td>
+              <td>{g.win_pct == null ? "—" : `${g.win_pct.toFixed(0)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function GuessAccuracy({
+  guessing,
+  onSelect,
+}: {
+  guessing: { by_expected: GuessRow[]; by_actual: GuessRow[] };
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  const [side, setSide] = useState<"expected" | "actual">("expected");
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle = (key: string) =>
+    setOpened((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
+  const rows = side === "expected" ? guessing.by_expected : guessing.by_actual;
+  const dimension = `label:${side}_guess`;
+  return (
+    <section className="pa-card">
+      <div className="pa-card-title">
+        <div>
+          <h3>Guess accuracy</h3>
+          <p>
+            A right guess is a trade whose expected and actual setup (category
+            and strategy) are the same. Worst first · click a setup to see what
+            it really was, or Right or Wrong to inspect those trades
+          </p>
+        </div>
+        <select
+          aria-label="Group guess accuracy by"
+          value={side}
+          onChange={(e) => setSide(e.target.value as typeof side)}
+        >
+          <option value="expected">By expected setup</option>
+          <option value="actual">By actual setup</option>
+        </select>
+      </div>
+      <div className="pa-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{side === "expected" ? "Expected setup" : "Actual setup"}</th>
+              <th>Compared</th>
+              <th>Right</th>
+              <th>Right %</th>
+              <th>Net when right</th>
+              <th>Net when wrong</th>
+              <th>Net total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const id = `${side}:${r.key}`;
+              const isOpen = opened.includes(id) && Boolean(r.breakdown?.length);
+              return (
+              <Fragment key={r.key}>
+              <tr>
+                <td>
+                  {r.breakdown?.length ? (
+                    <button
+                      className="pa-setup-toggle"
+                      aria-expanded={isOpen}
+                      onClick={() => toggle(id)}
+                    >
+                      {isOpen ? "▾" : "▸"} {label(r.key)}
+                    </button>
+                  ) : (
+                    label(r.key)
+                  )}
+                  {r.exploratory && (
+                    <small className="pa-badge">Small sample</small>
+                  )}
+                </td>
+                <td>{r.compared}</td>
+                <td>
+                  {r.right > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · right`, dimension)}>
+                      {r.right} right
+                    </button>
+                  ) : (
+                    "0 right"
+                  )}
+                  {r.wrong > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · wrong`, dimension)}>
+                      {r.wrong} wrong
+                    </button>
+                  ) : (
+                    <small>0 wrong</small>
+                  )}
+                </td>
+                <td>{pct(r.right_pct)}</td>
+                <td className={tint(r.right > 0 ? r.right_net : null)}>
+                  {r.right > 0 ? money(r.right_net) : "—"}
+                  {r.right > 0 && <small>{money(r.right_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.wrong > 0 ? r.wrong_net : null)}>
+                  {r.wrong > 0 ? money(r.wrong_net) : "—"}
+                  {r.wrong > 0 && <small>{money(r.wrong_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.net_pnl)}>{money(r.net_pnl)}</td>
+              </tr>
+              {isOpen && (
+                <tr className="pa-breakdown-row">
+                  <td colSpan={7}>
+                    <GuessBreakdownTable groups={r.breakdown!} side={side} onSelect={onSelect} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && (
+        <p className="pa-muted">
+          No trades with both an expected and an actual setup in this selection.
+        </p>
+      )}
     </section>
   );
 }
@@ -437,7 +620,7 @@ export default function PerformanceDashboard(props: Props) {
                             : focus.dimension === "date"
                               ? c.date === focus.key
                               : focus.dimension?.startsWith("label:")
-                                ? (c.label?.[focus.dimension.slice(6)] ||
+                                ? (labelDimensionValue(c.label, focus.dimension.slice(6)) ||
                                     "Unlabeled") === focus.key
                                 : focus.dimension === "cycle"
                                   ? c.cycle_id === focus.key
@@ -775,6 +958,7 @@ export default function PerformanceDashboard(props: Props) {
                   "UnderlyingStoploss",
                   "BreakEven",
                   "LockProfit",
+                  "RiskFreeTarget",
                   "SESSION_CLOSE",
                   "EOD_CLOSE",
                   "UNKNOWN",
@@ -1058,11 +1242,28 @@ export default function PerformanceDashboard(props: Props) {
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Expected setup"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
+                <ComparisonTable
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
+                  title="Actual setup"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
+                  onSelect={select}
+                />
+                {report.guessing && (
+                  <>
+                    <GuessAccuracy guessing={report.guessing} onSelect={select} />
+                    <ComparisonTable
+                      rows={report.comparisons.pattern_match ?? []}
+                      title="Right guess versus wrong guess"
+                      dimension="label:pattern_match"
+                      onSelect={select}
+                    />
+                  </>
+                )}
               </>
             )}
             {view === "Exits" && (
@@ -1075,7 +1276,7 @@ export default function PerformanceDashboard(props: Props) {
                 />
                 <ComparisonTable
                   rows={report.comparisons.exit_sizes}
-                  title="Half versus Full exit intent"
+                  title="Full, Half and 3/4 exit intent"
                   dimension="requested_size"
                   onSelect={select}
                 />
@@ -1242,15 +1443,15 @@ export default function PerformanceDashboard(props: Props) {
                   ),
                 )}
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Your expected strategy labels"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.actual_strategy}
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
                   title="Your actual strategy labels"
-                  dimension="label:actual_strategy"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
                   onSelect={select}
                 />
               </>
@@ -1310,8 +1511,9 @@ export default function PerformanceDashboard(props: Props) {
           </p>
           {detail.label && (
             <p>
-              Expected: {detail.label.expected_strategy || "—"} · Actual:{" "}
-              {detail.label.actual_strategy || "—"}
+              Expected:{" "}
+              {patternName(detail.label.expected_category, detail.label.expected_strategy) || "—"} · Actual:{" "}
+              {patternName(detail.label.actual_category, detail.label.actual_strategy) || "—"}
               <br />
               Entry: {detail.label.entry_tag || "—"} · Exit:{" "}
               {detail.label.exit_tag || "—"}

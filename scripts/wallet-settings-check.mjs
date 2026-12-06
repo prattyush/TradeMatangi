@@ -55,7 +55,7 @@ try{
  await page.getByText('₹1,80,000',{exact:false}).first().waitFor()
  assert.equal(balances['2020-01-02'],200000)
  await page.evaluate(()=>window.changeDate('2020-01-02'))
- await modal.getByText('REPLAY / STEPWISE WALLET — 2020-01-02',{exact:true}).waitFor()
+ await modal.getByText('REPLAY WALLET — 2020-01-02',{exact:true}).waitFor()
  await page.getByText('₹2,00,000',{exact:false}).first().waitFor()
  await reset.click()
  await page.waitForFunction(()=>window.walletResets===2)

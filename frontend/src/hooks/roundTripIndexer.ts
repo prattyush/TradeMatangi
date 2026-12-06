@@ -43,6 +43,31 @@ export function stepLeg(state: IndexState, leg: Leg, prevQty: number, curQty: nu
 export const openIndex = (state: IndexState, leg: Leg): number => state.open[leg] ?? state.counter
 
 export interface TradeLike { side: 'BUY' | 'SELL'; quantity: number; right?: string | null; timestamp?: number }
+export interface PricedTradeLike extends TradeLike { price: number }
+
+/**
+ * The trades of the round trip that has just gone flat: the ones after the leg was last flat, in arrival order. A leg's trade
+ * list holds every round trip of the session on that CE / PE / equity, so summing all of it gave the symbol's running total
+ * instead of the closed trade's own P&L.
+ */
+export function closedRoundTripTrades<T extends TradeLike>(legTrades: T[]): T[] {
+  let current: T[] = []
+  let qty = 0
+  for (const trade of legTrades) {
+    if (qty === 0) current = []
+    current.push(trade)
+    qty += (trade.side === 'BUY' ? 1 : -1) * trade.quantity
+  }
+  return current
+}
+
+/** P&L of the round trip that has just gone flat, before commission: sells minus buys over its own trades only. */
+export function closedRoundTripPnl(legTrades: PricedTradeLike[]): number {
+  let pnl = 0
+  for (const trade of closedRoundTripTrades(legTrades)) pnl += (trade.side === 'SELL' ? 1 : -1) * trade.price * trade.quantity
+  return pnl
+}
+
 export interface Seed { state: IndexState; qty: Record<Leg, number> }
 
 /**

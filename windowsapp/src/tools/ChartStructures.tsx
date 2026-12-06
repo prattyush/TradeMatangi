@@ -73,7 +73,7 @@ function DayView({ client, item, structures, types, historicalDays, onNavigate, 
       {structure.is_predefined && <span className="pl-muted">System classification</span>}
       {!structure.is_predefined && !structure.can_delete && <span className="pl-muted">Shared</span>}
     </div>
-    <div className="cs-chart"><DesktopAnalysisChart key={`${item.symbol}-${item.date}`} symbol={item.symbol} date={item.date} title={`${item.symbol} · ${item.date}`} historicalDays={historicalDays} /></div>
+    <div className="cs-chart"><DesktopAnalysisChart key={`${item.symbol}-${item.date}`} symbol={item.symbol} date={item.date} title={`${item.symbol} · ${item.date}`} historicalDays={historicalDays} dayWeek /></div>
     <div className="pl-bar" aria-label="Classification">
       <span className="pl-muted">{structure.is_predefined ? 'Save a custom classification (the system one stays)' : editable ? 'Edit classification' : 'Classification (shared, read only)'}</span>
       {field('Opening', 'opening_type', types.opening_types)}{field('Midday', 'midday_type', types.midday_types)}{field('Closing', 'closing_type', types.closing_types)}

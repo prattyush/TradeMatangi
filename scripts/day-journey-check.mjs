@@ -18,7 +18,7 @@ import React from 'react';import{createRoot}from'react-dom/client';
 import{AnalysisProvider}from'${root}/shared/analysis/environment';
 import{GroupCard}from'${root}/shared/analysis/TradeAnalysis';
 import DayPathBehavior from '${root}/shared/analysis/DayPathBehavior';
-import '${root}/windowsapp/src/desktopAnalysis.css';
+import '${root}/shared/analysis/kline/desktopAnalysis.css';
 const cycles=${JSON.stringify(cycles)},paths=${JSON.stringify(paths)};
 const sessions=['one','two'].map((id,i)=>({session_id:id,user_id:'u',symbol:'NIFTY',date:'2026-10-15',start_time:'09:15',instrument_type:'options',session_type:'paper',session_capital:i?30000:10000,net_pnl:i?800:400,pnl_pct:4,total_commission:0,trade_count:2,round_trip_count:1,buy_count:1,sell_count:1}));
 const group={key:'group',date:'2026-10-15',symbol:'NIFTY',instrument_type:'options',session_type:'paper',sessions,totalPnl:1200,totalTrades:3,totalCommission:0,sessionCapital:10000};

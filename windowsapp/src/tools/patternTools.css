@@ -15,6 +15,9 @@
 .pl-tool.exit { border-left: 3px solid #f85149; }
 .pl-danger { background: #7f1d1d; border-color: #f87171; }
 .pl-charts { display: grid; gap: 8px; flex: 1; min-height: 340px; grid-template-columns: 1fr; }
+/* Charts: Stacked puts the panes in one column, each at least 320px high; the area scrolls if the window is short. */
+.pl-charts[data-layout="stacked"] { grid-auto-rows: minmax(320px, 1fr); overflow-y: auto; }
+.pl-bar .dd-layout { margin-left: auto; }
 .pl-pane { position: relative; min-width: 0; min-height: 320px; display: flex; flex-direction: column; border: 1px solid #293142; border-radius: 6px; overflow: hidden; }
 .pl-pane > * { flex: 1; min-height: 0; }
 .pl-pane[hidden] { display: none; }

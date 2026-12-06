@@ -120,6 +120,9 @@ def test_non_admin_cannot_use_admin_actions():
         assert client.get("/api/desktop/v1/settings/admin/tokens", headers=headers).status_code == 403
         assert client.put("/api/desktop/v1/settings/admin/stream-source", headers=headers, json={"source": "kite"}).status_code == 403
         assert client.delete("/api/desktop/v1/settings/admin/real-trading/whitelist/a@example.com", headers=headers).status_code == 403
+        assert client.get("/api/desktop/v1/settings/admin/holidays", headers=headers).status_code == 403
+        assert client.post("/api/desktop/v1/settings/admin/holidays", headers=headers, json={"date": "2026-11-11"}).status_code == 403
+        assert client.delete("/api/desktop/v1/settings/admin/holidays/2026-11-11", headers=headers).status_code == 403
 
 
 def test_admin_tokens_masked_and_omitted_tokens_unchanged():

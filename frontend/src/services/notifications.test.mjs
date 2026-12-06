@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clearNotifications, dismissNotification, flashError, flashMessage, flashPatternAlert, getNotifications, markNotificationsRead, NOTIFICATION_LIMIT, setNotificationAccount, setNotificationContext } from './notifications.ts'
+import { clearNotifications, dismissNotification, flashError, flashGuardrail, flashMessage, flashPatternAlert, getNotifications, holdNotification, markNotificationsRead, NOTIFICATION_LIMIT, releaseNotification, TOAST_MS, setNotificationAccount, setNotificationContext } from './notifications.ts'
 const data=new Map()
 globalThis.localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}
 test.beforeEach(()=>{setNotificationAccount(null);data.clear();setNotificationAccount('alice','test');clearNotifications()})
@@ -43,40 +43,56 @@ test('storage failure does not break notifications or switching',()=>{
 })
 
 
-test('only errors enter the FIFO, while all message levels remain in history',()=>{
+test('only errors become toasts, while all message levels remain in history',()=>{
   for(const level of ['info','success','warning','error'])flashMessage(level,level)
   const state=getNotifications()
   assert.equal(state.records.length,4)
   assert.deepEqual(state.visible,[state.records.find(n=>n.level==='error').id])
 })
-test('queued errors get eight seconds each instead of expiring while waiting', t=>{
+test('every error toast has its own five seconds, with no queue wait', t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
   flashMessage('First error');const first=getNotifications().visible[0]
-  t.mock.timers.tick(7000)
+  t.mock.timers.tick(3000)
   flashMessage('Second error');const second=getNotifications().visible[1]
-  t.mock.timers.tick(1000)
-  assert.deepEqual(getNotifications().visible,[second])
+  assert.equal(getNotifications().visible.length,2)
+  t.mock.timers.tick(TOAST_MS-3000);assert.deepEqual(getNotifications().visible,[second])
   assert.equal(getNotifications().records.find(n=>n.id===first).message,'First error')
-  t.mock.timers.tick(7999);assert.deepEqual(getNotifications().visible,[second])
-  t.mock.timers.tick(1);assert.deepEqual(getNotifications().visible,[])
+  t.mock.timers.tick(3000);assert.deepEqual(getNotifications().visible,[])
   assert.equal(getNotifications().records.length,2)
 })
-test('repeating active errors increments counts without restarting the clock', t=>{
+test('a repeat while its toast is up only counts; after the toast is gone and the error was quiet it shows again', t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
   flashMessage('Repeated');flashMessage('Next')
-  t.mock.timers.tick(7000);flashMessage('Repeated')
+  t.mock.timers.tick(3000);flashMessage('Repeated')
   assert.equal(getNotifications().records.find(n=>n.message==='Repeated').count,2)
   assert.equal(getNotifications().visible.length,2)
-  t.mock.timers.tick(1000)
-  assert.equal(getNotifications().records.find(n=>n.id===getNotifications().visible[0]).message,'Next')
+  t.mock.timers.tick(2000) // Next is gone at 5 s; Repeated was refreshed at 3 s and its toast also ended at 5 s
+  assert.deepEqual(getNotifications().visible,[])
+  flashMessage('Repeated');assert.deepEqual(getNotifications().visible,[]) // too soon after the last occurrence
+  t.mock.timers.tick(10_000);flashMessage('Repeated')
+  assert.equal(getNotifications().visible.length,1);assert.equal(getNotifications().records.find(n=>n.message==='Repeated').count,4)
 })
-test('dismissal advances the next error and clearing cancels every pending error', t=>{
+test('dismissal removes one toast and clearing cancels every pending one', t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
   flashMessage('First');flashMessage('Second')
   const first=getNotifications().visible[0],second=getNotifications().visible[1]
   dismissNotification(first);assert.deepEqual(getNotifications().visible,[second])
   clearNotifications();t.mock.timers.tick(20000)
   assert.deepEqual(getNotifications(),{records:[],visible:[]})
+})
+test('the pointer over a toast holds it and releasing gives it a fresh five seconds', t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
+  flashMessage('Held');const id=getNotifications().visible[0]
+  t.mock.timers.tick(4000);holdNotification(id);t.mock.timers.tick(60_000)
+  assert.deepEqual(getNotifications().visible,[id])
+  releaseNotification(id);t.mock.timers.tick(TOAST_MS-1);assert.deepEqual(getNotifications().visible,[id])
+  t.mock.timers.tick(1);assert.deepEqual(getNotifications().visible,[])
+})
+test('a guardrail block is an error toast named for what happened', ()=>{
+  flashGuardrail('BLOCK','Trading blocked for 3 bars');flashGuardrail('COOLDOWN','Cooling down')
+  const state=getNotifications()
+  assert.equal(state.visible.length,2)
+  assert.deepEqual(state.records.map(n=>[n.source,n.message]).reverse(),[['GuardRails','Trading Paused · Trading blocked for 3 bars'],['GuardRails','Cooldown Active · Cooling down']])
 })
 test('account switch cancels the pending queue and restored history is silent', t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})

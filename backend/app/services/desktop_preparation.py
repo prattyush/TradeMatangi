@@ -14,6 +14,7 @@ import pandas as pd
 from app.config import SUPPORTED_SYMBOLS
 from app.services.historical_data_service import historical_operation, load_history
 from app.services.options_service import STRIKE_INTERVALS, get_atm_strike, get_expiry_date, trading_expiry
+from app.services.strike_search import search_max_price
 from app.utils import is_trading_day
 
 
@@ -143,37 +144,52 @@ def price_at(result, date, reference):
 MAX_PRICE_SCAN_STRIKES = 50  # strikes searched outward from ATM (was 30; Phase 26)
 
 
-def find_max_price_strike(symbol, date, expiry, right, cap, reference, load):
-    """The first strike from ATM outwards (CE up, PE down, ``MAX_PRICE_SCAN_STRIKES`` steps) whose observed premium is at or below ``cap``.
+def find_max_price_pick(symbol, date, expiry, right, cap, reference, load):
+    """The first strike from ATM outwards (CE up, PE down, at most ``MAX_PRICE_SCAN_STRIKES``) whose observed premium is at or below ``cap``.
 
     ``load(symbol, date[, strike, expiry, right])`` supplies the candles (minute for Browse and the read-only screens,
-    seconds for replay), and the prices are the last observed ones before ``reference`` (no look-ahead). There is no ATM
-    fallback: ``ValueError`` says what was missing. Returns ``(strike, premium, history)``.
+    seconds for replay), and the prices are the last observed ones before ``reference`` (no look-ahead). Strikes that cannot qualify are
+    jumped over (``strike_search``). When no strike within the window qualifies, the closest one (the lowest premium observed) is chosen,
+    never ATM, and ``above_cap`` says so. ``ValueError`` only when no strike had an observed premium at all.
+    Returns ``(strike, premium, history, above_cap)``.
     """
     underlying = load(symbol, date)
     price = price_before(underlying, date, reference, require_observed=True)
     if price is None:
         raise ValueError("No underlying price is available at this reference time")
+    gap = STRIKE_INTERVALS[symbol]
     atm = get_atm_strike(symbol, price)
-    for step in range(MAX_PRICE_SCAN_STRIKES):
-        strike = atm + step * STRIKE_INTERVALS[symbol] * (1 if right == "CE" else -1)
-        if strike <= 0:
-            break
+    sign = 1 if right == "CE" else -1
+    window = MAX_PRICE_SCAN_STRIKES if sign > 0 else min(MAX_PRICE_SCAN_STRIKES, max(0, (atm - 1) // gap + 1))  # a put strike stays above zero
+    loaded = {}
+
+    def probe(step):
         try:
-            candidate = load(symbol, date, strike, expiry, right)
+            candidate = load(symbol, date, atm + step * gap * sign, expiry, right)
         except FileNotFoundError:
-            continue
+            return None
         premium = price_before(candidate, date, reference, require_observed=True)
-        if premium is not None and premium <= cap:
-            return strike, premium, candidate
-    raise ValueError(f"No observed premium at or below the cap within {MAX_PRICE_SCAN_STRIKES} strikes")
+        if premium is not None:
+            loaded[step] = candidate
+        return premium
+
+    pick = search_max_price(probe, gap, cap, window, label=f"{symbol} {right} {date}")
+    if pick is None:
+        raise ValueError(f"No observed premium within {MAX_PRICE_SCAN_STRIKES} strikes")
+    return atm + pick.step * gap * sign, pick.premium, loaded[pick.step], pick.above_cap
+
+
+def find_max_price_strike(symbol, date, expiry, right, cap, reference, load):
+    """``find_max_price_pick`` without the flag: ``(strike, premium, history)``."""
+    strike, premium, history, _ = find_max_price_pick(symbol, date, expiry, right, cap, reference, load)
+    return strike, premium, history
 
 
 def find_max_price_strike_minute(symbol, date, expiry, right, cap, reference_time):
     """``find_max_price_strike`` on minute data, for the read-only Patterns and Structures screens."""
     reference = pd.Timestamp(f"{date} {reference_time}", tz="UTC")
-    strike, premium, _ = find_max_price_strike(symbol, date, expiry, right, cap, reference, _load_minute)
-    return {"strike": strike, "price": premium}
+    strike, premium, _, above_cap = find_max_price_pick(symbol, date, expiry, right, cap, reference, _load_minute)
+    return {"strike": strike, "price": premium, "above_cap": above_cap}
 
 
 def prepare(mode, date, reference_time, panes, next_on_expiry_day=False, existing_session=False):
@@ -188,7 +204,7 @@ def prepare(mode, date, reference_time, panes, next_on_expiry_day=False, existin
     with historical_operation(mode="live" if mode in ("paper", "real") else "replay"):
         for pane in panes:
             item = dict(pane)
-            status, reason, premium = "available", None, None
+            status, reason, premium, above_cap = "available", None, None, False
             symbol = item["symbol"]
             try:
                 history = None
@@ -208,7 +224,7 @@ def prepare(mode, date, reference_time, panes, next_on_expiry_day=False, existin
                             raise ValueError(f"Expiry day: the next expiry ({wanted}) is used for new sessions (Settings > Trading)")
                         raise ValueError("Expiry is outside the supported date-aware option range")
                     if item.get("selection_mode") == "max_price":
-                        found, premium, history = find_max_price_strike(
+                        found, premium, history, above_cap = find_max_price_pick(
                             symbol, date, item["expiry"], item["right"], item["max_price"], reference, load)
                         item["strike"] = str(found)
                     strike = strike_number(item["strike"])
@@ -231,5 +247,5 @@ def prepare(mode, date, reference_time, panes, next_on_expiry_day=False, existin
                 status = "unavailable" if _missing(exc) else "error"
                 reason = "No data is available for this contract/date" if _missing(exc) else "Historical provider failed; retry preparation"
             item["tradingDate"] = date
-            results.append({"pane": item, "availability": status, "reason": reason, "premium": premium if status in ("available", "waiting") else None})
+            results.append({"pane": item, "availability": status, "reason": reason, "premium": premium if status in ("available", "waiting") else None, "premium_above_cap": bool(above_cap and status in ("available", "waiting"))})
     return {"version": 1, "date": date, "reference_time": reference_time, "panes": results}

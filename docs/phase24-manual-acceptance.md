@@ -38,6 +38,7 @@ Set Settings > General > P&L Display Mode to **Milestones** and note your GuardR
 2. Take the day loss to **50% of Max loss** (3% of capital for a 6% limit; it counts realized and unrealized): the Day P&L pill, the right pane and the chart labels switch to **a %** that moves with every tick, the **header turns red**, and a warning notification says the loss is past 50% of Max loss. Order labels and trade history now show P&L, as in % mode.
 3. Let the loss recover a little, to between 40% and 50% of Max loss (2.4% to 3% here): it **stays** in % mode and red. Recover below 40%: it goes back to Milestones, the header is normal and a notification says Milestones are back. Check the same during an open trade, not only after closing.
 4. With P&L Display Mode set to Monetary or % of Capital nothing changes at 50% (no switch, no red header from this). The older GuardRails halfway alert still works as before.
+5. **Exit-line preview:** in Milestones, with a small loss and a position open, place a stoploss whose fill would take the day total **below 50% of Max loss**: the line reads `SL <qty>` only. Drag it (or place another) so the fill would take the day total **past 50% of Max loss**: the line shows the percent label with the total loss % at the end (as in % mode); drag it back: plain again. A limit or target exit does the same; the order panel's compact popup stays short.
 5. Do this on the website, the Windows app and, if you use it, the webapp.
 
 ## E. Recording stops with the session, and YouTube (added 2026-11-09)
