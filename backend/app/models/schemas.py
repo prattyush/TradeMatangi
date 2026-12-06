@@ -637,7 +637,7 @@ class StartStrategyRequest(ContractModel):
     only_in_profit: bool = False          # skip SL update when close is at a loss
     # TargetProfit settings
     target_profit_value: float | None = None   # absolute price or % of capital
-    target_profit_size: Literal["full", "half"] = "full"
+    target_profit_size: Literal["full", "half", "three_quarter"] = "full"
     target_profit_is_pct: bool = False         # True = % of session capital; False = absolute price
     target_profit_buffer_ticks: int = 3        # ticks past target to trigger (1–5)
     # Breakeven mode
@@ -651,7 +651,7 @@ class StartStrategyRequest(ContractModel):
     # Auto-stop loss on entry (for AutoStop strategy)
     entry_sl_price: float | None = None        # if set, auto-places SL when AutoStop fills
     # UnderlyingStoploss settings
-    underlying_stoploss_size: Literal["full", "half"] = "full"
+    underlying_stoploss_size: Literal["full", "half", "three_quarter"] = "full"
     underlying_sl_price: float | None = None   # underlying price at which to trigger option SL
 
 
@@ -668,7 +668,7 @@ class UpdateTargetProfitRequest(ContractModel):
 
 class UpdateTargetProfitSizeRequest(ContractModel):
     session_id: str
-    target_profit_size: Literal["full", "half"]
+    target_profit_size: Literal["full", "half", "three_quarter"]
 
 
 class BulkUpdateSLRequest(ContractModel):
@@ -695,7 +695,7 @@ class StrategyResponse(ContractModel):
     triggered: bool = False    # True once LockProfit (or TargetProfit) has fired
     price: float | None = None
     target_profit_value: float | None = None
-    target_profit_size: Literal["full", "half"] = "full"
+    target_profit_size: Literal["full", "half", "three_quarter"] = "full"
     target_profit_is_pct: bool = False
     # Optional desktop contract identity. Legacy and website strategies do not
     # carry these fields, but desktop overlays must not conflate CE/PE strikes.

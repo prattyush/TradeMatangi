@@ -1276,7 +1276,7 @@ export default function PerformanceDashboard(props: Props) {
                 />
                 <ComparisonTable
                   rows={report.comparisons.exit_sizes}
-                  title="Half versus Full exit intent"
+                  title="Full, Half and 3/4 exit intent"
                   dimension="requested_size"
                   onSelect={select}
                 />

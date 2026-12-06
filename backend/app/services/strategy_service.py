@@ -397,9 +397,14 @@ def list_running(session_id: str) -> list[StrategyInstance]:
     return [s for s in _registry.get(session_id, []) if s.status == StrategyStatus.RUNNING]
 
 
+# The sizes of a target or underlying strategy: the whole position, or a part of it exited at the trigger (the rest keeps its protection).
+PARTIAL_SIZES = ("half", "three_quarter")
+_SIZE_LABEL = {"half": "Half", "three_quarter": "3/4"}
+
+
 def update_target_profit_size(session_id: str, strategy_id: str, size: str) -> bool:
-    if size not in ("full", "half"):
-        raise ValueError("Size must be full or half")
+    if size not in ("full", *PARTIAL_SIZES):
+        raise ValueError("Size must be full, half or three_quarter")
     for strategy in list_running(session_id):
         if (strategy.strategy_id == strategy_id
                 and strategy.strategy_type in ("TargetProfit", "UnderlyingTargetProfit", "UnderlyingStoploss")
@@ -418,11 +423,14 @@ def update_target_profit_size(session_id: str, strategy_id: str, size: str) -> b
 
 
 def target_profit_quantity(quantity: int, lot_size: int, size: str) -> int:
+    """Whole lots to exit: half is floor(lots / 2) and 3/4 is floor(lots x 3 / 4), both at least one lot (so 3/4 of 1 lot is the whole lot)."""
     if quantity <= 0:
         return 0
     if size == "full":
         return quantity
-    return min(quantity, max(1, (quantity // lot_size) // 2) * lot_size)
+    lots = quantity // lot_size
+    chosen = (lots * 3) // 4 if size == "three_quarter" else lots // 2
+    return min(quantity, max(1, chosen) * lot_size)
 
 
 def _apply_half_exit(strategy, session, position, price, right, ts, underlying=False, loop=None):
@@ -435,7 +443,8 @@ def _apply_half_exit(strategy, session, position, price, right, ts, underlying=F
     from app.models.schemas import TradeSide, OrderType
     from app.services import order_service as orders
     lot = LOT_SIZES.get(session.symbol, 1) if right else 1
-    quantity = min(position.quantity, int(strategy.metadata.get("half_selected_quantity", target_profit_quantity(position.quantity, lot, "half"))))
+    size = strategy.metadata.get("underlying_stoploss_size" if strategy.strategy_type == "UnderlyingStoploss" else "target_profit_size", "half")
+    quantity = min(position.quantity, int(strategy.metadata.get("half_selected_quantity", target_profit_quantity(position.quantity, lot, size if size in PARTIAL_SIZES else "half"))))
     if not strategy.metadata.get("half_action_started"):
         logger.info("take_profit_half_allocated strategy=%s session=%s right=%s strike=%s expiry=%s position_qty=%d selected_qty=%d lot_size=%d", strategy.strategy_id, session.session_id, right, _session_strike(session, right, strategy), _strategy_expiry(strategy, session, right), position.quantity, quantity, lot)
         strategy.metadata["half_action_started"] = True
@@ -599,7 +608,7 @@ def _apply_half_exit(strategy, session, position, price, right, ts, underlying=F
         if not hasattr(strategy, "_last_half_error_log") or now - strategy._last_half_error_log >= 60:
             strategy._last_half_error_log = now
             logger.exception("take_profit_half_deferred strategy=%s session=%s applied=%s", strategy.strategy_id, session.session_id, applied)
-            session.queue.put_nowait(__import__("json").dumps({"type": "broker_error", "message": f"Half take profit failed: {exc}"}))
+            session.queue.put_nowait(__import__("json").dumps({"type": "broker_error", "message": f"{_SIZE_LABEL.get(size, 'Partial')} take profit failed: {exc}"}))
 
 
 def clear_session(session_id: str) -> None:
@@ -1238,7 +1247,7 @@ def _on_tick_target_profit(
     if not triggered:
         return
 
-    if meta.get("target_profit_size", "full") == "half":
+    if meta.get("target_profit_size", "full") in PARTIAL_SIZES:
         _apply_half_exit(strategy, session, position, target_price, tick_right, current_ts, loop=loop)
         return
     exit_side = TradeSide.SELL if position.side == "LONG" else TradeSide.BUY
@@ -1505,7 +1514,7 @@ def _on_tick_underlying_target_profit(
         new_sl = _ceil_tick(current_price + tick_buffer)
         exit_side = TradeSide.BUY
 
-    if meta.get("target_profit_size", "full") == "half":
+    if meta.get("target_profit_size", "full") in PARTIAL_SIZES:
         _apply_half_exit(strategy, session, position, new_sl, tick_right, current_ts, underlying=True, loop=loop)
         return
     exit_orders = _find_open_exit_orders(session.session_id, exit_side, tick_right, strategy)
@@ -1634,7 +1643,7 @@ def _on_tick_underlying_stoploss(
         new_sl = _ceil_tick(current_price + tick_buffer)
         exit_side = TradeSide.BUY
 
-    if meta.get("underlying_stoploss_size", "full") == "half":
+    if meta.get("underlying_stoploss_size", "full") in PARTIAL_SIZES:
         if _apply_half_exit(strategy, session, position, new_sl, tick_right, current_ts, underlying=True, loop=loop):
             strategy.status = StrategyStatus.COMPLETED
             _write_strategy_to_db(strategy, strict=True)

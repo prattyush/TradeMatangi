@@ -87,6 +87,16 @@ it('underlying strategies retain explicit CE contracts instead of premium strate
     await vi.waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({strategy_type:'UnderlyingTargetProfit',right:'CE',strike:24000,expiry:'2026-10-20'})));
   } finally { start.mockRestore(); }
 });
+it('Target Profit and the underlying strategies offer Half, 3/4 and Full, and 3/4 starts a three_quarter strategy',async()=>{
+  const {environment,build}=menuFixture('CE');environment.sim.trades=[{session_id:'session',right:'CE',strike:24000,expiry:'2026-10-20',side:'BUY',quantity:200}] as never;
+  const start=vi.spyOn(api,'startStrategy').mockResolvedValue({strategy_id:'s'} as never);
+  try {
+    const target=build().find(a=>a.label==='Start strategy')!.submenu!.find(a=>a.label==='Target Profit')!;
+    expect(target.submenu!.map(a=>a.label)).toEqual(['Half','3/4','Full']);
+    target.submenu![1].onClick!();
+    await vi.waitFor(()=>expect(start).toHaveBeenCalledWith(expect.objectContaining({strategy_type:'TargetProfit',target_profit_size:'three_quarter'})));
+  } finally { start.mockRestore(); }
+});
 it('production price-shift menu updates only the clicked option contract',async()=>{
   const {environment,build}=menuFixture('CE');
   const exact={side:'SELL',order_id:'exact',status:'PENDING',is_stoploss:true,order_type:'STOPLOSS',right:'CE',strike:24000,expiry:'2026-10-20'};

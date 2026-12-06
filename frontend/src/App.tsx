@@ -1,4 +1,5 @@
 import { feedNotice } from '../../shared/liveFeedNotice'
+import type { TargetSize } from '../../shared/charts/targetSize'
 import { shouldResetLabelTracking } from './hooks/roundTripIndexer'
 import { AppWindowControls } from '../../shared/AppWindowControls'
 import { InstallAppControl } from '../../webapp/src/InstallApp'
@@ -548,7 +549,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const handleSaveExit = useCallback(async (
     rtIndex: number,
     right: string | null,
-    fields: { actual_category: string; actual_strategy: string; exit_tag: string },
+    fields: { actual_category: string; actual_strategy: string; exit_tag: string; expected_category?: string; expected_strategy?: string; entry_tag?: string },
   ) => {
     if (!sim.sessionId) return
     // Fetch existing label for this RT so we preserve expected_* and entry_tag
@@ -574,11 +575,12 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     await api.saveLabels([{
       session_id: sim.sessionId,
       round_trip_index: rtIndex,
-      expected_category: existingExpected.expected_category,
-      expected_strategy: existingExpected.expected_strategy,
+      // An Expected entered in the exit popup (Phase 28 Sprint 17) replaces the blank one saved at entry.
+      expected_category: fields.expected_category ?? existingExpected.expected_category,
+      expected_strategy: fields.expected_strategy ?? existingExpected.expected_strategy,
       actual_category: fields.actual_category,
       actual_strategy: fields.actual_strategy,
-      entry_tag: existingExpected.entry_tag,
+      entry_tag: fields.entry_tag ?? existingExpected.entry_tag,
       exit_tag: fields.exit_tag,
     }])
     sim.recordSavedExit(sim.sessionId, rtIndex, right)
@@ -1812,14 +1814,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       breakeven_mode: breakevenMode,
       target_profit_value: opts.targetProfitValue as number | undefined,
       target_profit_is_pct: (opts.targetProfitIsPct as boolean) ?? false,
-      target_profit_size: (opts.targetProfitSize as 'full' | 'half') ?? 'full',
+      target_profit_size: (opts.targetProfitSize as TargetSize) ?? 'full',
       target_profit_buffer_ticks: targetProfitBufferTicks,
       lock_profit_value: opts.lockProfitValue as number | undefined,
       lock_profit_is_pct: (opts.lockProfitIsPct as boolean) ?? false,
       risk_free_target_price: opts.riskFreeTargetPrice as number | undefined,
       entry_sl_price: opts.entry_sl_price as number | undefined,
       underlying_sl_price: opts.underlyingSlPrice as number | undefined,
-      underlying_stoploss_size: opts.underlyingStoplossSize as 'full' | 'half' | undefined,
+      underlying_stoploss_size: opts.underlyingStoplossSize as TargetSize | undefined,
     })
     addStartedStrategy(resp)
   }, [sim.sessionId, autostopTriggerType, autostopDeviationPct, breakevenMode, targetProfitBufferTicks, aggrSlOnlyInProfit, addStartedStrategy])

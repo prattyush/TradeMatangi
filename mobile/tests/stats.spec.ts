@@ -46,7 +46,7 @@ test('each section has its own content', async ({ page }) => {
   await expect(page.getByText('Was actually')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Right guess versus wrong guess' })).toBeVisible()
   await tab(page, 'Exits').click()
-  await expect(page.getByRole('heading', { name: /Half versus Full exit intent/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Full, Half and 3\/4 exit intent/ })).toBeVisible()
   await tab(page, 'Sizing').click()
   await expect(page.getByRole('heading', { name: /Size versus outcome/ })).toBeVisible()
   await tab(page, 'Behavior').click()
