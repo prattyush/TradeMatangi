@@ -188,3 +188,30 @@ Owner's requirement (2026-12-06). **Max Price** picks the first strike from ATM 
 - **Caveat.** Premiums are last observed closes: on noisy, stale prices of illiquid far strikes the jump search can skip a stale low print that the one-by-one scan would have taken (then it lands on a qualifying strike further out). Skipped strikes are not cached; a later manual pick of one fetches it then.
 - Tests: `backend/tests/test_strike_search.py` (matches the one-by-one scan, fewer probes, overshoot walk-back, no-match, missing data, noise, window), updated `test_desktop_preparation.py` and `test_minute_ohlc.py`, windowsapp `sessionPreparation` unit. Acceptance: section I of `docs/phase28-manual-acceptance.md`.
 
+
+## Trading-chart shift, 3/4 exit, Expected tab and Risk-Free Target (owner's requirements, 2026-12-06; Sprints 14 to 18)
+
+**Requirements as stated by the owner** (the drawing-select change applies to every chart that has it: Patterns, Analysis, Chart Structures and the rest):
+1. Clicking a **Text** drawing on a Lightweight chart offers **Edit text** and **Delete**; add **Shift**: the next point the user clicks, the text moves there.
+2. The same for a **strategy target**: when a target strategy is running its line shows at the target price; clicking the line selects it, and the next click on the chart moves it there.
+3. The same for a **target order** and a **stoploss order**: click the line to select it, choose Shift, and the second click on the chart places it there.
+4. A **3/4 exit** option in the target strategy.
+5. In the right panel after a trade, the popup where the user enters the **actual** strategy gets an **Expected** tab. If Expected was not entered the first time, both tabs show in the popup so Actual and Expected can be entered together.
+6. A new strategy, also in the right-click menu: when the target price is reached, a stoploss is placed automatically at **breakeven** (commission and all charges included) **plus a buffer of 3 to 4 ticks** (0.15 to 0.20, for slippage when it triggers), so the trade does not exit at a loss if the price suddenly comes back. The owner left the name open; it is **Risk-Free Target**.
+
+**Decisions (owner, 2026-12-06).**
+- Shift is built for the **Lightweight** charts only. KLine (the Windows app, and the website when its chart setting is KLine) already drags drawings, strategy lines and order lines, and keeps that.
+- 3/4 rounds to whole lots as **floor, minimum 1 lot** (1 lot gives 1, 2 gives 1, 3 gives 2, 4 gives 3, 5 gives 3), the same rule as Half; at 1 lot it equals Full.
+- The Expected tab appears **only when no Expected was saved** for that round trip; when Expected exists the popup is unchanged.
+- Risk-Free Target **moves an existing stoploss up** (long) or down (short) to the breakeven price when that is better and never loosens it; it places a new STOPLOSS only when none exists.
+
+**Discovery (2026-12-06, no code).** (1) The Lightweight drawings of every page (Analysis, Notes, Patterns, Pattern Library, Chart Structures, Fine Structures, Deep Dive, Browse, Day, Swing and the live chart) use one controller, `frontend/src/components/analysis/lightweightDrawings.ts`; the Text bar is `SelectionActions` in `LightweightChartTools.tsx`. KLine has no such bar. (2) Lightweight strategy and pending-order lines are not clickable today (a price hit-test exists only for Swing order lines); KLine drags them. (3) The strategy size is `full` or `half` only (there is no 1/4); the quantity engine `_apply_half_exit` is half-named but takes a selected quantity. (4) "Expected" already exists in `TradeLabels` (`expected_*`, `actual_*`): the entry popup writes Expected, the exit popup writes Actual, and the backend defaults Actual to Expected when blank, so the exit popup must always send an explicit Actual. (5) Costs: `compute_commission` (`backend/app/services/trading.py`) and the cost-aware BreakEven strategy; BreakEven's short side adds its buffer upward, which Risk-Free Target must not copy.
+
+**Sprints** (each its own PR into `dev`; every one that touches a live trading screen waits for the owner's replay, paper, real try before `preprod`):
+- **Sprint 14, Shift a Text drawing** (Lightweight, all chart pages): a `shift` mode in the controller, a **Shift** button next to Edit text and Delete, Escape cancels, saved with the drawing's revision; the live chart ignores the click for its own order-line selection while a draw mode is armed.
+- **Sprint 15, Shift a strategy target line and a pending order line** (Lightweight website trading chart): click within 7 px of the line selects it, **Shift** arms a chart-local pick, the next click (snapped to 0.05) calls the existing strategy price and order update paths; no new backend route; a stoploss on the wrong side of the last price is refused in the client.
+- **Sprint 16, 3/4 exit**: size `three_quarter` on the Target Profit, Underlying Target and Underlying Stoploss strategies (backend request, response and size edit; website selects and right-click; Windows menu actions; labels show "3/4").
+- **Sprint 17, Expected tab** in the exit label popup on the website, webapp and Windows app.
+- **Sprint 18, Risk-Free Target**: strategy type `RiskFreeTarget` (target price, `risk_free_buffer_ticks` default 4); at the target a STOPLOSS at average price + entry and exit charges per share + buffer (short: minus) is placed or an existing one is moved up, then the strategy completes; right-click entry on the website and the Windows app; start is refused when the target does not beat breakeven + buffer.
+
+Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.

@@ -150,3 +150,32 @@ Replay first, then Stepwise and Paper, Real last.
 5. The backend log (`backend.log`) has one line per search, `max_price search <symbol> <side> <date> cap=... : looked at N strikes, steps [0, 4, 6, 5]; picked step 6 premium ...; the one-by-one scan would look at M`. N should be well below M when the cap is far under the ATM premium (steps are in the order looked at; the last one or two are the verify probes). A cap nothing meets ends with `(ABOVE the cap, closest strike)`.
 6. If a strike looks wrong (higher than the first one at or below the cap), tell me the symbol, date, time and cap and paste that log line.
 
+
+## J. Shift a Text drawing (Sprint 14; Lightweight charts; the live chart is a real-trading screen, dev only)
+Set the chart type to Lightweight first (KLine drags and is unchanged).
+1. Analysis, Notes, Patterns, Pattern Library, Chart Structures, Fine Structures, Deep Dive, Browse and a live Replay chart: draw a Text, click it: the bar shows **Edit text**, **Shift** and **Delete**.
+2. **Shift**, then click another candle: the text moves there (time and price of the click); reload the page: it is still there; the same text shows on the same instrument's other charts.
+3. **Shift**, then Escape: nothing moves. **Shift**, then click past the last candle: nothing moves and the hint stays.
+4. Shift, then straight away Edit text or Delete: no error (no stale-revision message).
+5. On the live chart in Replay: the Shift click does not also select an order line or place a price pick.
+
+## K. Shift a strategy target line and a pending order line (Sprint 15; website Lightweight trading chart; real-trading screen, dev only)
+Replay first, Paper, then Real last.
+1. Start a Target Profit strategy: its dashed line shows. Click the line: a bar with **Shift** and **Cancel**. **Shift**, then click a price: the line moves there (0.05 steps) and the left panel shows the new target.
+2. A pending stoploss or target order line: click, Shift, click: the order price changes (Paper and Real: also at the broker); a stoploss placed on the wrong side of the last price is refused with a notice.
+3. Escape or Cancel leaves everything as it was. A guardrail window (Order timing) refuses the move with the usual message.
+
+## L. 3/4 exit (Sprint 16; real-trading code, dev only)
+1. Target Profit, Underlying Target and Underlying Stoploss each offer **3/4** next to Half and Full (order panel and right-click; Windows menu too); the line label says 3/4.
+2. With 1, 2, 3, 4 and 5 lots the exit is 1, 1, 2, 3 and 3 lots; the rest stays open as with Half. Editing the size of a running strategy works until the partial exit has started.
+
+## M. Expected tab in the exit popup (Sprint 17; real-trading screen, dev only)
+1. Take a trade, close it without labelling the entry, open the exit label button: the popup has **Actual** and **Expected** tabs; fill both, save: Analysis shows both on the trade.
+2. A trade whose entry was labelled: the exit popup shows Actual only, as before.
+3. Saving with Expected left blank saves Actual only and leaves Expected blank (no "right guess" in Stats). Windows app: the same.
+
+## N. Risk-Free Target (Sprint 18; real-trading code, dev only)
+Replay first, then Paper, Real last.
+1. Right-click > Start strategy > **Risk-free target here** (Windows: Strategies); the line shows at the target. Start is refused when the target is not above breakeven + buffer.
+2. When the price reaches the target: a stoploss appears at average price + charges + 0.20 (long; short: minus) and the strategy completes; closing at that stoploss never shows a loss. With a stoploss already placed lower, it moves up to that price; one placed higher is left alone. A limit target order is not touched.
+3. Long and short, options and equity.
