@@ -2245,3 +2245,7 @@ on both hosts. No live orders or trading-data mutations were performed.
 
 - Website right panel and desktop left panel show the first two pending exit-label entries by default. When more than two are pending, a Show all / Show fewer control expands or collapses the list while keeping the total count visible. Open-trade labeling and pending orders are unchanged; changing sessions resets the collapsed view.
 - Validation: browser checks passed for 1, 2 and 5 entries, expand/collapse and session reset on both hosts. Website and desktop production builds passed; `git diff --check` passed.
+
+### Desktop trades table was collapsed to 0 px (2026-12-06, Phase 28 Sprint 21)
+
+- The 2026-10-17 height design above used `align-items: stretch` on `.analysis-trades-top-desktop` to size the size-contained trades list. In the built Windows app `dayJourney.css` loads after `desktopAnalysis.css`, and its `align-items: start` (same specificity) won, so the list was 0 px tall and only the journey showed. The desktop rules now use two classes and the list has a 220 px floor. Guard: `frontend/tests/phase22/analysis-desktop-trades.spec.ts`; `scripts/day-journey-check.mjs` imports the CSS in the built app's order.

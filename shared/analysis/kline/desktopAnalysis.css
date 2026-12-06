@@ -129,10 +129,13 @@
 .analysis-trades-top-desktop > .day-journey { box-sizing: border-box; }
 .analysis-trades-top-desktop > .day-journey svg { height: clamp(130px, 19vh, 200px); max-height: none; }
 .analysis-trades-top-desktop > .day-journey .day-journey-empty { min-height: 80px; }
+/* Two classes on purpose (Phase 28 Sprint 21): `dayJourney.css` loads after this file in the built app and sets `.analysis-trades-top { align-items: start }`
+   with the same single-class weight, which beat `stretch` here. A size-contained list that is not stretched is 0 px tall, so the trades table vanished on
+   the desktop. The floor keeps the table visible even when the journey beside it is short. */
 @media (min-width: 1001px) {
-  .analysis-trades-top-desktop { align-items: stretch; flex-shrink: 0; }
-  .analysis-trades-top-desktop > .analysis-trades-list { contain: size; max-height: none; min-height: 0; }
-  .analysis-trades-top-desktop > .day-journey { position: static; overflow: visible; }
+  .analysis-trades-top.analysis-trades-top-desktop { align-items: stretch; flex-shrink: 0; }
+  .analysis-trades-top.analysis-trades-top-desktop > .analysis-trades-list { contain: size; max-height: none; min-height: 220px; }
+  .analysis-trades-top.analysis-trades-top-desktop > .day-journey { position: static; overflow: visible; }
 }
 
 /* What If: picking a price on the chart. */
