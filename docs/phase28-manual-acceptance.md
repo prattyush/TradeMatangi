@@ -147,5 +147,6 @@ Replay first, then Stepwise and Paper, Real last.
 2. A day not cached yet: session start is noticeably faster (fewer contracts are fetched; the backend log shows fewer `breeze_options_download` lines).
 3. A cap below every premium (e.g. 1): no error and no ATM; the farthest strike of the 50-strike window with data is chosen, and a notice says "Max Price CE: no strike at or below 1; using the closest, <strike> at <premium>" (website: a message; Windows app: the trading notice). Re-selecting a strike in a running replay behaves the same.
 4. Patterns / Fine Structures / Deep Dive with Max Price: same strikes as before; a cap nothing meets now shows the closest strike instead of an error.
-5. If a strike looks wrong (higher than the first one at or below the cap), tell me the symbol, date, time and cap.
+5. The backend log (`backend.log`) has one line per search, `max_price search <symbol> <side> <date> cap=... : looked at N strikes, steps [0, 4, 6, 5]; picked step 6 premium ...; the one-by-one scan would look at M`. N should be well below M when the cap is far under the ATM premium (steps are in the order looked at; the last one or two are the verify probes). A cap nothing meets ends with `(ABOVE the cap, closest strike)`.
+6. If a strike looks wrong (higher than the first one at or below the cap), tell me the symbol, date, time and cap and paste that log line.
 

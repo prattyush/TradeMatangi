@@ -16,9 +16,12 @@ one-by-one scan did.
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Callable
+
+logger = logging.getLogger(__name__)
 
 JUMP_FACTOR = 0.75
 
@@ -31,11 +34,28 @@ class StrikePick:
     probes: int          # how many strikes were actually looked at
 
 
-def search_max_price(probe: Callable[[int], float | None], gap: float, cap: float, window: int, factor: float = JUMP_FACTOR) -> StrikePick | None:
-    """The first step in ``0..window-1`` whose premium is at or below ``cap``; else the farthest step with data (``above_cap``); None if no step has data."""
+def search_max_price(probe: Callable[[int], float | None], gap: float, cap: float, window: int, factor: float = JUMP_FACTOR, label: str = "") -> StrikePick | None:
+    """The first step in ``0..window-1`` whose premium is at or below ``cap``; else the farthest step with data (``above_cap``); None if no step has data.
+
+    One INFO line per search (``label`` says whose: symbol, side) shows the steps looked at in order, the pick and how many strikes the
+    one-by-one scan would have looked at, which is how to see in the log that the jump is working. ``None`` in the list is a strike with no data.
+    """
+    known: dict[int, float | None] = {}
+    pick = _plan(probe, gap, cap, window, factor, known)
+    if pick is None:
+        logger.info("max_price search %s cap=%.2f gap=%s window=%d: no strike has a price; looked at steps %s", label, cap, gap, window, list(known))
+    else:
+        scan = window if pick.above_cap else pick.step + 1
+        logger.info(
+            "max_price search %s cap=%.2f gap=%s window=%d: looked at %d strikes, steps %s; picked step %d premium %.2f%s; the one-by-one scan would look at %d",
+            label, cap, gap, window, len(known), list(known), pick.step, pick.premium, " (ABOVE the cap, closest strike)" if pick.above_cap else "", scan,
+        )
+    return pick
+
+
+def _plan(probe: Callable[[int], float | None], gap: float, cap: float, window: int, factor: float, known: dict[int, float | None]) -> StrikePick | None:
     if window <= 0 or gap <= 0:
         return None
-    known: dict[int, float | None] = {}
 
     def look(step: int) -> float | None:
         if step not in known:
