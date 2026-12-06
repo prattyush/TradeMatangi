@@ -179,3 +179,12 @@ Replay first, then Paper, Real last.
 1. Right-click > Start strategy > **Risk-free target here** (Windows: Strategies); the line shows at the target. Start is refused when the target is not above breakeven + buffer.
 2. When the price reaches the target: a stoploss appears at average price + charges + 0.20 (long; short: minus) and the strategy completes; closing at that stoploss never shows a loss. With a stoploss already placed lower, it moves up to that price; one placed higher is left alone. A limit target order is not touched.
 3. Long and short, options and equity.
+
+## O. Profit / Loss word and the strategy name on pending exits (Sprint 19; real-trading screen, dev only)
+Website, webapp and Windows app. Replay first, then Paper, Real last.
+1. Settings > P&L Display Mode = **Milestones**: close a winning and a losing trade; the **Pending exit** rows show **Profit** (green) and **Loss** (red) and no number; clicking a row, the popup shows the same word. A flat trade shows **Flat** (grey). The Trade History tables show the word instead of a dash.
+2. Currency or percent mode: the rows show the amounts exactly as before. While the risk switch has turned the display into percent, the amounts show again.
+3. Label an entry with an Expected category and strategy, then close it: the row's first line is `Category Strategy` (no CE / PE as its title), with the leg (`CE`, `PE`, `EQ`) and the minutes since the close in small text beneath; a long name takes two lines. The popup opened from the row shows the same name. An equity trade works the same.
+4. A trade closed without an Expected: the row is as before (`CE` / `PE` / `EQ`, minutes ago).
+5. Windows app: the same for 1, 3 and 4 (the title line is the strategy; `CE 24000` is the small line).
+
