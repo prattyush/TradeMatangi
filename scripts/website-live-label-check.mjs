@@ -22,6 +22,9 @@ window.markSaves=[];window.labelSaves=[];window.failMarks=0;window.questionsDown
 api.patternListStrategies=async()=>({strategies:['Breakout']});api.patternListCategories=async()=>({categories:['Momentum']});
 api.getEntryTags=async()=>[];api.getExitTags=async()=>[];
 api.saveLabels=async rows=>{window.labelSaves.push(rows);return rows};
+// Phase 28 Sprint 17: the saved labels the exit popup reads to decide whether to offer the Expected tab (null = the real call, which fails here).
+window.labelRows=null;const realGetLabels=api.getLabels.bind(api),realGetRoundTrips=api.getRoundTrips.bind(api);
+api.getLabels=async(...a)=>window.labelRows?window.labelRows.map(copy):realGetLabels(...a);api.getRoundTrips=async(...a)=>window.labelRows?[{index:1,entry_trades:[{side:'BUY'}]}]:realGetRoundTrips(...a);
 api.getBehaviorQuestions=async()=>{if(window.questionsDown)throw new Error('Behavior service down');return questions.map(copy)};
 api.addBehaviorQuestion=async(text,kind)=>{const q={question_id:'n'+questions.length,kind,text:text.trim(),status:'active',sort_order:questions.length,created_at:'2026-10-05',archived_at:null};questions.push(q);return copy(q)};
 api.updateBehaviorQuestion=async(id,text)=>{const q=questions.find(x=>x.question_id===id);q.text=text;return copy(q)};
@@ -104,6 +107,36 @@ try {
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByText(/Behavior questions unavailable/).waitFor({ state: 'detached' })
   assert.equal((await rows()).marks.length, marksBefore)
   await page.evaluate(() => { window.questionsDown = false })
+
+  // Expected tab (Sprint 17): a closed trade whose entry was never labelled gets Actual and Expected tabs in the exit popup.
+  await page.evaluate(() => { window.labelRows = []; window.showPanel() })
+  await page.getByTestId('pendingexit-btn').click()
+  const tabs = page.getByRole('tablist', { name: 'Pattern' }); await tabs.waitFor()
+  assert.equal(await tabs.getByRole('tab', { name: 'Actual' }).getAttribute('aria-selected'), 'true')
+  await tabs.getByRole('tab', { name: 'Expected' }).click()
+  await page.getByLabel('Expected category').selectOption('Momentum'); await page.getByLabel('Expected strategy').selectOption('Breakout')
+  // Expected alone is not saved: the Actual one is asked for too.
+  await page.getByText(/Pick the Actual pattern too/).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true)
+  await page.getByRole('tabpanel', { name: 'Expected pattern' }).getByRole('group', { name: 'Entry behaviors' }).getByRole('switch', { name: /Chased the move/ }).click()
+  await tabs.getByRole('tab', { name: 'Actual' }).click()
+  await page.locator('select').nth(0).selectOption('Momentum'); await page.locator('select').nth(1).selectOption('Breakout')
+  const exitsBefore = (await rows()).exits, marksBeforeExpected = (await rows()).marks.length
+  await page.screenshot({ path: artifacts + '/website-live-label-expected-tab.png' })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.waitForFunction(n => window.exitSaves.length === n + 1, exitsBefore)
+  const sent = await page.evaluate(() => window.exitSaves.at(-1)[2])
+  assert.deepEqual(sent, { actual_category: 'Momentum', actual_strategy: 'Breakout', exit_tag: 'AS_PER_PATTERN', expected_category: 'Momentum', expected_strategy: 'Breakout', entry_tag: 'AS_PER_PATTERN' })
+  await page.waitForFunction(n => window.markSaves.length === n + 1, marksBeforeExpected)
+  assert.deepEqual((await rows()).marks.at(-1), { sid: 's1', idx: 1, answers: { qe: true } }, 'the Expected tab saves the entry behaviors with the label')
+  // A trade that already has an Expected pattern: no tabs, and an ordinary exit save sends no expected fields.
+  await page.evaluate(() => { window.labelRows = [{ round_trip_index: 1, expected_category: 'Momentum', expected_strategy: 'Breakout' }]; window.showPanel() })
+  await page.getByTestId('pendingexit-btn').click(); await page.getByRole('group', { name: 'Exit behaviors' }).waitFor()
+  await page.waitForTimeout(300)
+  assert.equal(await page.getByRole('tablist', { name: 'Pattern' }).count(), 0, 'no Expected tab when Expected was saved')
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('group', { name: 'Exit behaviors' }).waitFor({ state: 'detached' })
+  assert.deepEqual(Object.keys(await page.evaluate(() => window.exitSaves.at(-1)[2])).sort(), ['actual_category', 'actual_strategy', 'exit_tag'])
+  await page.evaluate(() => { window.labelRows = null })
 
   // Stepwise popup: entry and exit questions per round trip, saved after the labels.
   await page.evaluate(() => window.showStepwise())
