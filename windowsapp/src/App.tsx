@@ -355,6 +355,18 @@ function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus
   const [strategy, setStrategy] = useState(isEntry ? existing?.expected_strategy ?? '' : existing?.actual_strategy ?? '')
   const [tag, setTag] = useState(isEntry ? existing?.entry_tag || 'AS_PER_PATTERN' : existing?.exit_tag || 'AS_PER_PATTERN')
   const label = `${roundTrip.right ?? 'EQ'}${roundTrip.strike ? ` ${roundTrip.strike}` : ''}`
+  // Phase 28 Sprint 17: a closed trade whose entry was never labelled also gets an Expected tab, so both can be entered here. Both tabs stay
+  // mounted (the other hidden), so the behavior checklists keep their answers when the tab is switched.
+  const showTabs = !isEntry && !(existing?.expected_category || existing?.expected_strategy)
+  const [tab, setTab] = useState<'actual' | 'expected'>('actual')
+  const [expCategory, setExpCategory] = useState('')
+  const [expStrategy, setExpStrategy] = useState('')
+  const [expTag, setExpTag] = useState('AS_PER_PATTERN')
+  const [expBehaviors, setExpBehaviors] = useState<Record<string, boolean>>({})
+  const expectedFilled = showTabs && Boolean(expCategory || expStrategy)
+  // Expected alone would be stored as the Actual too (a blank Actual is filled from Expected) and count as a right guess: ask for both.
+  const needsActual = expectedFilled && !(category && strategy)
+  const actualHidden = showTabs && tab === 'expected'
   return <div className="modal-backdrop label-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <section className="label-modal" role="dialog" aria-modal="true" aria-label={isEntry ? 'Label expected strategy' : 'Label actual strategy'}>
       <header><strong>{isEntry ? 'Expected Pattern' : 'Actual Pattern'}</strong><button onClick={onClose}>x</button></header>
@@ -363,6 +375,8 @@ function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus
         {metadataStatus === 'loading' && <div className="label-metadata-status">Loading saved label values…</div>}
         {metadataStatus === 'error' && <div className="label-metadata-status error">Could not load saved label values. <button onClick={onReloadMetadata}>Retry</button><small>{metadataError}</small></div>}
         {metadataStatus === 'ready' && !metadata.categories.length && !metadata.strategies.length && <div className="label-metadata-status">No saved Pattern Library categories or strategies are available for this account yet.</div>}
+        {showTabs && <div role="tablist" aria-label="Pattern" className="label-tabs" style={{ display: 'flex', gap: 6 }}>{(['actual', 'expected'] as const).map(name => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? 'selected' : ''} style={{ flex: 1 }} onClick={() => setTab(name)}>{name === 'actual' ? 'Actual' : `Expected${expectedFilled ? ' ✓' : ''}`}</button>)}</div>}
+        <div style={{ display: actualHidden ? 'none' : 'contents' }}>
         <label>Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">Category</option>{metadata.categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <label>Strategy<select value={strategy} onChange={event => setStrategy(event.target.value)}><option value="">Strategy</option>{metadata.strategies.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         {isEntry && category && strategy && <StatsPanel entries={metadata.deep_dive ?? []} category={category} strategy={strategy} trade={{ right: roundTrip.right, action: String(roundTrip.entry_trades[0]?.side ?? '') }} />}
@@ -370,10 +384,20 @@ function DesktopLabelPopup({ mode, roundTrip, existing, metadata, metadataStatus
         <datalist id={`desktop-label-tags-${mode}-${roundTrip.index}`}>{(isEntry ? metadata.entry_tags : metadata.exit_tags).map(value => <option key={value} value={value} />)}</datalist>
         {behavior.status === 'ready' && <BehaviorPicker kind={mode} questions={behavior.questions} initial={behavior.markedFor(roundTrip.index)} onAnswersChange={setBehaviors} onManage={() => setManaging(true)} />}
         {behavior.status === 'error' && <div className="label-metadata-status">Behavior questions unavailable: {behavior.error}</div>}
+        </div>
+        {showTabs && <div role="tabpanel" aria-label="Expected pattern" style={{ display: tab === 'expected' ? 'contents' : 'none' }}>
+          <label>Expected category<select value={expCategory} onChange={event => setExpCategory(event.target.value)}><option value="">Category</option>{metadata.categories.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          <label>Expected strategy<select value={expStrategy} onChange={event => setExpStrategy(event.target.value)}><option value="">Strategy</option>{metadata.strategies.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          {expCategory && expStrategy && <StatsPanel entries={metadata.deep_dive ?? []} category={expCategory} strategy={expStrategy} trade={{ right: roundTrip.right, action: String(roundTrip.entry_trades[0]?.side ?? '') }} />}
+          <label>Entry tag<input list={`desktop-label-tags-expected-${roundTrip.index}`} value={expTag} onChange={event => setExpTag(event.target.value)} placeholder="AS_PER_PATTERN" /></label>
+          <datalist id={`desktop-label-tags-expected-${roundTrip.index}`}>{metadata.entry_tags.map(value => <option key={value} value={value} />)}</datalist>
+          {behavior.status === 'ready' && <BehaviorPicker kind="entry" questions={behavior.questions} initial={behavior.markedFor(roundTrip.index)} onAnswersChange={setExpBehaviors} onManage={() => setManaging(true)} />}
+        </div>}
+        {needsActual && <div className="label-metadata-status" role="note">Pick the Actual pattern too (Actual tab), so the Expected one is not counted as a match.</div>}
         {saveError && <div className="label-metadata-status error" role="alert">{saveError}</div>}
       </div>
       {managing && <BehaviorManagerModal api={behaviorApi} zIndex={100} onClose={() => setManaging(false)} onChanged={() => void behavior.refresh()} />}
-      <footer><button onClick={onClose}>Cancel</button><button className="selected" disabled={saving} onClick={() => { setSaving(true); setSaveError(''); void onSave(roundTrip, isEntry ? { expected_category: category, expected_strategy: strategy, entry_tag: tag || 'AS_PER_PATTERN' } : { actual_category: category, actual_strategy: strategy, exit_tag: tag || 'AS_PER_PATTERN' }, behaviors).catch(error => setSaveError(readableError(error))).finally(() => setSaving(false)) }}>{saving ? 'Saving…' : 'Save'}</button></footer>
+      <footer><button onClick={onClose}>Cancel</button><button className="selected" disabled={saving || needsActual} onClick={() => { setSaving(true); setSaveError(''); void onSave(roundTrip, isEntry ? { expected_category: category, expected_strategy: strategy, entry_tag: tag || 'AS_PER_PATTERN' } : { actual_category: category, actual_strategy: strategy, exit_tag: tag || 'AS_PER_PATTERN', ...(expectedFilled ? { expected_category: expCategory, expected_strategy: expStrategy, entry_tag: expTag || 'AS_PER_PATTERN' } : {}) }, expectedFilled ? { ...expBehaviors, ...behaviors } : behaviors).catch(error => setSaveError(readableError(error))).finally(() => setSaving(false)) }}>{saving ? 'Saving…' : 'Save'}</button></footer>
     </section>
   </div>
 }

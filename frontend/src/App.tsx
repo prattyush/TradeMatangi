@@ -548,7 +548,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const handleSaveExit = useCallback(async (
     rtIndex: number,
     right: string | null,
-    fields: { actual_category: string; actual_strategy: string; exit_tag: string },
+    fields: { actual_category: string; actual_strategy: string; exit_tag: string; expected_category?: string; expected_strategy?: string; entry_tag?: string },
   ) => {
     if (!sim.sessionId) return
     // Fetch existing label for this RT so we preserve expected_* and entry_tag
@@ -574,11 +574,12 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     await api.saveLabels([{
       session_id: sim.sessionId,
       round_trip_index: rtIndex,
-      expected_category: existingExpected.expected_category,
-      expected_strategy: existingExpected.expected_strategy,
+      // An Expected entered in the exit popup (Phase 28 Sprint 17) replaces the blank one saved at entry.
+      expected_category: fields.expected_category ?? existingExpected.expected_category,
+      expected_strategy: fields.expected_strategy ?? existingExpected.expected_strategy,
       actual_category: fields.actual_category,
       actual_strategy: fields.actual_strategy,
-      entry_tag: existingExpected.entry_tag,
+      entry_tag: fields.entry_tag ?? existingExpected.entry_tag,
       exit_tag: fields.exit_tag,
     }])
     sim.recordSavedExit(sim.sessionId, rtIndex, right)

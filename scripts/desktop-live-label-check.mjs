@@ -83,6 +83,20 @@ try {
   await page.screenshot({ path: artifacts + '/desktop-live-label.png' })
   await manager.getByRole('button', { name: 'Close' }).click(); await manager.waitFor({ state: 'detached' })
   await emptyPopup.getByRole('group', { name: 'Entry behaviors' }).getByRole('switch', { name: /Entered without a plan/ }).waitFor()
+  // Phase 28 Sprint 17: a closed trade with no Expected saved gets Actual and Expected tabs; Expected alone is refused, both are sent together.
+  await emptyPopup.getByRole('button', { name: 'Cancel' }).click(); await emptyPopup.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: /PE 24900 close/ }).click()
+  const both = page.getByRole('dialog', { name: 'Label actual strategy' })
+  const tabs = both.getByRole('tablist', { name: 'Pattern' }); await tabs.waitFor()
+  await tabs.getByRole('tab', { name: /Expected/ }).click()
+  await both.getByLabel('Expected category').selectOption('Momentum'); await both.getByLabel('Expected strategy').selectOption('Breakout')
+  await both.getByText(/Pick the Actual pattern too/).waitFor()
+  assert.equal(await both.getByRole('button', { name: 'Save' }).isDisabled(), true)
+  await tabs.getByRole('tab', { name: 'Actual' }).click()
+  await both.locator('select').nth(0).selectOption('Momentum'); await both.locator('select').nth(1).selectOption('Breakout')
+  await page.screenshot({ path: artifacts + '/desktop-live-label-expected-tab.png' })
+  await both.getByRole('button', { name: 'Save' }).click(); await both.waitFor({ state: 'detached' })
+  assert.deepEqual((await page.evaluate(() => window.saves)).at(-1).fields, { actual_category: 'Momentum', actual_strategy: 'Breakout', exit_tag: 'AS_PER_PATTERN', expected_category: 'Momentum', expected_strategy: 'Breakout', entry_tag: 'AS_PER_PATTERN' })
   // Phase 26: Deep Dive percentages under the Expected Pattern, on the side the position profits from (long equity, CE bought and PE
   // sold = Buy; short equity, PE bought and CE sold = Sell). The popup of an older server (no deep_dive) shows no panel.
   await page.evaluate(() => { document.getElementById('root').innerHTML = '' })
