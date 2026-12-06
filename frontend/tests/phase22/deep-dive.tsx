@@ -174,7 +174,8 @@ window.fetch = async (input: any, options: any = {}) => {
     if (path === "/api/pattern/categories") return json({ categories: ["Breakout"] });
     if (path === "/api/pattern/charts") return json({ charts: [] });
     if (path === "/api/pattern/ohlc/equity") return json({ symbol: query.symbol, candles });
-    if (path === "/api/pattern/ohlc/options") return json({ symbol: query.symbol, strike: Number(query.strike), candles });
+    // An option contract carries volume; the index itself does not (as the real routes).
+    if (path === "/api/pattern/ohlc/options") return json({ symbol: query.symbol, strike: Number(query.strike), candles: candles.map((c, i) => ({ ...c, volume: 1000 + (i % 7) * 100 })) });
     if (path === "/api/data/price-at") return json({ symbol: query.symbol, date: query.date, time: query.time, price: 24512 });
     if (path === "/api/data/options/find-strike-by-price") { w.strikeFinds.push(query); return json({ strike: query.right === "CE" ? 24600 : 24400, price: 70, symbol: query.symbol, date: query.date, right: query.right }); }
     if (path === "/api/data/expiry") return json({ symbol: query.symbol, date: query.date, expiry: "2026-10-20" });
