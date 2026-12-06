@@ -359,7 +359,7 @@ export interface StartStrategyRequest {
   strike?: number
   expiry?: string
   session_id: string
-  strategy_type: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss'
+  strategy_type: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss'
   right?: 'CE' | 'PE' | null
   quantity?: number
   funds_ratio_pct?: number
@@ -376,6 +376,8 @@ export interface StartStrategyRequest {
   breakeven_mode?: 'shift_sl' | 'limit_order'
   lock_profit_value?: number
   lock_profit_is_pct?: boolean
+  risk_free_target_price?: number   // RiskFreeTarget: at this price a stoploss goes to breakeven + charges + buffer
+  risk_free_buffer_ticks?: number
   entry_sl_price?: number          // auto-stoploss price for AutoStop entry
   underlying_stoploss_size?: TargetSize
   underlying_sl_price?: number     // underlying price for UnderlyingStoploss

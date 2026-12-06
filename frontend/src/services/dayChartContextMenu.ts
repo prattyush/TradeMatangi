@@ -110,6 +110,17 @@ export function buildDayChartContextMenu({contextMenu,sim,simRef,panes,sizingMod
         })),
       },
       {
+        label: 'Risk-free target',
+        onClick: () => {
+          startChartStrategy({
+            session_id: sim.sessionId!,
+            strategy_type: 'RiskFreeTarget',
+            risk_free_target_price: price,
+            right: right ?? undefined, strike:pane.strike, expiry:pane.expiry,
+          }).then(resp => { if(simRef.current.sessionId !== sim.sessionId)return; strategySyncVersionRef.current++; setRunningStrategies(prev => [...prev, resp]) }).catch(error => setBrokerError(String(error)))
+        }
+      },
+      {
         label: 'Lock Profit',
         onClick: () => {
           startChartStrategy({

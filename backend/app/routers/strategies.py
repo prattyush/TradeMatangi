@@ -58,6 +58,7 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
         StrategyType.AGGRESSIVE_STOPLOSS,
         StrategyType.TARGET_PROFIT,
         StrategyType.LOCK_PROFIT,
+        StrategyType.RISK_FREE_TARGET,
         StrategyType.UNDERLYING_TARGET_PROFIT,
         StrategyType.UNDERLYING_STOPLOSS,
     ):
@@ -123,6 +124,21 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
                 detail="lock_profit_value must be positive",
             )
 
+    # RiskFreeTarget needs a target price that is worth waiting for: beyond the stop it will place (breakeven + charges + buffer)
+    if req.strategy_type == StrategyType.RISK_FREE_TARGET:
+        if req.risk_free_target_price is None or req.risk_free_target_price <= 0:
+            raise HTTPException(status_code=400, detail="RiskFreeTarget requires risk_free_target_price > 0")
+        strike_for_position = req.strike if req.strike is not None else (session.strike_ce if right == "CE" else session.strike_pe if right == "PE" else None)
+        position = get_position(session.session_id, session.symbol, right, strike=strike_for_position, expiry=req.expiry or (session.expiry if right else None))
+        buffer_ticks = max(1, min(8, req.risk_free_buffer_ticks))
+        stop = strategy_service.risk_free_stop_price(position, getattr(session, "brokerage_per_order", 0.0), buffer_ticks)
+        beyond = req.risk_free_target_price > stop if position.side == "LONG" else req.risk_free_target_price < stop
+        if not beyond:
+            raise HTTPException(
+                status_code=400,
+                detail=f"The target {req.risk_free_target_price:.2f} must be {'above' if position.side == 'LONG' else 'below'} the risk-free stop {stop:.2f} (breakeven + charges + buffer)",
+            )
+
     # For options sessions AutoStop is always BUY
     direction = req.direction.upper()
     if session.instrument_type == "options" and req.strategy_type == StrategyType.AUTO_STOP:
@@ -142,6 +158,8 @@ def start_strategy(req: StartStrategyRequest, user_id: str = Depends(get_request
         "target_profit_is_pct": req.target_profit_is_pct,
         "target_profit_buffer_ticks": max(1, min(5, req.target_profit_buffer_ticks)),
         "triggered": False,
+        "risk_free_target_price": req.risk_free_target_price,
+        "risk_free_buffer_ticks": max(1, min(8, req.risk_free_buffer_ticks)),
     }
     if req.quantity is not None:
         metadata["quantity"] = req.quantity

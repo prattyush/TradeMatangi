@@ -6,6 +6,7 @@ Strategy types:
   BreakEven          - Exit: shifts / converts all open SL orders to breakeven on every tick.
   AggressiveStoploss - TradeManagement: shifts ALL open SL orders to 1% from bar close on each bar close.
   LockProfit         - TradeManagement: one-time move of ALL open SL orders to the lock price when triggered.
+  RiskFreeTarget     - TradeManagement: when the target price is reached, a stoploss at breakeven + charges + a few ticks (never loosened).
 
 Lifecycle:
   - start_strategy()  adds an instance to the in-memory registry and writes to DynamoDB.
@@ -96,6 +97,31 @@ def _wallet_ledger_kwargs(session) -> dict:
 def _ceil_tick(price: float) -> float:
     """Round price UP to the nearest ₹0.05 tick."""
     return round(math.ceil(round(price / _TICK_SIZE, 10)) * _TICK_SIZE, 2)
+
+
+def _floor_tick(price: float) -> float:
+    """Round price DOWN to the nearest ₹0.05 tick."""
+    return round(math.floor(round(price / _TICK_SIZE, 10)) * _TICK_SIZE, 2)
+
+
+def risk_free_stop_price(position, brokerage_per_order: float, buffer_ticks: int = 4) -> float:
+    """
+    The stoploss price at which a position cannot end in a loss: breakeven plus the entry and exit charges per share plus
+    `buffer_ticks` ticks (the buffer is slippage room for when the stop triggers). A long position's stop is rounded up, a short's down,
+    so the tick never eats the buffer. The entry charge is the position's actual entry commission when known, else estimated at the
+    average price; the exit charge is estimated at the average price (a stop near it, so the error is a few paise per share).
+    """
+    from app.models.schemas import TradeSide
+    from app.services.trading import compute_commission
+    if position.quantity <= 0 or position.side == "FLAT":
+        raise ValueError("A risk-free stop needs an open position")
+    long = position.side == "LONG"
+    entry_side, exit_side = (TradeSide.BUY, TradeSide.SELL) if long else (TradeSide.SELL, TradeSide.BUY)
+    avg = position.avg_entry_price
+    entry = position.entry_commission if position.entry_commission > 0 else compute_commission(entry_side, avg, position.quantity, brokerage_per_order)
+    cost_per_share = (entry + compute_commission(exit_side, avg, position.quantity, brokerage_per_order)) / position.quantity
+    buffer = max(1, int(buffer_ticks)) * _TICK_SIZE
+    return _ceil_tick(avg + cost_per_share + buffer) if long else _floor_tick(avg - cost_per_share - buffer)
 
 
 def _main_buffer(price: float) -> float:
@@ -326,6 +352,11 @@ def update_strategy_price(session_id: str, strategy_id: str, price: float) -> bo
         if s.strategy_id == strategy_id and s.status == StrategyStatus.RUNNING:
             if s.strategy_type == "LockProfit":
                 s.metadata["lock_profit_price"] = price
+                s.metadata["triggered"] = False
+                _write_strategy_to_db(s)
+                return True
+            elif s.strategy_type == "RiskFreeTarget":
+                s.metadata["risk_free_target_price"] = price
                 s.metadata["triggered"] = False
                 _write_strategy_to_db(s)
                 return True
@@ -666,6 +697,8 @@ def on_tick(session, tick: dict, tick_right: str | None, loop=None) -> None:
             _on_tick_underlying_stoploss(strategy, session, current_price, tick_right, ts, loop)
         elif strategy.strategy_type == "LockProfit" and strategy.status == StrategyStatus.RUNNING:
             _on_tick_lock_profit(strategy, session, current_price, tick_right, loop, ts)
+        elif strategy.strategy_type == "RiskFreeTarget" and strategy.status == StrategyStatus.RUNNING:
+            _on_tick_risk_free_target(strategy, session, current_price, tick_right, ts, loop)
 
     # Prune completed/cancelled entries
     _registry[session.session_id] = [
@@ -1321,6 +1354,99 @@ def _on_tick_lock_profit(
 
     strategy.metadata["triggered"] = True
     _write_strategy_to_db(strategy)
+
+
+@strategy_context
+def _on_tick_risk_free_target(
+    strategy: StrategyInstance,
+    session,
+    current_price: float,
+    tick_right: str | None,
+    current_ts: int,
+    loop=None,
+) -> None:
+    """
+    When the last price reaches the target (long at or above, short at or below) put a stoploss at breakeven + charges + buffer, so the
+    trade cannot end in a loss if the price comes back. The position stays open. A stoploss that is already placed is only ever moved
+    the safe way (up for a long, down for a short), never loosened; a limit target or other exit order is left alone. A new STOPLOSS is
+    placed only when there is none. The strategy completes once the protection is in place; if the broker or the price (the stop would
+    be on the wrong side of the last price) does not allow it yet, it stays armed and tries again on the next tick.
+    """
+    if strategy.metadata.get("triggered", False):
+        return
+    from app.models.schemas import TradeSide, OrderType
+
+    position = _strategy_position(strategy, session, tick_right)
+    strategy.metadata["_analytics_position_quantity"] = position.quantity
+    if position.side == "FLAT":
+        strategy.status = StrategyStatus.COMPLETED
+        _write_strategy_to_db(strategy)
+        return
+    target = float(strategy.metadata.get("risk_free_target_price") or 0)
+    if target <= 0:
+        return
+    long = position.side == "LONG"
+    if current_price < target if long else current_price > target:
+        return
+
+    buffer_ticks = int(strategy.metadata.get("risk_free_buffer_ticks", 4))
+    new_sl = risk_free_stop_price(position, getattr(session, "brokerage_per_order", 0.0), buffer_ticks)
+    # A stop on the wrong side of the last price would fill at once (and for a long below breakeven there is nothing safe to place).
+    if (new_sl >= current_price) if long else (new_sl <= current_price):
+        _risk_free_wait(strategy, f"stop {new_sl:.2f} is not beyond the last price {current_price:.2f}")
+        return
+    exit_side = TradeSide.SELL if long else TradeSide.BUY
+    stops = [o for o in _find_open_exit_orders(session.session_id, exit_side, tick_right, strategy)
+             if o.is_stoploss or o.order_type == OrderType.STOPLOSS]
+    try:
+        if stops:
+            for order in stops:
+                current = order.trigger_price
+                if current is not None and ((current >= new_sl) if long else (current <= new_sl)):
+                    continue  # already as safe or safer
+                _update_exit_order_price(session, order, new_sl)
+        else:
+            from app.services.order_service import place_order
+            new_order = place_order(
+                session_id=session.session_id,
+                symbol=session.symbol,
+                side=exit_side,
+                order_type=OrderType.STOPLOSS,
+                quantity=position.quantity,
+                created_at=current_ts,
+                trading_date=session.date,
+                trigger_price=new_sl,
+                right=tick_right,
+                strike=_session_strike(session, tick_right, strategy),
+                expiry=_strategy_expiry(strategy, session, tick_right),
+                user_id=session.user_id,
+            )
+            if getattr(session, "session_type", "sim") == "real" and loop is not None:
+                try:
+                    from app.services.simulation import _register_kotak_sl_for_order
+                    _register_kotak_sl_for_order(session, new_order, loop)
+                except Exception as k_exc:
+                    logger.warning("RiskFreeTarget %s: Kotak SL registration failed: %s", strategy.strategy_id, k_exc)
+    except Exception as exc:
+        _risk_free_wait(strategy, f"could not place or move the stop: {exc}")
+        return
+    strategy.metadata["triggered"] = True
+    strategy.metadata["risk_free_stop_price"] = new_sl
+    strategy.status = StrategyStatus.COMPLETED
+    _write_strategy_to_db(strategy)
+    logger.info(
+        "RiskFreeTarget %s: target %.2f reached at %.2f; %s stop at %.2f (%d ticks buffer) for %s right=%s",
+        strategy.strategy_id, target, current_price, "moved" if stops else "placed", new_sl, buffer_ticks, session.symbol, tick_right,
+    )
+
+
+def _risk_free_wait(strategy: StrategyInstance, reason: str) -> None:
+    """The strategy stays armed; say why at most once a minute (it is evaluated on every tick)."""
+    import time
+    now = time.monotonic()
+    if now - getattr(strategy, "_last_risk_free_log", 0.0) >= 60:
+        strategy._last_risk_free_log = now
+        logger.warning("RiskFreeTarget %s: waiting, %s", strategy.strategy_id, reason)
 
 
 @strategy_context

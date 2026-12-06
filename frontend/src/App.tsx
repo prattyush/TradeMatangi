@@ -1818,6 +1818,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       target_profit_buffer_ticks: targetProfitBufferTicks,
       lock_profit_value: opts.lockProfitValue as number | undefined,
       lock_profit_is_pct: (opts.lockProfitIsPct as boolean) ?? false,
+      risk_free_target_price: opts.riskFreeTargetPrice as number | undefined,
       entry_sl_price: opts.entry_sl_price as number | undefined,
       underlying_sl_price: opts.underlyingSlPrice as number | undefined,
       underlying_stoploss_size: opts.underlyingStoplossSize as TargetSize | undefined,

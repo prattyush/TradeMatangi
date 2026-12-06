@@ -56,7 +56,7 @@ interface Props {
   targetProfitBufferTicks?: number
   aggrSlOnlyInProfit?: boolean
   onStartStrategy?: (
-    strategyType: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss',
+    strategyType: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss',
     right: 'CE' | 'PE' | null,
     opts: {
       quantity?: number
@@ -220,6 +220,7 @@ export default function OrderPanel({
   const [uslValue, setUslValue] = useState('')
   const [lpValue, setLpValue] = useState('')
   const [lpIsPct, setLpIsPct] = useState(false)
+  const [rfValue, setRfValue] = useState('')
 
   // Batch update SL state
   const [selectedStrategy, setSelectedStrategy] = useState<string>('AutoStop')
@@ -494,7 +495,7 @@ export default function OrderPanel({
   const stratHasPosition = stratPosition.side !== 'FLAT'
 
   const handleStartStrategy = async (
-    strategyType: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss',
+    strategyType: 'AutoStop' | 'BreakEven' | 'AggressiveStoploss' | 'TargetProfit' | 'LockProfit' | 'RiskFreeTarget' | 'UnderlyingTargetProfit' | 'UnderlyingStoploss',
   ) => {
     if (!onStartStrategy) return
     setStratError(null)
@@ -544,6 +545,14 @@ export default function OrderPanel({
           return
         }
         extraOpts = { lockProfitValue: v, lockProfitIsPct: lpIsPct }
+      } else if (strategyType === 'RiskFreeTarget') {
+        const v = parseFloat(rfValue)
+        if (isNaN(v) || v <= 0) {
+          setStratError('Enter a valid target price')
+          setStratLoading(null)
+          return
+        }
+        extraOpts = { riskFreeTargetPrice: v }
       }
       await onStartStrategy(strategyType, right, { ...opts, ...extraOpts })
       setEntrySlPriceAuto('')
@@ -754,6 +763,7 @@ export default function OrderPanel({
               {instrumentType === 'options' && <option value="UnderlyingTargetProfit">{stratHasPosition ? '' : '🔒 '}Exit — Underlying Target</option>}
               {instrumentType === 'options' && <option value="UnderlyingStoploss">{stratHasPosition ? '' : '🔒 '}Exit — Underlying SL</option>}
               <option value="LockProfit">{stratHasPosition ? '' : '🔒 '}Exit — Lock Profit</option>
+              <option value="RiskFreeTarget">{stratHasPosition ? '' : '🔒 '}Exit — Risk-Free Target</option>
               <option value="AggressiveStoploss">{stratHasPosition ? '' : '🔒 '}Mgmt — Aggressive SL</option>
             </select>
 
@@ -1162,6 +1172,51 @@ export default function OrderPanel({
             </div>
             )}
 
+            {/* Risk-Free Target */}
+            {selectedStrategy === 'RiskFreeTarget' && (
+            <div>
+              <div style={{ fontSize: 10, color: '#f0883e', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
+                Exit Strategy {!stratHasPosition && <span style={{ fontWeight: 400, fontSize: 9 }}>(need position)</span>}
+              </div>
+              <div style={{ fontSize: 11, color: '#8b949e', marginBottom: 6 }}>
+                <span title="At the target the position stays open and a stoploss goes to breakeven + charges + 4 ticks. An existing stoploss is only moved up (long) or down (short), never loosened."
+                  style={{ cursor: 'help' }}>ⓘ</span>{' '}
+                At the target, a stoploss goes to breakeven + charges + 4 ticks, so the trade cannot end in a loss.
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <input
+                  type="number"
+                  aria-label="Risk-free target price"
+                  value={rfValue}
+                  onChange={e => setRfValue(e.target.value)}
+                  placeholder="target price"
+                  min={0}
+                  step={0.05}
+                  style={{ width: 95, padding: '4px 6px', background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', fontSize: 12 }}
+                />
+                <button
+                  onClick={() => currentPrice > 0 && setRfValue(currentPrice.toFixed(2))}
+                  disabled={currentPrice <= 0}
+                  title="Use last traded price"
+                  style={{ padding: '4px 6px', background: '#21262d', border: '1px solid #30363d', borderRadius: 4, color: currentPrice > 0 ? '#8b949e' : '#484f58', cursor: currentPrice > 0 ? 'pointer' : 'not-allowed', fontSize: 10 }}
+                >LTP</button>
+              </div>
+              <button
+                onClick={() => handleStartStrategy('RiskFreeTarget')}
+                disabled={!stratHasPosition || stratLoading === 'RiskFreeTarget'}
+                style={{
+                  width: '100%', padding: '5px 0', fontSize: 11, fontWeight: 600,
+                  border: 'none', borderRadius: 4,
+                  cursor: stratHasPosition && stratLoading !== 'RiskFreeTarget' ? 'pointer' : 'not-allowed',
+                  background: stratHasPosition ? '#2a1f4a' : '#161b22',
+                  color: stratHasPosition ? '#b392f0' : '#484f58',
+                }}
+              >
+                {stratLoading === 'RiskFreeTarget' ? 'Starting…' : '▶ Start Risk-Free Target'}
+              </button>
+            </div>
+            )}
+
             {/* Aggressive Stoploss */}
             {selectedStrategy === 'AggressiveStoploss' && (
             <div>
@@ -1200,7 +1255,7 @@ export default function OrderPanel({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                 {runningStrategies.map(s => {
                   const isEditing = editingStrategyId === s.strategy_id
-                  const canEditPrice = s.strategy_type === 'LockProfit' || s.strategy_type === 'TargetProfit' || s.strategy_type === 'UnderlyingTargetProfit' || s.strategy_type === 'UnderlyingStoploss'
+                  const canEditPrice = s.strategy_type === 'LockProfit' || s.strategy_type === 'RiskFreeTarget' || s.strategy_type === 'TargetProfit' || s.strategy_type === 'UnderlyingTargetProfit' || s.strategy_type === 'UnderlyingStoploss'
                   return (
                     <div key={s.strategy_id} style={{ background: '#0d1117', borderRadius: 5, border: '1px solid #21262d', overflow: 'hidden' }}>
                       <div style={{ fontSize: 10, color: '#3fb950', display: 'flex', alignItems: 'center', gap: 4, padding: '4px 6px' }}>
