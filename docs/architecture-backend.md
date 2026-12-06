@@ -152,7 +152,8 @@ stop_session():
 | `AutoStop` | Each bar close | Places a TARGET entry order at `bar.close ± deviation_pct` |
 | `BreakEven` | Each tick | Moves stoploss to avg_entry_price when unrealised PnL turns positive |
 | `AggressiveStoploss` | Each bar close | Shifts stoploss to last bar's close (only in profit if `only_in_profit=True`) |
-| `TargetProfit` | Each tick | Places a limit exit when unrealised PnL (₹ or %) reaches the target |
+| `TargetProfit` | Each tick | Places a limit exit when unrealised PnL (₹ or %) reaches the target; size `full`, `half` or `three_quarter` (floor of 3/4 of the lots, at least 1; Phase 28 Sprint 16; the underlying target and underlying stoploss take the same sizes) |
+| `RiskFreeTarget` | Each tick | At the target price (long at or above, short at or below) puts a STOPLOSS at breakeven + entry and exit charges + 4 ticks (`risk_free_stop_price`), or moves an existing STOPLOSS up (long) / down (short) only, never loosening it and never touching a LIMIT exit; stays armed and retries while the stop would not be beyond the last price; then completes (Phase 28 Sprint 18) |
 
 Strategies are in-process; cross-process cancellation writes `CANCELLED` to DynamoDB `Strategies` table and checks on the next trigger.
 
