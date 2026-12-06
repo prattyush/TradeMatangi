@@ -3,6 +3,7 @@ import {
   Component,
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useRef,
   useMemo,
@@ -12,7 +13,7 @@ import {
 import Chart, { type Props, type LightweightChartState } from "./Chart";
 import { useChartDrawingStore } from "./useChartDrawingStore";
 import { useWebsiteChartRenderer } from "../hooks/useWebsiteChartRenderer";
-import type { OHLCCandle, Order, BrokerSnapshot } from "../services/api";
+import api, { type OHLCCandle, type Order, type BrokerSnapshot } from "../services/api";
 import { flashError } from "../services/notifications";
 
 // Loaded only when the History view is opened, so with the setting off nothing of it is ever downloaded or run.
@@ -70,6 +71,20 @@ export default function TradingChartHost(props: TradingChartProps) {
     if (!historyOn) setHistoryOpen(false);
   }, [historyOn]);
   const lightweightState = useRef<LightweightChartState>({});
+  // Shift on the Lightweight chart (Phase 28 Sprint 15): the same order update the KLine drag uses, then the broker's book is read back
+  // for a Real order that has a broker id (as the KLine chart does after a drag).
+  const { onOrderDrag, onBrokerSnapshot, realTrading } = props;
+  const shiftOrder = useCallback(async (order: Order, price: number) => {
+    await onOrderDrag!(order, price);
+    if (realTrading && (order.broker_order_id ?? order.kotak_order_id)) {
+      try {
+        const result = await api.reconcileKotakOrders(order.session_id);
+        onBrokerSnapshot?.(order.session_id, result);
+      } catch (error) {
+        flashError(error, "Charts");
+      }
+    }
+  }, [onOrderDrag, onBrokerSnapshot, realTrading]);
   // The Lightweight chart saves its drawings to the database, as the KLine chart does (the same records for the same instrument).
   const drawingStore = useChartDrawingStore({
     enabled: renderer !== "kline",
@@ -117,7 +132,7 @@ export default function TradingChartHost(props: TradingChartProps) {
       </Suspense>
     </ChartBoundary>
   ) : (
-    <Chart {...props} lightweightState={lightweightState} persistDrawings drawingStore={drawingStore} />
+    <Chart {...props} lightweightState={lightweightState} persistDrawings drawingStore={drawingStore} onOrderShift={onOrderDrag ? shiftOrder : undefined} onStrategyShift={props.onStrategyDrag} />
   );
   // The chart is always the first child, so opening or closing the view never remounts it.
   return (
