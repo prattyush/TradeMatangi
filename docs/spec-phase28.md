@@ -12,6 +12,10 @@ What I mean by blocking order and strategy modifications, is all manual actions 
 This guardrail is specifically, designed to create more disipline in users, and prevent them from taking panic entries or exits.
 
 
+Edit 8th Dec 2026
+As an edit, can this have a setting, if selected every exit order limit or stoploss, can be modified. But no new position can be taken.
+
+
 ### Dynamic GuardRails
 
 These Guardrails, can be enabled or disabled during a trading session. These Guardrails whether to enable or not, can you present as dropdown with tick boxes against them, and this dropdown menu can sit beside layout or other menus, or somewhere else.
@@ -22,6 +26,18 @@ Feel free to decide the UI. Just that these guardrails can be enabled and disabl
 #### Block Rectangle
 
 It is a guardrail with requires, users draw a rectangle on the chart, the condition is that the price should be inside the triangle when drawn. Once the drawing is complete, it would block any order placement, until the price crosses the boundaries of the rectangle, but only at the end of bar. So, if the high of the bar crosses the boundary but the close doesn't, it will remain blocked.
+
+
+#### BAN Averaging 
+
+This guardrail if selected, doesn't allow to add position if the ccurrent trade is in loss. Basically, doesn't allow averaging to loss making trades. It would have another version, which if selected in settings, would only allow the averaging entry with size equal to original entry or will trim it down to first entry size as maximum. Once enabled, it cannot be disabled if a position is on, can be disabled only when the current running session has flat position.
+
+#### Order Block till Bear or Bull bar 
+
+This guardrail will have a setting for the candle interval to use, 3 default, or 5 or 15min.  When this is enabled for a particular chart for options either CE or PE and for equity, only one is there so fine, it will stop any order placement until a bear bar or red bar comes or a bull bar comes. It can be used either for bear bar or a bull bar at any time. When for the provided candle interval, the bear or bull bar comes, the lock is opened and can be used again. The user has to trigger it again for the lock to start.
+
+It can be added as another option in right click option. Once enabled it cannot be disabled until the respective bar comes. However, if added to right click option, does it increase the context menu size.
+
 
 
 ### Restart script (owner's requirement, 2026-12-03)
