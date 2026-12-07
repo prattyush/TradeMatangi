@@ -28,6 +28,7 @@ export const guardrailFields = [
   ['guardrail_labels_stepwise', 'Label before restart: no new Stepwise session while an earlier Stepwise session has an unlabelled closed trade'],
   ['guardrail_labels_paper', 'Label before restart: no new Paper session while an earlier Paper session has an unlabelled closed trade (Real is never held back)'],
   ['guardrail_timing_window_secs', 'Order timing window: seconds before and after a bar close (10 to 30)', 10, 30, 5],
+  ['guardrail_timing_exit_edits_enabled', 'Order timing: allow exit edits outside the window (price or size of a pending stoploss, target or exit limit; new positions, new orders, convert and strategy changes still wait)'],
 ] as const
 
 export type GuardrailKey = (typeof guardrailFields)[number][0]
@@ -112,7 +113,8 @@ export const guardrailGroups: GuardrailGroup[] = [
     enableKey: 'guardrail_timing_enabled',
     rows: [
       { key: 'guardrail_timing_interval_min', label: 'Candle interval', unit: 'min' },
-      { key: 'guardrail_timing_window_secs', label: 'Window around the bar close' }
+      { key: 'guardrail_timing_window_secs', label: 'Window around the bar close' },
+      { key: 'guardrail_timing_exit_edits_enabled', label: 'Allow exit edits outside the window', hint: 'Change the price or size of a pending stoploss, target or exit limit at any time. New positions and new orders still wait.' }
     ]
   },
   {

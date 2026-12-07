@@ -1654,7 +1654,7 @@ async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: s
 async def bulk_update_sl(session_id: str, req: BulkChartUpdateSLRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
     from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    enforce_order_timing(session, exit_edit=True)  # only pending closing stoplosses are touched
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = [order for order in _closing_orders(session, right, strike, expiry) if order.is_stoploss]
     if not closing_orders:
@@ -2065,6 +2065,7 @@ def _guardrail_snapshot(session):
             "block_rect": rect if isinstance(rect, dict) else None,
             "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
                        "window_secs": int(getattr(session, "guardrail_timing_window_secs", 10)),
+                       "exit_edits": getattr(session, "guardrail_timing_exit_edits_enabled", False) is True,
                        "allowed_now": allowed_now, "seconds_to_window": opens_in},
             "type": "BAN" if session.guardrail_ban_active else getattr(session, "guardrail_last_type", "BLOCK"),
             "ban_active": session.guardrail_ban_active,

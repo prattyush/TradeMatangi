@@ -159,6 +159,7 @@ def get_status(session_id: str):
             guardrail_timing_enabled=getattr(session, "guardrail_timing_enabled", False),
             guardrail_timing_interval_min=getattr(session, "guardrail_timing_interval_min", 3),
             guardrail_timing_window_secs=getattr(session, "guardrail_timing_window_secs", 10),
+            guardrail_timing_exit_edits_enabled=getattr(session, "guardrail_timing_exit_edits_enabled", False),
         ),
     )
 
@@ -192,6 +193,7 @@ def get_settings(user_id: str = Depends(get_request_user_id)):
         guardrail_timing_enabled=s.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=s.get("guardrail_timing_interval_min", 3),
         guardrail_timing_window_secs=s.get("guardrail_timing_window_secs", 10),
+        guardrail_timing_exit_edits_enabled=s.get("guardrail_timing_exit_edits_enabled", False),
         guardrail_labels_sim=s.get("guardrail_labels_sim", False),
         guardrail_labels_sim_since=s.get("guardrail_labels_sim_since", 0),
         guardrail_labels_stepwise=s.get("guardrail_labels_stepwise", False),
@@ -233,6 +235,7 @@ def update_settings(req: GuardRailSettingsUpdateRequest, user_id: str = Depends(
         guardrail_timing_enabled=updated.get("guardrail_timing_enabled", False),
         guardrail_timing_interval_min=updated.get("guardrail_timing_interval_min", 3),
         guardrail_timing_window_secs=updated.get("guardrail_timing_window_secs", 10),
+        guardrail_timing_exit_edits_enabled=updated.get("guardrail_timing_exit_edits_enabled", False),
         guardrail_labels_sim=updated.get("guardrail_labels_sim", False),
         guardrail_labels_sim_since=updated.get("guardrail_labels_sim_since", 0),
         guardrail_labels_stepwise=updated.get("guardrail_labels_stepwise", False),

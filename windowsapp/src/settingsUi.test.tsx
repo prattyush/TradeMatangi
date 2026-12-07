@@ -11,7 +11,7 @@ const draft = (over: Record<string, unknown> = {}) => ({
   guardrail_ban_loss_trade_pct: 60, guardrail_ban_min_trades: 5, guardrail_maxsize_enabled: true, guardrail_maxsize_alert_enabled: true,
   guardrail_maxsize_mode: 'percentage', guardrail_maxsize_pct: 80, guardrail_maxsize_value: 50000, guardrail_maxentry_enabled: true,
   guardrail_maxentry_mode: 'value', guardrail_maxentry_pct: 30, guardrail_maxentry_value: 20000, guardrail_mingap_enabled: false,
-  guardrail_mingap_minutes: 5, guardrail_timing_enabled: false, guardrail_timing_interval_min: 3, guardrail_timing_window_secs: 10,
+  guardrail_mingap_minutes: 5, guardrail_timing_enabled: false, guardrail_timing_interval_min: 3, guardrail_timing_window_secs: 10, guardrail_timing_exit_edits_enabled: false,
   guardrail_labels_sim: false, guardrail_labels_stepwise: true, guardrail_labels_paper: false, ...over
 })
 const html = (over?: Record<string, unknown>) => renderToStaticMarkup(<GuardrailFields draft={draft(over)} onChange={() => undefined} />)

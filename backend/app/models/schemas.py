@@ -762,6 +762,7 @@ class GuardRailSettingsResponse(ContractModel):
     guardrail_timing_enabled: bool = False
     guardrail_timing_interval_min: int = 3
     guardrail_timing_window_secs: int = 10
+    guardrail_timing_exit_edits_enabled: bool = False
     # Label before restart: starting a new session of a ticked type is refused while an earlier session of that type has an
     # unlabelled closed trade. The *_since stamps (epoch ms) are written by the server when a box is ticked, never by a client.
     guardrail_labels_sim: bool = False
@@ -797,6 +798,7 @@ class GuardRailSettingsUpdateRequest(ContractModel):
     guardrail_timing_enabled: bool | None = None
     guardrail_timing_interval_min: Literal[3, 5] | None = None
     guardrail_timing_window_secs: Literal[10, 15, 20, 25, 30] | None = None
+    guardrail_timing_exit_edits_enabled: bool | None = None
     guardrail_labels_sim: bool | None = None
     guardrail_labels_stepwise: bool | None = None
     guardrail_labels_paper: bool | None = None

@@ -321,6 +321,7 @@ class SimulationSession:
     guardrail_timing_enabled: bool = False     # manual orders only N s before to N s after a bar close (N = 10 to 30)
     guardrail_timing_interval_min: int = 3
     guardrail_timing_window_secs: int = 10     # seconds either side of the bar close
+    guardrail_timing_exit_edits_enabled: bool = False  # outside the window, pending exit orders may still be edited (never a new position)
     guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
     # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
     block_rect: dict | None = None

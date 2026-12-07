@@ -913,6 +913,7 @@ export interface GuardRailSettings {
   guardrail_timing_enabled?: boolean
   guardrail_timing_interval_min?: 3 | 5
   guardrail_timing_window_secs?: 10 | 15 | 20 | 25 | 30
+  guardrail_timing_exit_edits_enabled?: boolean
   guardrail_labels_sim?: boolean
   guardrail_labels_stepwise?: boolean
   guardrail_labels_paper?: boolean

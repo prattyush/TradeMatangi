@@ -1082,7 +1082,7 @@ async def bulk_update_sl_route(req: BulkUpdateSLRequest):
     if req.trigger_price <= 0:
         raise HTTPException(status_code=400, detail="trigger_price must be positive")
     from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    enforce_order_timing(session, exit_edit=True)  # only pending closing stoplosses are touched
 
     right = req.right.upper() if req.right else None
     closing_orders = [
@@ -1155,8 +1155,9 @@ async def update_order(order_id: str, req: UpdateOrderRequest, session_id: str =
     session = sim_svc.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
+    # With "Allow exit edits" on, a price / quantity edit of a pending exit order is allowed outside the Order timing window.
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, order_service.get_order(session_id, order_id)))
     async with _session_edit_lock(session):
         return await _update_order_locked(session, order_id, req, session_id)
 
