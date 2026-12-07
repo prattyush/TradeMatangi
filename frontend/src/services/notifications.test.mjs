@@ -94,6 +94,15 @@ test('a guardrail block is an error toast named for what happened', ()=>{
   assert.equal(state.visible.length,2)
   assert.deepEqual(state.records.map(n=>[n.source,n.message]).reverse(),[['GuardRails','Trading Paused · Trading blocked for 3 bars'],['GuardRails','Cooldown Active · Cooling down']])
 })
+test('the Block Rectangle, BAN Averaging and bar lock refusals read like guardrail toasts on a generic error path', ()=>{
+  flashError(new Error('GUARDRAIL:RECTANGLE: orders are blocked until a bar closes outside the box'),'Orders')
+  flashError(new Error('GUARDRAIL:AVERAGING: no adding to a losing CE trade'),'Orders')
+  flashError(new Error('GUARDRAIL:BARLOCK: waiting for a bear bar'),'Orders')
+  const messages=getNotifications().records.map(n=>n.message)
+  assert.ok(messages.includes('Block Rectangle · orders are blocked until a bar closes outside the box'))
+  assert.ok(messages.includes('BAN Averaging · no adding to a losing CE trade'))
+  assert.ok(messages.includes('Waiting for a Bar · waiting for a bear bar'))
+})
 test('account switch cancels the pending queue and restored history is silent', t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
   flashMessage('Alice one');flashMessage('Alice two');setNotificationAccount('bob','test')

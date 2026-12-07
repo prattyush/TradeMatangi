@@ -512,6 +512,7 @@ export default function WebsiteKLineChart(
           hideInstrumentPicker
           hideMaximizeButton={!props.onMaximize}
           headerStart={props.headerStart}
+          headerEnd={props.headerEnd}
           onConfigure={() => {}}
           onMaximize={() => props.onMaximize?.()}
           maximized={props.isMaximized ?? false}

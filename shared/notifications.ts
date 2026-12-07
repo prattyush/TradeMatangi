@@ -102,7 +102,7 @@ export function flashMessage(message: string, level: NotificationLevel = 'error'
   const visible = showAgain ? [...state.visible.filter(id => id !== entry.id),entry.id] : state.visible
   publish(records,visible)
 }
-const GUARDRAIL_LABEL: Record<string, string> = { BLOCK: 'Trading Paused', COOLDOWN: 'Cooldown Active', BAN: 'Trading Suspended', TIMING: 'Outside Order Window', LABELS: 'Label Trades First' }
+const GUARDRAIL_LABEL: Record<string, string> = { BLOCK: 'Trading Paused', COOLDOWN: 'Cooldown Active', BAN: 'Trading Suspended', TIMING: 'Outside Order Window', LABELS: 'Label Trades First', RECTANGLE: 'Block Rectangle', AVERAGING: 'BAN Averaging', BARLOCK: 'Waiting for a Bar' }
 /** A guardrail BLOCK or COOLDOWN: a toast that vanishes by itself (a BAN is a lasting state and keeps its own notice). */
 export function flashGuardrail(type: string, reason: string) {
   const label = GUARDRAIL_LABEL[type.toUpperCase()] ?? 'GuardRail active'
@@ -113,7 +113,7 @@ export function flashError(error: unknown, source = 'Website', details: Notifica
   if (error && typeof error === 'object') { if (reported.has(error)) return; reported.add(error) }
   const message = (error instanceof Error ? error.message : String(error)).replace(/^Error:\s*/, '').trim()
   // A guardrail refusal that reached a generic error path (an order edit, a strategy change) reads like the guardrail toast.
-  const guardrail = /^GUARDRAIL:(TIMING|LABELS):\s*(.*)$/.exec(message)
+  const guardrail = /^GUARDRAIL:(TIMING|LABELS|RECTANGLE|AVERAGING|BARLOCK):\s*(.*)$/.exec(message)
   if (guardrail) { flashGuardrail(guardrail[1], guardrail[2]); return }
   const key = `${details.sessionId ?? ''}:${message}`
   const previous = recentErrors.get(key)

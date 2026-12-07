@@ -510,6 +510,14 @@ async def _place_order_locked(req: PlaceOrderRequest):
                     right=order_right, strike=order_strike, expiry=order_expiry, lot_size=lot_size)
             except ValueError as exc:
                 raise HTTPException(status_code=403, detail=str(exc))
+        # Per-chart guardrails (BAN Averaging): refuse an add to a losing position, or trim it to the first entry's size.
+        from app.services.guardrail_service import check_chart_guardrails
+        quantity, chart_requested, chart_reason = check_chart_guardrails(
+            session, req.side.value, quantity, right=order_right, strike=order_strike, expiry=order_expiry)
+        if chart_reason:
+            raise HTTPException(status_code=403, detail=f"GUARDRAIL:{chart_reason}")
+        if chart_requested is not None and entry_cap_requested is None:
+            entry_cap_requested = chart_requested
 
     if order_right is not None and (quantity < lot_size or quantity % lot_size):
         raise HTTPException(status_code=400, detail=f"Option quantity must be a positive multiple of {lot_size}")

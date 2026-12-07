@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 interface Props {
-  type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'
+  type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING' | 'RECTANGLE' | 'AVERAGING' | 'BARLOCK'
   reason: string
 }
 

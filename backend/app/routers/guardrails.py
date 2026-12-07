@@ -15,6 +15,7 @@ from app.models.schemas import (
     TriggerBlockRequest,
     SessionGuardrailToggleRequest,
     BlockRectRequest,
+    ChartAveragingRequest,
     GuardRailStatusResponse,
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
@@ -92,6 +93,28 @@ def remove_block_rect(session) -> None:
     sim_svc._upsert_session_to_db(session)
 
 
+def set_chart_averaging(session, req) -> dict:
+    """BAN Averaging for one chart (shared by the website and desktop routes). 400 for a bad chart, 409 when it may not change now."""
+    from app.services.guardrail_service import GuardrailConflict, chart_guardrails_state, set_averaging
+    try:
+        set_averaging(session, req.right, req.enabled, req.mode)
+    except GuardrailConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sim_svc._upsert_session_to_db(session)
+    return chart_guardrails_state(session)
+
+
+@router.put("/averaging")
+def put_averaging(req: ChartAveragingRequest, user_id: str = Depends(get_request_user_id)):
+    """Switch BAN Averaging on or off for one chart of the running session."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"chart_guardrails": set_chart_averaging(session, req)}
+
+
 @router.put("/block-rect")
 def put_block_rect(req: BlockRectRequest, user_id: str = Depends(get_request_user_id)):
     """Draw the block box for the running session (replaces the previous one)."""
@@ -126,10 +149,11 @@ def get_status(session_id: str):
         and current_slot <= session.guardrail_block_until_bar
     )
 
-    from app.services.guardrail_service import guardrail_flags
+    from app.services.guardrail_service import chart_guardrails_state, guardrail_flags
     return GuardRailStatusResponse(
         active=guardrail_flags(session),
         block_rect=getattr(session, "block_rect", None) if isinstance(getattr(session, "block_rect", None), dict) else None,
+        chart_guardrails=chart_guardrails_state(session),
         block_active=block_active,
         block_until_bar=session.guardrail_block_until_bar,
         ban_active=session.guardrail_ban_active,

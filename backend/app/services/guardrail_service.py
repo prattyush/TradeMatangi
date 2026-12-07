@@ -855,3 +855,189 @@ def on_block_rect_bar_paused(session: "SimulationSession") -> None:
     closed_slot, closed_close = tracker["slot"], tracker["close"]
     session._blockrect_tracker = {}
     _closed_bar_outside(session, closed_close, closed_slot)
+
+
+# ── Per-chart guardrails (Phase 28 Sprint 24): BAN Averaging ──────────────────
+# These are switched from a dropdown beside each chart's Maximize button, not from the header menu or the right-click menu. A chart is
+# keyed by its right: "CE", "PE" or "UL" (the underlying chart; the only chart of an equity session). State lives on the session
+# (`chart_averaging`), is saved on the Sessions row and restored on resume.
+
+CHART_KEYS = ("CE", "PE", "UL")
+AVERAGING_MODES = ("block", "cap")
+
+
+class GuardrailConflict(ValueError):
+    """A request that is well formed but not allowed right now (the routes answer 409)."""
+
+
+def chart_key(session: "SimulationSession", right: str | None) -> str:
+    """The chart an order belongs to: its right for options, "UL" for the equity underlying. An options order with no right follows
+    the session's right (as `_opening_quantity` does)."""
+    if right in ("CE", "PE"):
+        return right
+    if getattr(session, "instrument_type", "equity") == "options":
+        session_right = getattr(session, "right", None)
+        return session_right if session_right in ("CE", "PE") else "CE"
+    return "UL"
+
+
+def _order_right(session: "SimulationSession", right: str | None) -> str | None:
+    """The right `get_position` needs: None for an equity session, the order's (or the session's) right for options."""
+    if right is None and getattr(session, "instrument_type", "equity") == "options":
+        return getattr(session, "right", None) or "CE"
+    return right
+
+
+def averaging_config(session: "SimulationSession", right: str | None) -> dict | None:
+    state = getattr(session, "chart_averaging", None)
+    if not isinstance(state, dict):
+        return None
+    cfg = state.get(chart_key(session, right))
+    return cfg if isinstance(cfg, dict) and cfg.get("mode") in AVERAGING_MODES else None
+
+
+def _market_price(session: "SimulationSession", right: str | None, strike, expiry) -> float:
+    """The contract's last price as the order screens see it; 0 when unknown (the caller then does not block)."""
+    try:
+        from app.routers.desktop_trading import _last_price_for_right
+        return float(_last_price_for_right(session, right, strike, expiry) or 0)
+    except Exception:
+        logger.debug("market price unavailable for averaging check", exc_info=True)
+        return 0.0
+
+
+def _same_contract(trade, right, strike, expiry) -> bool:
+    from app.services.instrument_identity import strike_number
+    if trade.right != right:
+        return False
+    if strike is not None and strike_number(trade.strike) != strike_number(strike):
+        return False
+    return expiry is None or trade.expiry == expiry
+
+
+def first_entry_quantity(session_id: str, right: str | None, strike=None, expiry=None) -> int:
+    """Size of the opening entry of the contract's current cycle (since it was last flat). Trades filled at the same time on the same
+    side count as one entry, so an entry the exchange limit split into chunks is not understated. 0 when there is no open cycle."""
+    from app.services.trading import get_trades
+    net, first_qty, first_key = 0, 0, None
+    for trade in get_trades(session_id):
+        if not _same_contract(trade, right, strike, expiry):
+            continue
+        signed = trade.quantity if trade.side == TradeSide.BUY else -trade.quantity
+        if net == 0:
+            first_qty, first_key = abs(signed), (trade.timestamp, trade.side)
+        elif first_key == (trade.timestamp, trade.side) and net * signed > 0 and first_qty == abs(net):
+            first_qty += abs(signed)
+        net += signed
+        if net == 0:
+            first_qty, first_key = 0, None
+    return first_qty
+
+
+def _position_open_on_chart(session: "SimulationSession", key: str) -> bool:
+    """Is any contract on this chart's right still open?"""
+    from app.services.trading import get_trades
+    groups: dict = {}
+    for trade in get_trades(session.session_id):
+        if chart_key(session, trade.right) != key:
+            continue
+        slot = (trade.right, trade.strike, trade.expiry)
+        groups[slot] = groups.get(slot, 0) + (trade.quantity if trade.side == TradeSide.BUY else -trade.quantity)
+    return any(qty != 0 for qty in groups.values())
+
+
+def set_averaging(session: "SimulationSession", key: str, enabled: bool, mode: str = "block") -> dict:
+    """Switch BAN Averaging on or off for one chart. Switching it off while a position is open on that chart, or changing the mode
+    then, raises GuardrailConflict. Returns the session's averaging state."""
+    if key not in CHART_KEYS:
+        raise ValueError(f"Unknown chart '{key}'")
+    if mode not in AVERAGING_MODES:
+        raise ValueError(f"Unknown BAN Averaging mode '{mode}'")
+    if key == "UL" and getattr(session, "instrument_type", "equity") == "options":
+        raise ValueError("BAN Averaging is for the CE and PE charts of an options session (the underlying holds no position)")
+    state = getattr(session, "chart_averaging", None)
+    if not isinstance(state, dict):
+        state = {}
+        session.chart_averaging = state
+    current = state.get(key)
+    if enabled:
+        if current and current.get("mode") != mode and _position_open_on_chart(session, key):
+            raise GuardrailConflict("BAN Averaging cannot change its mode while a position is open on this chart")
+        state[key] = {"mode": mode}
+    elif current:
+        if _position_open_on_chart(session, key):
+            raise GuardrailConflict("BAN Averaging cannot be switched off while a position is open on this chart")
+        state.pop(key, None)
+    return state
+
+
+def check_averaging(
+    session: "SimulationSession", side: str, quantity: int,
+    right: str | None = None, strike=None, expiry=None,
+) -> tuple[int, int | None, str]:
+    """BAN Averaging for an order. Returns (quantity, requested, reason). `reason` is set when the order is refused (adding to a
+    position that is in loss, mode "block"); `requested` is the original size when mode "cap" trimmed an add to the first entry's
+    size. Anything that is not an add (an entry on a flat book, an exit, a reversal) and any add while the position is in profit
+    passes untouched. A missing price lets the order through: a guardrail must not stop trading on an outage."""
+    cfg = averaging_config(session, right)
+    if cfg is None or quantity <= 0:
+        return quantity, None, ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return quantity, None, ""
+    from app.services.trading import get_position
+    target_right = _order_right(session, right)
+    kwargs = {"strike": strike, "expiry": expiry} if strike is not None or expiry is not None else {}
+    position = get_position(session.session_id, symbol=session.symbol, right=target_right, **kwargs)
+    adding = position.quantity > 0 and ((side == "BUY" and position.side == "LONG") or (side == "SELL" and position.side == "SHORT"))
+    if not adding:
+        return quantity, None, ""
+    price = _market_price(session, target_right, strike, expiry)
+    if price <= 0:
+        return quantity, None, ""
+    in_loss = price < position.avg_entry_price if position.side == "LONG" else price > position.avg_entry_price
+    if not in_loss:
+        return quantity, None, ""
+    chart = chart_key(session, right)
+    if cfg["mode"] == "block":
+        return quantity, None, (
+            f"AVERAGING: no adding to a losing {chart if chart != 'UL' else 'position'} trade "
+            f"(price {price:.2f} against an average of {position.avg_entry_price:.2f})"
+        )
+    first = first_entry_quantity(session.session_id, target_right, strike, expiry)
+    if first > 0 and quantity > first:
+        logger.info("AVERAGING trimmed an add on session %s from %s to the first entry's %s", session.session_id, quantity, first)
+        return first, quantity, ""
+    return quantity, None, ""
+
+
+def check_chart_guardrails(
+    session: "SimulationSession", side: str, quantity: int,
+    right: str | None = None, strike=None, expiry=None,
+) -> tuple[int, int | None, str]:
+    """All per-chart entry guardrails for one order, called next to the Max per entry cap and the Minimum gap. Returns
+    (quantity, requested, reason) like `check_averaging`."""
+    return check_averaging(session, side, quantity, right, strike, expiry)
+
+
+def chart_guardrails_state(session: "SimulationSession") -> dict:
+    """What the screens show: {"averaging": {key: {"mode"}}, "bar_locks": {...}}."""
+    averaging = getattr(session, "chart_averaging", None)
+    return {"averaging": {k: dict(v) for k, v in averaging.items()} if isinstance(averaging, dict) else {}}
+
+
+def chart_guardrails_record(session: "SimulationSession") -> dict:
+    """The part saved on the Sessions row."""
+    return chart_guardrails_state(session)
+
+
+def restore_chart_guardrails(session: "SimulationSession", saved: dict | None) -> None:
+    """Re-apply the per-chart guardrails saved on the Sessions row after a resume."""
+    session.chart_averaging = {}
+    if not isinstance(saved, dict):
+        return
+    averaging = saved.get("averaging")
+    if isinstance(averaging, dict):
+        for key, cfg in averaging.items():
+            if key in CHART_KEYS and isinstance(cfg, dict) and cfg.get("mode") in AVERAGING_MODES:
+                session.chart_averaging[key] = {"mode": cfg["mode"]}

@@ -326,6 +326,8 @@ class SimulationSession:
     # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
     block_rect: dict | None = None
     _blockrect_tracker: dict = field(default_factory=dict, init=False, repr=False)
+    # Per-chart guardrails (Phase 28 S24+): BAN Averaging {"CE"|"PE"|"UL": {"mode": "block"|"cap"}}; saved on the Sessions row
+    chart_averaging: dict = field(default_factory=dict)
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 
@@ -454,6 +456,9 @@ def _upsert_session_to_db(session: SimulationSession, *, strict: bool = False) -
         rect = getattr(session, "block_rect", None)
         if isinstance(rect, dict):
             item["block_rect"] = {k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in rect.items() if v is not None}
+        if getattr(session, "chart_averaging", None):
+            from app.services.guardrail_service import chart_guardrails_record
+            item["chart_guardrails"] = chart_guardrails_record(session)
         if session.session_type == "real" and getattr(session, "real_day_allocation_pct", None) is not None:
             item["real_day_allocation_pct"] = Decimal(str(session.real_day_allocation_pct))
         if desktop_origin == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -846,6 +851,8 @@ def rebuild_session_from_db(
         apply_overrides(session, db_record.get("guardrail_overrides"))
         from app.services.guardrail_service import restore_block_rect
         restore_block_rect(session, db_record.get("block_rect"))
+        from app.services.guardrail_service import restore_chart_guardrails
+        restore_chart_guardrails(session, db_record.get("chart_guardrails"))
     # Restore restrictions before any resume write. Otherwise the initial
     # session upsert would replace a saved BAN/cooldown with default values.
     if db_record.get("desktop_origin") == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):

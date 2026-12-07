@@ -55,6 +55,7 @@ import WalletWidget from './components/WalletWidget'
 import SessionSwitcher from './components/SessionSwitcher'
 import GuardRailPopup from './components/GuardRailPopup'
 import GuardrailMenu from '../../shared/GuardrailMenu'
+import ChartGuardrailMenu, { chartGuardrailKey, type AveragingMode, type ChartGuardrailKey, type ChartGuardrailsState } from '../../shared/ChartGuardrailMenu'
 import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import SettingsModal, { loadFundsRatios, loadTargetDeviationPct, loadBrokeragePerOrder, loadStrategyIntervalSecs, loadAutostopTriggerType, loadAutostopDeviationPct, loadHistoricalDays, loadBreakevenMode, loadTargetProfitBufferTicks, loadAggrSlOnlyInProfit, loadAutoStartEventSnapshots, loadStepwiseLabelingPopupEnabled, loadLabelingModeByType, loadTradingRocRatioMode, FundsRatios, SizingMode, RiskRatios, QuantityTiers, GuardRailSettingsLocal, loadSizingMode, loadRiskRatios, loadQuantityTiers, loadDefaultSlPct } from './components/SettingsModal'
 import { StrategyResponse, StartStrategyRequest, OpenOptionContract, BrokerOrder } from './services/api'
@@ -321,11 +322,13 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   // Live on / off of the guardrails that can be switched during a session (the header Guardrails menu), read from the backend session.
   const [guardrailFlags, setGuardrailFlags] = useState<Record<string, boolean>>({})
   const [blockRect, setBlockRect] = useState<import('./services/api').BlockRect | null>(null)
+  // Per-chart guardrails (BAN Averaging): the dropdown beside each chart's Maximize button.
+  const [chartGuardrails, setChartGuardrails] = useState<ChartGuardrailsState>({})
   const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
   useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
-  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null>(null)
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING' | 'RECTANGLE' | 'AVERAGING' | 'BARLOCK'; reason: string } | null>(null)
   // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
-  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING'; reason: string } | null) => {
+  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING' | 'RECTANGLE' | 'AVERAGING' | 'BARLOCK'; reason: string } | null) => {
     if (next && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
     setGuardrailPopupState(next)
   }, [])
@@ -333,12 +336,13 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const guardrailEventTick = guardrailPopup?.type
   const guardrailSessionId = sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null
   useEffect(() => {
-    if (!guardrailSessionId) { setGuardrailFlags({}); setBlockRect(null); disarmBlockRect(); return }
+    if (!guardrailSessionId) { setGuardrailFlags({}); setBlockRect(null); setChartGuardrails({}); disarmBlockRect(); return }
     let cancelled = false
     api.getGuardRailStatus(guardrailSessionId).then(status => {
       if (cancelled) return
       setGuardrailFlags(status.active ?? {})
       setBlockRect(status.block_rect ?? null)
+      setChartGuardrails(status.chart_guardrails ?? {})
     }).catch(() => { /* the menu keeps its last state; a failed read is not worth a toast */ })
     return () => { cancelled = true }
   }, [guardrailSessionId, guardrailEventTick])
@@ -1992,6 +1996,11 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   // ── Layout rendering helpers ──────────────────────────────────────────────────
   const rowHeight = chartPaneHeight(columnHeight, websiteChartRenderer, 2)
 
+  const setChartAveraging = async (chart: ChartGuardrailKey, enabled: boolean, mode: AveragingMode) => {
+    if (!sim.sessionId) return
+    try { setChartGuardrails(await api.setChartAveraging(sim.sessionId, chart, enabled, mode)) } catch (e) { flashError(e, 'Guardrails') }
+  }
+
   const renderPane = (pane: PaneConfig, height: number, style?: React.CSSProperties) => {
     const isMaximized = maximizedPaneId === pane.id
     const paneIndex = panes.findIndex(p => p.id === pane.id)
@@ -2111,6 +2120,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           historicalDays={historicalDays}
           onMaximize={() => setMaximizedPaneId(isMaximized ? null : pane.id)}
           isMaximized={isMaximized}
+          headerEnd={!draft && guardrailSessionId ? (
+            <ChartGuardrailMenu
+              chart={chartGuardrailKey(pane.type === 'options' ? pane.right : null)}
+              optionsSession={sim.sessionInstrumentType === 'options'}
+              state={chartGuardrails}
+              onSetAveraging={(enabled, mode) => setChartAveraging(chartGuardrailKey(pane.type === 'options' ? pane.right : null), enabled, mode)}
+            />
+          ) : undefined}
           swapTargets={swapTargets.length > 0 ? swapTargets : undefined}
           position={draft ? undefined : getPositionForPane(pane)}
           positionLevelsMatch={!draft && (pane.type === 'equity'
