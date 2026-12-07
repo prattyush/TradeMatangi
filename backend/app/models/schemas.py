@@ -828,6 +828,13 @@ class ChartAveragingRequest(ContractModel):
     mode: Literal["block", "cap"] = "block"     # block: no add while in loss; cap: an add in loss is trimmed to the first entry's size
 
 
+class BarLockRequest(ContractModel):
+    session_id: str = ""
+    right: Literal["CE", "PE", "UL"]            # the chart to lock: CE, PE or the underlying ("UL"; it holds back every instrument)
+    want: Literal["bull", "bear"]               # the bar colour that lifts it
+    interval_secs: Literal[180, 300, 900]       # 3, 5 or 15 minutes
+
+
 class BlockRectRequest(ContractModel):
     session_id: str = ""
     right: Literal["CE", "PE"] | None = None   # None = the underlying chart

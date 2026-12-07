@@ -16,6 +16,7 @@ from app.models.schemas import (
     SessionGuardrailToggleRequest,
     BlockRectRequest,
     ChartAveragingRequest,
+    BarLockRequest,
     GuardRailStatusResponse,
     GuardRailSettingsResponse,
     GuardRailSettingsUpdateRequest,
@@ -113,6 +114,28 @@ def put_averaging(req: ChartAveragingRequest, user_id: str = Depends(get_request
     if not session or session.user_id != user_id:
         raise HTTPException(status_code=404, detail="Session not found")
     return {"chart_guardrails": set_chart_averaging(session, req)}
+
+
+def set_bar_lock(session, req) -> dict:
+    """Arm the bull / bear bar lock on one chart (shared by the website and desktop routes). 400 for a bad chart, 409 when it is already locked."""
+    from app.services.guardrail_service import GuardrailConflict, arm_bar_lock, chart_guardrails_state
+    try:
+        arm_bar_lock(session, req.right, req.want, req.interval_secs)
+    except GuardrailConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sim_svc._upsert_session_to_db(session)
+    return chart_guardrails_state(session)
+
+
+@router.put("/bar-lock")
+def put_bar_lock(req: BarLockRequest, user_id: str = Depends(get_request_user_id)):
+    """Lock a chart until a bar of the chosen colour closes. There is no way to remove it: only its bar lifts it."""
+    session = sim_svc.get_session(req.session_id)
+    if not session or session.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"chart_guardrails": set_bar_lock(session, req)}
 
 
 @router.put("/block-rect")

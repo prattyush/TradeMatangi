@@ -36,6 +36,7 @@ from app.models.schemas import (
     SessionGuardrailToggleRequest,
     BlockRectRequest,
     ChartAveragingRequest,
+    BarLockRequest,
     CancelAllStrategiesRequest,
     ConvertOrderRequest,
     Order,
@@ -2103,6 +2104,14 @@ async def desktop_set_averaging(session_id: str, req: ChartAveragingRequest, use
     session = _require_session(session_id, user_id)
     from app.routers.guardrails import set_chart_averaging
     set_chart_averaging(session, req)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.put("/{session_id}/guardrails/bar-lock")
+async def desktop_arm_bar_lock(session_id: str, req: BarLockRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import set_bar_lock
+    set_bar_lock(session, req)
     return {"snapshot": _snapshot(session, user_id)}
 
 

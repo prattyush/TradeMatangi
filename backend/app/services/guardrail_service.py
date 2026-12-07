@@ -1011,19 +1011,186 @@ def check_averaging(
     return quantity, None, ""
 
 
+# ── Per-chart guardrails (Phase 28 Sprint 25): wait for a bull or bear bar ──────
+# A lock on one chart (CE, PE or the underlying) that refuses new entries until a bar of the chosen colour closes on it. It cannot be
+# switched off: only its bar lifts it. A lock on the underlying holds back every instrument; a lock on CE or PE only that right.
+
+BAR_BODY_MIN_FRACTION = 0.20            # a bull / bear bar's body must be at least this share of the bar's high to low
+BAR_LOCK_INTERVALS = (180, 300, 900)    # 3, 5 and 15 minutes
+BAR_LOCK_WANTS = ("bull", "bear")
+
+
+def classify_bar(open_: float, high: float, low: float, close: float) -> str:
+    """"bull" (close above open), "bear" (close below open) or "doji". A bar is bull or bear only when its body is at least 20% of its
+    high to low (owner, 2026-12-07); a smaller body, or no range at all, is a doji and never lifts a lock."""
+    bar_range = high - low
+    body = abs(close - open_)
+    if bar_range <= 0 or body < BAR_BODY_MIN_FRACTION * bar_range - 1e-9:
+        return "doji"
+    return "bull" if close > open_ else "bear"
+
+
+def _lock_chart_name(key: str) -> str:
+    return "Underlying" if key == "UL" else key
+
+
+def bar_lock_reason(session: "SimulationSession", key: str) -> str:
+    lock = session.chart_bar_locks[key]
+    return f"BARLOCK: waiting for a {lock['want']} bar on the {int(lock['interval_secs']) // 60}-min {_lock_chart_name(key)} chart"
+
+
+def arm_bar_lock(session: "SimulationSession", key: str, want: str, interval_secs: int) -> dict:
+    """Start the lock on one chart. Raises ValueError for a bad request and GuardrailConflict when that chart is already locked
+    (a lock cannot be replaced or removed; only its bar lifts it)."""
+    if key not in CHART_KEYS:
+        raise ValueError(f"Unknown chart '{key}'")
+    if want not in BAR_LOCK_WANTS:
+        raise ValueError(f"Unknown bar colour '{want}'")
+    if int(interval_secs) not in BAR_LOCK_INTERVALS:
+        raise ValueError("The candle interval must be 3, 5 or 15 minutes")
+    if key != "UL" and getattr(session, "instrument_type", "equity") != "options":
+        raise ValueError("An equity session has only its underlying chart")
+    locks = getattr(session, "chart_bar_locks", None)
+    if not isinstance(locks, dict):
+        locks = {}
+        session.chart_bar_locks = locks
+    if key in locks:
+        raise GuardrailConflict(f"The {_lock_chart_name(key)} chart is already locked until a {locks[key]['want']} bar closes")
+    locks[key] = {"want": want, "interval_secs": int(interval_secs), "armed_at": int(_timing_clock(session) or 0)}
+    trackers = getattr(session, "_barlock_tracker", None)
+    if not isinstance(trackers, dict):
+        session._barlock_tracker = {}
+    session._barlock_tracker.pop(key, None)
+    return locks
+
+
+def check_bar_lock(
+    session: "SimulationSession", side: str, quantity: int,
+    right: str | None = None, strike=None, expiry=None,
+) -> str:
+    """The reason an order is refused by a bar lock, or "". Only an order that opens or adds exposure is refused (a stoploss, an
+    exit and Flatten stay open); AIHelper is exempt like the other guardrails."""
+    locks = getattr(session, "chart_bar_locks", None)
+    if not isinstance(locks, dict) or not locks or quantity <= 0:
+        return ""
+    from app.order_source import current_order_source
+    if current_order_source.get() == "aihelper":
+        return ""
+    order_chart = chart_key(session, right)
+    applicable = [key for key in ("UL", order_chart) if key in locks]
+    if not applicable:
+        return ""
+    if _opening_quantity(session, side, quantity, _order_right(session, right), strike, expiry) <= 0:
+        return ""
+    return bar_lock_reason(session, applicable[0])
+
+
+def _lift_bar_lock(session: "SimulationSession", key: str, bar: dict) -> None:
+    lock = session.chart_bar_locks.pop(key, None)
+    if lock is None:
+        return
+    logger.info("Bar lock lifted on session %s: %s chart closed a %s bar", session.session_id, key, lock["want"])
+    try:
+        session.queue.put_nowait(json.dumps({
+            "type": "bar_lock_lifted", "chart": key, "want": lock["want"], "interval_secs": lock["interval_secs"],
+            "bar_time": bar.get("slot"), "close": bar.get("close"),
+        }))
+    except Exception:
+        pass
+    from app.services.simulation import _upsert_session_to_db
+    try:
+        _upsert_session_to_db(session)
+    except Exception:
+        logger.warning("Could not save the lifted bar lock for session %s", session.session_id)
+
+
+def _judge_locked_bar(session: "SimulationSession", key: str, bar: dict) -> None:
+    lock = getattr(session, "chart_bar_locks", {}).get(key)
+    if lock is None:
+        return
+    if classify_bar(bar["open"], bar["high"], bar["low"], bar["close"]) == lock["want"]:
+        _lift_bar_lock(session, key, bar)
+
+
+def on_bar_lock_tick(session: "SimulationSession", tick: dict, tick_right: str | None) -> None:
+    """Follow the locked chart's bars tick by tick; when a new bar starts, the previous bar has closed and is judged. The bar that was
+    already forming when the lock was armed (or when the option strike changed) is never judged: only bars that start after it count."""
+    locks = getattr(session, "chart_bar_locks", None)
+    if not locks:
+        return
+    key = tick_right if tick_right in ("CE", "PE") else "UL"
+    lock = locks.get(key)
+    if lock is None:
+        return
+    try:
+        interval = int(lock["interval_secs"])
+        time_ = int(tick["time"])
+        slot = (time_ // interval) * interval
+        close = float(tick["close"])
+        open_ = float(tick.get("open", close))
+        high = float(tick.get("high", close))
+        low = float(tick.get("low", close))
+        from app.services.instrument_identity import strike_number
+        strike = strike_number(tick.get("strike")) if tick.get("strike") is not None else None
+    except (KeyError, TypeError, ValueError):
+        return
+    trackers = getattr(session, "_barlock_tracker", None)
+    if not isinstance(trackers, dict):
+        trackers = session._barlock_tracker = {}
+    bar = trackers.get(key)
+    if bar is None or bar["strike"] != strike:
+        # The first tick we see: a bar that started before the lock was armed is only partly ours, so it does not count.
+        trackers[key] = {"slot": slot, "open": open_, "high": high, "low": low, "close": close, "strike": strike,
+                         "last_time": time_, "judge": slot >= int(lock.get("armed_at") or 0)}
+    elif slot > bar["slot"]:
+        trackers[key] = {"slot": slot, "open": open_, "high": high, "low": low, "close": close, "strike": strike,
+                         "last_time": time_, "judge": True}
+        if bar["judge"]:
+            _judge_locked_bar(session, key, bar)
+    elif slot == bar["slot"]:
+        bar["high"], bar["low"], bar["close"], bar["last_time"] = max(bar["high"], high), min(bar["low"], low), close, time_
+
+
+def on_bar_lock_bar_paused(session: "SimulationSession") -> None:
+    """Stepwise parks at a bar end before the next bar's first tick, so a bar that is complete at the pause is judged here. A 15-minute
+    lock on 3 or 5-minute Stepwise bars is judged at the pause that ends its 15-minute bar."""
+    locks = getattr(session, "chart_bar_locks", None)
+    trackers = getattr(session, "_barlock_tracker", None)
+    if not locks or not isinstance(trackers, dict):
+        return
+    for key in list(locks):
+        bar, lock = trackers.get(key), locks.get(key)
+        if not bar or lock is None:
+            continue
+        interval = int(lock["interval_secs"])
+        bar_end = (int(bar["last_time"]) // 60 + 1) * 60     # the end of the last minute seen
+        if bar["slot"] + interval > bar_end:
+            continue                                         # the locked bar is not complete yet
+        trackers[key] = {**bar, "judge": False}              # the next bar is a new one; this one is judged once
+        if bar["judge"]:
+            _judge_locked_bar(session, key, bar)
+
+
 def check_chart_guardrails(
     session: "SimulationSession", side: str, quantity: int,
     right: str | None = None, strike=None, expiry=None,
 ) -> tuple[int, int | None, str]:
-    """All per-chart entry guardrails for one order, called next to the Max per entry cap and the Minimum gap. Returns
-    (quantity, requested, reason) like `check_averaging`."""
+    """All per-chart entry guardrails for one order (the bar lock, then BAN Averaging), called next to the Max per entry cap and the
+    Minimum gap. Returns (quantity, requested, reason): `reason` is set when the order is refused, `requested` when it was trimmed."""
+    reason = check_bar_lock(session, side, quantity, right, strike, expiry)
+    if reason:
+        return quantity, None, reason
     return check_averaging(session, side, quantity, right, strike, expiry)
 
 
 def chart_guardrails_state(session: "SimulationSession") -> dict:
-    """What the screens show: {"averaging": {key: {"mode"}}, "bar_locks": {...}}."""
+    """What the screens show: {"averaging": {chart: {"mode"}}, "bar_locks": {chart: {"want", "interval_secs", "armed_at"}}}."""
     averaging = getattr(session, "chart_averaging", None)
-    return {"averaging": {k: dict(v) for k, v in averaging.items()} if isinstance(averaging, dict) else {}}
+    locks = getattr(session, "chart_bar_locks", None)
+    return {
+        "averaging": {k: dict(v) for k, v in averaging.items()} if isinstance(averaging, dict) else {},
+        "bar_locks": {k: dict(v) for k, v in locks.items()} if isinstance(locks, dict) else {},
+    }
 
 
 def chart_guardrails_record(session: "SimulationSession") -> dict:
@@ -1032,8 +1199,11 @@ def chart_guardrails_record(session: "SimulationSession") -> dict:
 
 
 def restore_chart_guardrails(session: "SimulationSession", saved: dict | None) -> None:
-    """Re-apply the per-chart guardrails saved on the Sessions row after a resume."""
+    """Re-apply the per-chart guardrails saved on the Sessions row after a resume. The bars are followed afresh: the bar forming at
+    the resume is not judged."""
     session.chart_averaging = {}
+    session.chart_bar_locks = {}
+    session._barlock_tracker = {}
     if not isinstance(saved, dict):
         return
     averaging = saved.get("averaging")
@@ -1041,3 +1211,13 @@ def restore_chart_guardrails(session: "SimulationSession", saved: dict | None) -
         for key, cfg in averaging.items():
             if key in CHART_KEYS and isinstance(cfg, dict) and cfg.get("mode") in AVERAGING_MODES:
                 session.chart_averaging[key] = {"mode": cfg["mode"]}
+    locks = saved.get("bar_locks")
+    if isinstance(locks, dict) and locks:
+        resumed_at = int(_timing_clock(session) or 0)
+        for key, cfg in locks.items():
+            try:
+                if key in CHART_KEYS and cfg["want"] in BAR_LOCK_WANTS and int(cfg["interval_secs"]) in BAR_LOCK_INTERVALS:
+                    # armed_at moves to the resume: the bar already forming then is only partly seen, so it is not judged
+                    session.chart_bar_locks[key] = {"want": cfg["want"], "interval_secs": int(cfg["interval_secs"]), "armed_at": resumed_at or int(cfg.get("armed_at") or 0)}
+            except (KeyError, TypeError, ValueError):
+                continue
