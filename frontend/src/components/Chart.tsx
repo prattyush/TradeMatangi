@@ -72,6 +72,8 @@ export interface Props {
   externalCandles?: { time: number; open: number; high: number; low: number; close: number; volume?: number }[]
   /** Browse: a control placed first in the pane toolbar (no row of its own). */
   headerStart?: React.ReactNode
+  /** Live trading: a control placed just before the Maximize button (the per-chart guardrails dropdown). */
+  headerEnd?: React.ReactNode
   externalLoading?: boolean
   externalMessage?: string
   externalLoadOlder?: (before: number) => Promise<unknown>
@@ -488,7 +490,7 @@ function RatioIndicatorPanel({ comparison, series, ratioMode, height, expanded, 
 
 export default function Chart({
   lightweightState,
-  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, historyEnabled=false, drawingStorageKey, persistDrawings = false, drawingStore, headerStart,
+  candleAnchorSeconds=0, defaultShowAllMarkers=false, externalTradeMarkers=false, externalCandles, externalLoading, externalMessage, externalLoadOlder, historyEnabled=false, drawingStorageKey, persistDrawings = false, drawingStore, headerStart, headerEnd,
   symbol, tradingDate, startTime, intervalMinutes, historyMode = 'replay',
   latestTick, completedBar, onPriceUpdate, height = 380,
   paneType = 'equity', strike, expiry, right, onReselectStrike,
@@ -2155,6 +2157,7 @@ export default function Chart({
           aria-pressed={showAllMarkers}
           style={toolbarBtnStyle(showAllMarkers)}
         >All markers</button>}
+        {headerEnd}
         {onMaximize && (
           <button
             onClick={e => { e.stopPropagation(); onMaximize() }}

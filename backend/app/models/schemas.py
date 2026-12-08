@@ -813,11 +813,19 @@ class GuardRailStatusResponse(ContractModel):
     settings: GuardRailSettingsResponse
     active: dict[str, bool] = Field(default_factory=dict)  # live on / off of every toggleable guardrail (Phase 28)
     block_rect: dict | None = None                         # the Block Rectangle box, when one was drawn this session
+    chart_guardrails: dict = Field(default_factory=dict)   # per-chart guardrails: {"averaging": {"CE": {"mode"}}, ...} (Phase 28 S24+)
 
 
 class SessionGuardrailToggleRequest(ContractModel):
     session_id: str = ""
     guardrails: dict[str, bool] = Field(min_length=1)
+
+
+class ChartAveragingRequest(ContractModel):
+    session_id: str = ""
+    right: Literal["CE", "PE", "UL"]            # the chart: CE, PE or the underlying ("UL")
+    enabled: bool
+    mode: Literal["block", "cap"] = "block"     # block: no add while in loss; cap: an add in loss is trimmed to the first entry's size
 
 
 class BlockRectRequest(ContractModel):

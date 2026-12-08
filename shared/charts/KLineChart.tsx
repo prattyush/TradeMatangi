@@ -333,6 +333,7 @@ export function KLineChart({
   hideInstrumentPicker = false,
   hideMaximizeButton = false,
   headerStart,
+  headerEnd,
   onTogglePanel,
   onToggleIndicator,
   onSelectDrawingTool,
@@ -421,6 +422,8 @@ export function KLineChart({
   hideMaximizeButton?: boolean;
   /** Browse: a control placed first in the chart's own header row (no row of its own). */
   headerStart?: ReactNode;
+  /** Live trading: a control placed just before the Maximize button (the per-chart guardrails dropdown). */
+  headerEnd?: ReactNode;
   onTogglePanel?: () => void;
   onToggleIndicator?: (name: string) => void;
   onSelectDrawingTool?: (tool: string) => void;
@@ -2718,6 +2721,7 @@ export function KLineChart({
               All markers
             </button>
           )}
+          {headerEnd}
           {!hideMaximizeButton && (
             <button
               className="icon-button"

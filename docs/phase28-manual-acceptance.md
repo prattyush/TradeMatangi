@@ -217,3 +217,14 @@ Replay or Stepwise first, then Paper. Settings > GuardRails > ORDER TIMING: tick
 4. Untick the setting and start a new session: an exit edit outside the window is refused like everything else.
 5. With a Block Rectangle active, an exit edit is refused too (the rectangle always applies).
 6. Windows app (after a rebuild): Settings > GuardRails > Order timing has the switch; the same checks hold.
+
+## T. Per-chart Guards dropdown and BAN Averaging (Sprint 24; real-trading order paths and screens, dev only; the Windows app needs a rebuild)
+Replay or Stepwise first, then Paper. Use an options session with a CE and a PE chart.
+1. Each live chart has a **Guards ▾** button just before Maximize (website Lightweight and KLine, and a Windows tile). It is not on Analysis, Browse or Deep Dive charts. The right-click menu has not grown.
+2. On the **Underlying** chart of an options session there is no Guards button (nothing to guard). On an equity session's chart it is there.
+3. CE chart > Guards > tick **BAN Averaging** (Refuse adds while in loss). Buy CE, let the price fall below your average, then buy more CE: refused with "BAN Averaging · no adding to a losing CE trade". The PE chart is not guarded unless you tick it there.
+4. With the price above your average, adding to the CE position is allowed. Exits and stoplosses are always allowed.
+5. Try to untick BAN Averaging while the CE position is open: refused ("cannot be switched off while a position is open on this chart"). Close the position (the PE one does not matter), then untick: it works.
+6. Choose **Trim adds in loss to the first entry size**: buy CE 4 lots, let it fall, try to buy 10 more: 4 are bought (the order shows the reduced size). While in profit the full 10 is bought. Changing the mode with a position open is refused.
+7. Reload the page / resume the session: the Guards button is red with (1) and the guardrail still applies.
+8. Windows app (after a rebuild): the same on a tile.

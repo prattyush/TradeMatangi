@@ -35,6 +35,7 @@ from app.models.schemas import (
     GuardRailSettingsUpdateRequest,
     SessionGuardrailToggleRequest,
     BlockRectRequest,
+    ChartAveragingRequest,
     CancelAllStrategiesRequest,
     ConvertOrderRequest,
     Order,
@@ -2061,8 +2062,10 @@ def _guardrail_snapshot(session):
     timing_enabled = getattr(session, "guardrail_timing_enabled", False) is True
     allowed_now, opens_in = timing_window_status(session) if timing_enabled else (True, 0)
     rect = getattr(session, "block_rect", None)
+    from app.services.guardrail_service import chart_guardrails_state
     return {"blocked": blocked, "reason": reason, "active": guardrail_flags(session),
             "block_rect": rect if isinstance(rect, dict) else None,
+            "chart_guardrails": chart_guardrails_state(session),
             "timing": {"enabled": timing_enabled, "interval_min": int(getattr(session, "guardrail_timing_interval_min", 3)),
                        "window_secs": int(getattr(session, "guardrail_timing_window_secs", 10)),
                        "exit_edits": getattr(session, "guardrail_timing_exit_edits_enabled", False) is True,
@@ -2092,6 +2095,14 @@ async def desktop_set_guardrails(session_id: str, req: SessionGuardrailToggleReq
     session = _require_session(session_id, user_id)
     from app.routers.guardrails import toggle_session_guardrails
     toggle_session_guardrails(session, req.guardrails)
+    return {"snapshot": _snapshot(session, user_id)}
+
+
+@router.put("/{session_id}/guardrails/averaging")
+async def desktop_set_averaging(session_id: str, req: ChartAveragingRequest, user_id: str = Depends(get_desktop_user_id)):
+    session = _require_session(session_id, user_id)
+    from app.routers.guardrails import set_chart_averaging
+    set_chart_averaging(session, req)
     return {"snapshot": _snapshot(session, user_id)}
 
 

@@ -834,6 +834,13 @@ def _on_bar_close_autostop(
     if blocked:
         logger.info("AutoStop %s skipped — %s", strategy.strategy_id, reason)
         return
+    from app.services.guardrail_service import check_chart_guardrails
+    quantity, chart_requested, chart_reason = check_chart_guardrails(session, direction, quantity, right=tick_right, strike=order_strike, expiry=entry_expiry)
+    if chart_reason:
+        logger.info("AutoStop %s skipped — %s", strategy.strategy_id, chart_reason)
+        return
+    if chart_requested is not None and entry_cap_requested is None:
+        entry_cap_requested = chart_requested
 
     from app.services.order_service import place_order
     from app.models.schemas import TradeSide, OrderType

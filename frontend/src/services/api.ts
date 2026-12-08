@@ -932,6 +932,8 @@ export interface GuardRailStatusResponse {
   /** Live on / off of every guardrail that can be switched during the session (Phase 28). */
   active?: Record<string, boolean>
   block_rect?: BlockRect | null
+  /** Per-chart guardrails switched on this session (BAN Averaging, Phase 28 Sprint 24). */
+  chart_guardrails?: import('../../../shared/ChartGuardrailMenu').ChartGuardrailsState
 }
 
 /** The Block Rectangle box of a session (Phase 28): `active` turns false once a bar has closed outside it. */
@@ -2222,6 +2224,20 @@ const api = {
       throw new Error(typeof data.detail === 'string' ? data.detail : `Guardrail change failed: ${res.status}`)
     }
     return (await res.json()).active
+  },
+
+  /** BAN Averaging for one chart of the session (CE, PE or the underlying "UL"). Returns the session's per-chart guardrail state; a refusal (a position is open) throws its reason. */
+  async setChartAveraging(session_id: string, right: 'CE' | 'PE' | 'UL', enabled: boolean, mode: 'block' | 'cap'): Promise<import('../../../shared/ChartGuardrailMenu').ChartGuardrailsState> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/averaging`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, right, enabled, mode }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `BAN Averaging change failed: ${res.status}`)
+    }
+    return (await res.json()).chart_guardrails
   },
 
   /** Draw the Block Rectangle: refuse orders until a bar on the drawn chart closes outside the box. Replaces the previous box. */
