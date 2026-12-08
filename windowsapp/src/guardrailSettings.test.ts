@@ -27,6 +27,12 @@ describe('guardrail settings fields', () => {
     expect(window.slice(2)).toEqual([10, 30, 5])
   })
 
+  it('offers allowing exit edits outside the order timing window as a switch inside the Order timing card', () => {
+    expect(keys).toContain('guardrail_timing_exit_edits_enabled')
+    const card = guardrailGroups.find(group => group.title === 'Order timing')
+    expect(card?.rows.map(row => row.key)).toContain('guardrail_timing_exit_edits_enabled')
+  })
+
   it('offers the label before restart guardrail as three tick boxes, one per gated session type, and never for Real', () => {
     for (const kind of ['sim', 'stepwise', 'paper']) expect(keys).toContain(`guardrail_labels_${kind}`)
     expect(keys).not.toContain('guardrail_labels_real')

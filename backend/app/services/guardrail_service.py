@@ -104,6 +104,7 @@ def initialize_guardrails(session: "SimulationSession", user_id: str) -> None:
     session.guardrail_timing_enabled = bool(settings.get("guardrail_timing_enabled", False))
     session.guardrail_timing_interval_min = int(settings.get("guardrail_timing_interval_min", 3))
     session.guardrail_timing_window_secs = _clean_window_secs(settings.get("guardrail_timing_window_secs", TIMING_WINDOW_SECS))
+    session.guardrail_timing_exit_edits_enabled = bool(settings.get("guardrail_timing_exit_edits_enabled", False))
     session.guardrail_block_until_bar = 0
     session.guardrail_ban_active = False
     session.guardrail_consecutive_losses = 0
@@ -655,12 +656,29 @@ def check_order_timing(session: "SimulationSession", now_ts: int | None = None) 
     )
 
 
-def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = False) -> None:
+def is_exit_modification(session: "SimulationSession", order) -> bool:
+    """True when `order` is a pending LIMIT, TARGET or STOPLOSS order that closes the contract's current position (not an entry, not a
+    reversal). Used by the Order timing "allow exit edits" setting: only a price or quantity edit of such an order may bypass the window."""
+    from app.models.schemas import OrderStatus, OrderType
+    if order is None or getattr(order, "status", None) != OrderStatus.PENDING:
+        return False
+    if getattr(order, "order_type", None) not in (OrderType.LIMIT, OrderType.TARGET, OrderType.STOPLOSS):
+        return False
+    from app.services.simulation import _is_position_exit
+    return bool(_is_position_exit(session, order))
+
+
+def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = False, exit_edit: bool = False) -> None:
     """Route-level gate for the manual-action guardrails (Order timing, then the Block Rectangle): raises the 403 the UI shows as
     'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions.
 
     `skip_timing` is for arming an AutoStop: it only ever fires at a bar boundary, which is inside the Order timing window by
-    construction, so arming it at any time is allowed. The Block Rectangle still applies to it."""
+    construction, so arming it at any time is allowed. The Block Rectangle still applies to it.
+
+    `exit_edit` is for a price or quantity edit of a pending exit order (the caller has checked it is one). With the setting
+    `guardrail_timing_exit_edits_enabled` on, that edit skips the Order timing window only; the Block Rectangle still applies."""
+    if exit_edit and getattr(session, "guardrail_timing_exit_edits_enabled", False) is True:
+        skip_timing = True
     blocked, reason = (False, "") if skip_timing else check_order_timing(session)
     if not blocked:
         blocked, reason = check_block_rect(session)

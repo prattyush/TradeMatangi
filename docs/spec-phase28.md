@@ -288,3 +288,16 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 
 **Sprint 22** (one PR into `dev`): `frontend/src/components/deepdive/DeepDiveLightChart.tsx`, `deepDiveWeb.css`, `frontend/tests/phase22/deep-dive-chart-tools.spec.ts`. Acceptance: section R of `docs/phase28-manual-acceptance.md`.
 
+
+## Order timing: allow exit edits (owner's requirement, 2026-12-08; Sprint 23; real-trading order paths, dev only until the owner's real-session try)
+
+**Requirement as stated by the owner:** "As an edit, can this have a setting, if selected every exit order limit or stoploss, can be modified. But no new position can be taken."
+
+**Decisions (owner, 2026-12-07).**
+- New setting `guardrail_timing_exit_edits_enabled` (default off), snapshotted onto the session at create like the other timing settings. Website: Settings > GuardRails > ORDER TIMING tick box; Windows app: a switch in the Order timing card.
+- With it on, outside the window the owner may still **edit the price or the quantity of an existing pending exit order**: a LIMIT, TARGET or STOPLOSS that closes the contract's held position (`guardrail_service.is_exit_modification`, built on `simulation._is_position_exit`). Routes: `PATCH /api/orders/{id}` (also the desktop route, which calls it) and the bulk stoploss move (`bulk-update-sl`, website and desktop; exit-only by construction).
+- **Still held to the window:** placing any order (a new stoploss or target included), buy / sell, **convert** (a stoploss to market or limit is a panic exit), split, bulk-convert, strategy start / price / size, the desktop target-profit route, and an edit of an order that is not an exit (an entry order, a filled or cancelled order, or an order that would open a new position).
+- **Order timing only.** The Block Rectangle (and the bar lock, Sprint 25) do not honour the setting: `enforce_order_timing(..., exit_edit=True)` skips only the window check.
+- The refusal text is unchanged (it does not mention the setting).
+
+**Built:** `guardrail_service.is_exit_modification`, `enforce_order_timing(exit_edit=)`, call sites in `routers/orders.py` (`update_order`, `bulk-update-sl`) and `routers/desktop_trading.py` (`bulk-update-sl`); the setting in `user_settings_service`, `schemas`, `routers/guardrails.py`, `SimulationSession`, `initialize_guardrails`, and `timing.exit_edits` in the desktop snapshot; the website and desktop settings. **Tests:** `backend/tests/test_guardrail_exit_edits.py` (26), `windowsapp/src/guardrailSettings.test.ts`, `settingsUi.test.tsx`. Acceptance: section S of `docs/phase28-manual-acceptance.md`.

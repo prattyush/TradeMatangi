@@ -208,3 +208,12 @@ Settings > Trading Chart: try Lightweight, then KLine.
 3. On the NIFTY or SENSEX chart itself Indicators lists EMA only (an index has no volume); that is expected.
 4. Pick Day or Week on a stock chart: VWAP is not offered; back on a minute interval it is.
 
+
+## S. Order timing: allow exit edits (Sprint 23; real-trading order paths, dev only; the Windows app needs a rebuild)
+Replay or Stepwise first, then Paper. Settings > GuardRails > ORDER TIMING: tick Enabled and **Allow exit edits outside the window**, save, start a session.
+1. Buy, place a stoploss inside the window. Outside the window (mid bar) drag the stoploss line, or edit its price or quantity: it is accepted. Also the bulk stoploss move.
+2. Outside the window: a new order, a new stoploss, a new target, **Convert** (stoploss to limit or market) and a strategy start or size change are refused with "Outside Order Window".
+3. Edit an entry (buy) limit order that is still pending, outside the window: it is refused (only exit orders may be edited).
+4. Untick the setting and start a new session: an exit edit outside the window is refused like everything else.
+5. With a Block Rectangle active, an exit edit is refused too (the rectangle always applies).
+6. Windows app (after a rebuild): Settings > GuardRails > Order timing has the switch; the same checks hold.

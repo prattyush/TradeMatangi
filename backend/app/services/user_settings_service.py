@@ -50,6 +50,7 @@ DEFAULT_SETTINGS: dict = {
     "guardrail_timing_enabled": False,
     "guardrail_timing_interval_min": 3,
     "guardrail_timing_window_secs": 10,
+    "guardrail_timing_exit_edits_enabled": False,
     "guardrail_labels_sim": False,
     "guardrail_labels_stepwise": False,
     "guardrail_labels_paper": False,

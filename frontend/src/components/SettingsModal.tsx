@@ -148,6 +148,7 @@ const GUARDRAIL_MINGAP_MINUTES_KEY = 'guardrailMinGapMinutes'
 const GUARDRAIL_TIMING_ENABLED_KEY = 'guardrailTimingEnabled'
 const GUARDRAIL_TIMING_INTERVAL_KEY = 'guardrailTimingIntervalMin'
 const GUARDRAIL_TIMING_WINDOW_KEY = 'guardrailTimingWindowSecs'
+const GUARDRAIL_TIMING_EXIT_EDITS_KEY = 'guardrailTimingExitEdits'
 export const GUARDRAIL_TIMING_WINDOW_OPTIONS = [10, 15, 20, 25, 30] as const
 
 const ENTRY_AUTO_SL_DELAY_KEY = 'entryAutoSlDelay'
@@ -229,6 +230,9 @@ export function loadGuardRailMinGapMinutes(): number {
 }
 export function loadGuardRailTimingEnabled(): boolean {
   return localStorage.getItem(GUARDRAIL_TIMING_ENABLED_KEY) === 'true'
+}
+export function loadGuardRailTimingExitEdits(): boolean {
+  return localStorage.getItem(GUARDRAIL_TIMING_EXIT_EDITS_KEY) === 'true'
 }
 export function loadGuardRailTimingInterval(): 3 | 5 {
   return localStorage.getItem(GUARDRAIL_TIMING_INTERVAL_KEY) === '5' ? 5 : 3
@@ -571,6 +575,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grTimingEnabled, setGrTimingEnabled] = useState(loadGuardRailTimingEnabled)
   const [grTimingInterval, setGrTimingInterval] = useState<3 | 5>(loadGuardRailTimingInterval)
   const [grTimingWindow, setGrTimingWindow] = useState<number>(loadGuardRailTimingWindow)
+  const [grTimingExitEdits, setGrTimingExitEdits] = useState(loadGuardRailTimingExitEdits)
   // Label before restart: which session types wait for the earlier ones' labels (the server stamps when each box was ticked).
   const [grLabels, setGrLabels] = useState<Record<'sim' | 'stepwise' | 'paper', boolean>>({ sim: false, stepwise: false, paper: false })
 
@@ -777,6 +782,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       if (s.guardrail_timing_enabled !== undefined) setGrTimingEnabled(s.guardrail_timing_enabled)
       if (s.guardrail_timing_interval_min !== undefined) setGrTimingInterval(s.guardrail_timing_interval_min === 5 ? 5 : 3)
       if (s.guardrail_timing_window_secs !== undefined) setGrTimingWindow(cleanGuardRailTimingWindow(s.guardrail_timing_window_secs))
+      if (s.guardrail_timing_exit_edits_enabled !== undefined) setGrTimingExitEdits(s.guardrail_timing_exit_edits_enabled === true)
       setGrLabels({ sim: s.guardrail_labels_sim === true, stepwise: s.guardrail_labels_stepwise === true, paper: s.guardrail_labels_paper === true })
       localStorage.setItem(GUARDRAIL_MAXENTRY_ENABLED_KEY, String(s.guardrail_maxentry_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, s.guardrail_maxentry_mode ?? '')
@@ -787,6 +793,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(s.guardrail_timing_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(s.guardrail_timing_interval_min ?? ''))
       localStorage.setItem(GUARDRAIL_TIMING_WINDOW_KEY, String(s.guardrail_timing_window_secs ?? ''))
+      localStorage.setItem(GUARDRAIL_TIMING_EXIT_EDITS_KEY, String(s.guardrail_timing_exit_edits_enabled === true))
     }
     if (typeof guardrails.guardrail_ban_capital_pct === 'number') setPnlMaxLoss(guardrails.guardrail_ban_capital_pct)
     onGuardRailSettingsChange?.({ blockBars: guardrails.guardrail_block_bars, cooldownBlockBars: guardrails.guardrail_cooldown_block_bars, cooldownLosses: guardrails.guardrail_cooldown_losses, banCapitalPct: guardrails.guardrail_ban_capital_pct, banLossTradePct: guardrails.guardrail_ban_loss_trade_pct, banMinTrades: guardrails.guardrail_ban_min_trades ?? 5, banEnabled: guardrails.guardrail_ban_enabled, banHalfwayAlertEnabled: guardrails.guardrail_ban_halfway_alert_enabled ?? false, highTierPnlThresholdPct: guardrails.high_tier_pnl_threshold_pct ?? 0, cooldownEnabled: guardrails.guardrail_cooldown_enabled, maxSizeEnabled: guardrails.guardrail_maxsize_enabled ?? false, maxSizeMode: guardrails.guardrail_maxsize_mode ?? 'percentage', maxSizePct: guardrails.guardrail_maxsize_pct ?? 20, maxSizeValue: guardrails.guardrail_maxsize_value ?? 0, maxSizeAlertEnabled: guardrails.guardrail_maxsize_alert_enabled ?? false })
@@ -1088,6 +1095,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
         guardrail_timing_enabled: grTimingEnabled,
         guardrail_timing_interval_min: grTimingInterval,
         guardrail_timing_window_secs: grTimingWindow as 10 | 15 | 20 | 25 | 30,
+        guardrail_timing_exit_edits_enabled: grTimingExitEdits,
         guardrail_labels_sim: grLabels.sim,
         guardrail_labels_stepwise: grLabels.stepwise,
         guardrail_labels_paper: grLabels.paper,
@@ -1113,6 +1121,7 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(grTimingEnabled))
       localStorage.setItem(GUARDRAIL_TIMING_INTERVAL_KEY, String(grTimingInterval))
       localStorage.setItem(GUARDRAIL_TIMING_WINDOW_KEY, String(grTimingWindow))
+      localStorage.setItem(GUARDRAIL_TIMING_EXIT_EDITS_KEY, String(grTimingExitEdits))
       onGuardRailSettingsChange?.({ blockBars, cooldownBlockBars, cooldownLosses, banCapitalPct, banLossTradePct, banMinTrades, banEnabled: grBanEnabled, banHalfwayAlertEnabled: grBanHalfwayAlertEnabled, highTierPnlThresholdPct, cooldownEnabled: grCooldownEnabled, maxSizeEnabled: grMaxSizeEnabled, maxSizeMode: grMaxSizeMode, maxSizePct, maxSizeValue, maxSizeAlertEnabled: grMaxSizeAlertEnabled })
       setPnlMaxLoss(banCapitalPct)
       publishTradingDisplaySettings({ guardrail_ban_capital_pct: banCapitalPct, guardrail_maxsize_enabled: grMaxSizeEnabled, guardrail_maxsize_alert_enabled: grMaxSizeAlertEnabled, guardrail_maxsize_mode: grMaxSizeMode, guardrail_maxsize_pct: maxSizePct, guardrail_maxsize_value: maxSizeValue })
@@ -2787,6 +2796,13 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                       ))}
                     </select>
                   </div>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={grTimingExitEdits} onChange={e => setGrTimingExitEdits(e.target.checked)} style={{ cursor: 'pointer', marginTop: 2 }} data-testid="guardrail-timing-exit-edits" />
+                    <span style={{ fontSize: 12, color: '#8b949e' }}>
+                      Allow exit edits outside the window: the price or size of a pending exit order (stoploss, target or exit limit) can still be changed at any time.
+                      New positions, new orders, converting an order to market or limit, and strategy changes still wait for the window.
+                    </span>
+                  </label>
                 </div>
 
                 {/* LABEL BEFORE RESTART guardrail */}
