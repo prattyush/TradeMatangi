@@ -30,13 +30,21 @@ export function setupSideOfTrade(trade: { right?: string | null; action?: string
   return long !== put ? 'buy' : 'sell'
 }
 
-type DayKey = Pick<SetupRef, 'date' | 'symbol' | 'side'>
-export const setupId = (setup: DayKey) => `${setup.date}|${setup.symbol}|${setup.side}`
+type DayKey = Pick<SetupRef, 'date' | 'symbol' | 'side'> & { setup_no?: number }
 
-/** Date ascending, a day's Buy before its Sell: the order the in-depth step walks. */
+/** A setup's number within its day, symbol and side: 1 for the first (and for a row from an older server). */
+export const setupNo = (setup: { setup_no?: number }) => setup.setup_no ?? 1
+
+/** The marked day a setup belongs to: its date, symbol and side. The setups of one day share it. */
+export const dayId = (setup: Pick<DayKey, 'date' | 'symbol' | 'side'>) => `${setup.date}|${setup.symbol}|${setup.side}`
+
+/** One setup. Setup 1 keeps the id it had before several setups a day (`date|symbol|side`); later ones add `|2`, `|3`. */
+export const setupId = (setup: DayKey) => (setupNo(setup) > 1 ? `${dayId(setup)}|${setupNo(setup)}` : dayId(setup))
+
+/** Date ascending, a day's Buy before its Sell, a day's setups in number order: the order the in-depth step walks. */
 export function orderSetups<T extends DayKey>(setups: readonly T[]): T[] {
   return [...setups].sort((a, b) =>
-    a.date.localeCompare(b.date) || SIDES.indexOf(a.side) - SIDES.indexOf(b.side) || a.symbol.localeCompare(b.symbol))
+    a.date.localeCompare(b.date) || SIDES.indexOf(a.side) - SIDES.indexOf(b.side) || a.symbol.localeCompare(b.symbol) || setupNo(a) - setupNo(b))
 }
 
 // ── Calendar marks ───────────────────────────────────────────────────────────
@@ -102,13 +110,13 @@ export function applyTagValues<T extends Pick<DeepDiveSetup, 'tag_values'>>(setu
   return { ...setup, tag_values: next }
 }
 
-export interface Gap { id: string; date: string; symbol: string; side: Side; missing: number; tagIds: string[] }
+export interface Gap { id: string; date: string; symbol: string; side: Side; setup_no: number; missing: number; tagIds: string[] }
 
 /** The "Needs marking" list: every day with unmarked active tags, in walking order. */
 export function gaps(setups: readonly DeepDiveSetup[], tags: readonly DeepDiveTag[]): Gap[] {
   return orderSetups(setups).flatMap(setup => {
     const tagIds = unmarkedTagIds(setup, tags)
-    return tagIds.length ? [{ id: setupId(setup), date: setup.date, symbol: setup.symbol, side: setup.side, missing: tagIds.length, tagIds }] : []
+    return tagIds.length ? [{ id: setupId(setup), date: setup.date, symbol: setup.symbol, side: setup.side, setup_no: setupNo(setup), missing: tagIds.length, tagIds }] : []
   })
 }
 
@@ -167,7 +175,8 @@ export function formatDay(date: string): string {
 export const positionLabel = (index: number, setups: readonly DayKey[], omitYear?: number) => {
   if (!setups.length) return 'No days marked'
   const day = formatDay(setups[index].date)
-  return `${index + 1} / ${setups.length} · ${omitYear !== undefined && day.endsWith(` ${omitYear}`) ? day.slice(0, -5) : day} · ${setups[index].side.toUpperCase()}`
+  const no = setupNo(setups[index])
+  return `${index + 1} / ${setups.length} · ${omitYear !== undefined && day.endsWith(` ${omitYear}`) ? day.slice(0, -5) : day} · ${setups[index].side.toUpperCase()}${no > 1 ? ` #${no}` : ''}`
 }
 
 // ── Percentages ──────────────────────────────────────────────────────────────
@@ -215,7 +224,9 @@ export function computeStats(setups: readonly DeepDiveSetup[], tags: readonly De
   const graded = { ideal: 0, average: 0, poor: 0 }
   for (const day of successes) if (day.strength) graded[day.strength] += 1
   return {
-    days: days.length, buy_days: days.filter(d => d.side === 'buy').length, sell_days: days.filter(d => d.side === 'sell').length,
+    // A marked day is a date, symbol and side; a day can hold several setups, and every tag's n counts setups.
+    days: new Set(days.map(dayId)).size, setups: days.length,
+    buy_days: new Set(days.filter(d => d.side === 'buy').map(dayId)).size, sell_days: new Set(days.filter(d => d.side === 'sell').map(dayId)).size,
     tags: rows, success, failed: withOutcome.length - success, with_outcome: withOutcome.length,
     success_pct: withOutcome.length ? roundTenth((100 * success) / withOutcome.length) : null, outcome_few_days: withOutcome.length < FEW_DAYS,
     strength: { ...graded, ungraded: success - graded.ideal - graded.average - graded.poor },

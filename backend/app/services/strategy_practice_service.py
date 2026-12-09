@@ -111,7 +111,7 @@ def build_marker(user_id: str, practice: dict, symbol: str, date: str, start_tim
         "category": category, "strategy": strategy, "symbol": symbol, "date": date,
         "start_time": start_time, "start_offset_min": (entry_at - start_at) // 60,
         "recorded": [{
-            "side": s["side"], "interval_minutes": s["interval_minutes"], "strike_ce": s["strike_ce"], "strike_pe": s["strike_pe"],
+            "side": s["side"], "setup_no": s.get("setup_no", 1), "interval_minutes": s["interval_minutes"], "strike_ce": s["strike_ce"], "strike_pe": s["strike_pe"],
             "strike_mode": s["strike_mode"], "outcome": s["outcome"], "strength": s["strength"],
             "annotations": s["annotations"],
         } for s in setups],
@@ -366,6 +366,32 @@ def _user_trip(trip: dict) -> Optional[dict]:
     return out
 
 
+def assign_trips(recorded: list[dict], trips: list[dict]) -> list[list[dict]]:
+    """The user's trades for each recorded setup: a trade goes to the setup of its side whose entry is nearest in time.
+
+    A day can hold several setups of one side; matching by side alone would hand every trade to each of them. A setup with
+    no Entry mark has no time to compare, so it is only chosen when it is the single setup of its side.
+    """
+    mine: list[list[dict]] = [[] for _ in recorded]
+    for trip in trips:
+        candidates = [i for i, rec in enumerate(recorded) if rec["side"] == trip["side"]]
+        if not candidates:
+            continue
+
+        def distance(i: int) -> float:
+            entry = _recorded_entry_time(recorded[i])
+            return abs(trip["entry"]["time"] - entry) if entry is not None else float("inf")
+
+        mine[min(candidates, key=lambda i: (distance(i), i))].append(trip)
+    return mine
+
+
+def _recorded_entry_time(rec: dict) -> Optional[int]:
+    from app.services import deep_dive_service as dd
+    entry = dd.entry_exit_times(rec["annotations"])["entry"]
+    return entry["time"] if entry else None
+
+
 def _compare(trip: dict, setup: dict, recorded: dict, theory: list[dict]) -> dict:
     """One of the user's trades against the recorded day: minutes early or late, and how much of the theoretical move it kept."""
     bar = setup["interval_minutes"] * 60
@@ -417,14 +443,14 @@ def evaluate(user_id: str, session_id: str, loader: Optional[BarsLoader] = None)
     optionable = symbol in options_service.STRIKE_INTERVALS
     cache: dict = {}
     setups = []
-    for rec in marker["recorded"]:
+    assigned = assign_trips(marker["recorded"], trips)
+    for rec, mine in zip(marker["recorded"], assigned):
         side, annotations = rec["side"], rec["annotations"]
         timings = dd.entry_exit_times(annotations)
         marks = [{"type": m["type"], "time": m["time"], "clock": m["clock"]} for m in timings["marks"]]
         right = "CE" if side == "buy" else "PE"
         strike = rec["strike_ce"] if side == "buy" else rec["strike_pe"]
         expiry = options_service.get_expiry_date(symbol, date) if optionable else None
-        mine = [t for t in trips if t["side"] == side]
         wanted = [{"right": None, "strike": None, "expiry": None}]
         if optionable and strike:
             wanted.append({"right": right, "strike": strike, "expiry": expiry})
@@ -434,7 +460,7 @@ def evaluate(user_id: str, session_id: str, loader: Optional[BarsLoader] = None)
         setup = {"side": side, "interval_minutes": rec["interval_minutes"]}
         theory = [_theoretical(setup, w, symbol, date, marks, loader, cache) for w in wanted]
         setups.append({
-            "side": side, "interval_minutes": rec["interval_minutes"], "outcome": rec["outcome"], "strength": rec["strength"],
+            "side": side, "setup_no": rec.get("setup_no", 1), "interval_minutes": rec["interval_minutes"], "outcome": rec["outcome"], "strength": rec["strength"],
             "strike_ce": rec["strike_ce"], "strike_pe": rec["strike_pe"], "annotations": annotations, "recorded": timings,
             "theoretical": theory, "trades": [_compare(t, setup, timings, theory) for t in mine],
         })

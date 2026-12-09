@@ -414,3 +414,6 @@ adding workers alone duplicates feeds and loses access to in-memory sessions.
 ## Practice wallets (Replay, Stepwise, Paper)
 
 Each has its own dated ledger in `WalletLedgers`: Replay `sim:<date>`, Stepwise `stepwise:<date>` (Phase 28 Sprint 7), Paper `paper:<date>`. `practice_wallets.kind_for(date, mode)` picks the kind from the mode; a session keeps the `wallet_ledger_id` saved on it (a Stepwise session saved before the split has none and uses `sim:<date>`). A new day is seeded once from the latest earlier ledger of the same kind, else ₹1,50,000.
+
+### Deep Dive setups (Phase 28 Sprint 26)
+`DeepDiveSetups` holds one row per setup. Setup 1 of a day, symbol and side keeps the key `<cat>::<strat>#date#symbol#side`; setup n >= 2 adds `#n` (`deep_dive_service._setup_key`). `add_setup` hands out the next number with a conditional put; numbers of other setups never change when one is deleted. `days` in the stats and dive list means marked days (date, symbol, side); `setups` counts rows, and tag percentages count setups. `pattern_rename` keeps working because it only rewrites the part before the first `#`.

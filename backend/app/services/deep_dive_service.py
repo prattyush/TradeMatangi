@@ -41,6 +41,7 @@ MAX_TAG_LENGTH = 140
 MAX_ACTIVE_TAGS = 40
 MAX_ANNOTATIONS = 200
 MAX_NOTES_LENGTH = 2000
+MAX_SETUPS_PER_DAY = 10  # setups of one strategy on one day, symbol and side
 FEW_DAYS = 5  # fewer marked days than this and a percentage is flagged as thin
 
 _SETUPS_ENSURED = False
@@ -176,8 +177,21 @@ def _symbol(value: str) -> str:
     return value
 
 
-def _setup_key(key: str, date: str, symbol: str, side: str) -> str:
-    return f"{key}#{date}#{symbol}#{side}"
+def _setup_no(value) -> int:
+    """A setup's number within its day, symbol and side: 1 for the first (every older row), 2 and up for more."""
+    try:
+        number = int(1 if value is None else value)
+    except (TypeError, ValueError):
+        raise ValueError("Setup number must be a whole number") from None
+    if not 1 <= number <= MAX_SETUPS_PER_DAY:
+        raise ValueError(f"Setup number must be between 1 and {MAX_SETUPS_PER_DAY}")
+    return number
+
+
+def _setup_key(key: str, date: str, symbol: str, side: str, setup_no: int = 1) -> str:
+    """Setup 1 keeps the original key (no suffix), so every row written before several setups a day stays valid."""
+    base = f"{key}#{date}#{symbol}#{side}"
+    return base if setup_no == 1 else f"{base}#{setup_no}"
 
 
 def _int_or_none(value) -> Optional[int]:
@@ -330,6 +344,13 @@ def restore_tag(user_id: str, category: str, strategy: str, tag_id: str) -> dict
 
 # ── Setups ───────────────────────────────────────────────────────────────────
 
+def _row_setup_no(row: dict) -> int:
+    if row.get("setup_no") is not None:
+        return int(row["setup_no"])
+    tail = str(row.get("setup_key", "")).split("#")[4:]  # key, date, symbol, side, [number]
+    return int(tail[0]) if tail and tail[0].isdigit() else 1
+
+
 def _serialize_setup(row: dict) -> dict:
     raw = row.get("annotations", "[]")
     return {
@@ -338,6 +359,7 @@ def _serialize_setup(row: dict) -> dict:
         "symbol": row["symbol"],
         "date": row["date"],
         "side": row["side"],
+        "setup_no": _row_setup_no(row),
         "strike_ce": _int_or_none(row.get("strike_ce")),
         "strike_pe": _int_or_none(row.get("strike_pe")),
         "strike_mode": row.get("strike_mode") or None,
@@ -405,21 +427,26 @@ def list_timings(user_id: str, category: Optional[str] = None, strategy: Optiona
                 t = setup["timings"]
                 rows.append({
                     "owner_id": owner, "category": cat, "strategy": strat, "symbol": setup["symbol"], "date": setup["date"],
-                    "side": setup["side"], "outcome": setup["outcome"], "strength": setup["strength"],
+                    "side": setup["side"], "setup_no": setup["setup_no"], "outcome": setup["outcome"], "strength": setup["strength"],
                     "interval_minutes": setup["interval_minutes"],
                     "entry_time": t["entry"]["clock"] if t["entry"] else None,
                     "exit_time": t["exit"]["clock"] if t["exit"] else None,
                     "entry": t["entry"], "exit": t["exit"], "marks": t["marks"],
                 })
-    return sorted(rows, key=lambda r: (r["category"].casefold(), r["strategy"].casefold(), r["date"], SIDES.index(r["side"]), r["symbol"]))
+    return sorted(rows, key=lambda r: (r["category"].casefold(), r["strategy"].casefold(), r["date"], SIDES.index(r["side"]), r["symbol"], r["setup_no"]))
+
+
+def _day_id(setup: dict) -> tuple:
+    """The marked day a setup belongs to: its date, symbol and side (the setups of one day share it)."""
+    return setup["date"], setup["symbol"], setup["side"]
 
 
 def _order(setups: list[dict]) -> list[dict]:
-    return sorted(setups, key=lambda s: (s["date"], SIDES.index(s["side"]), s["symbol"]))
+    return sorted(setups, key=lambda s: (s["date"], SIDES.index(s["side"]), s["symbol"], s.get("setup_no", 1)))
 
 
-def _get_setup_row(user_id: str, key: str, date: str, symbol: str, side: str) -> dict:
-    row = _setups().get_item(Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, side)},
+def _get_setup_row(user_id: str, key: str, date: str, symbol: str, side: str, setup_no: int = 1) -> dict:
+    row = _setups().get_item(Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, side, setup_no)},
                              ConsistentRead=True).get("Item")
     if not row:
         raise LookupError("This day is not marked in the deep dive")
@@ -433,12 +460,18 @@ def _clean_annotations(annotations: list[dict], category: str, strategy: str) ->
     return [{**a, "category": category, "strategy_name": strategy} for a in annotations]
 
 
-def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str, fields: dict) -> dict:
-    """Create the marked day or change the given fields of it. ``fields`` holds only what the caller sent."""
+def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str, fields: dict,
+                 setup_no: int = 1) -> dict:
+    """Create the marked setup or change the given fields of it. ``fields`` holds only what the caller sent.
+
+    ``setup_no`` is 1 for the first setup of a day, symbol and side. Setups 2 and up are made with ``add_setup``,
+    which hands out the number; an upsert of a number that does not exist creates it, so a retry is harmless.
+    """
     key = dive_key(category, strategy)
     category, strategy = category.strip(), strategy.strip()
-    date, symbol, side = _trading_date(date), _symbol(symbol), _side(side)
-    sets = {"category": category, "strategy": strategy, "symbol": symbol, "date": date, "side": side}
+    date, symbol, side, setup_no = _trading_date(date), _symbol(symbol), _side(side), _setup_no(setup_no)
+    sets = {"category": category, "strategy": strategy, "symbol": symbol, "date": date, "side": side,
+            "setup_no": setup_no}
     removes: list[str] = []
 
     for field in ("strike_ce", "strike_pe"):
@@ -510,7 +543,7 @@ def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: 
         remove_parts.append(f"#r{index}")
     expression = "SET " + ", ".join(set_parts) + (" REMOVE " + ", ".join(remove_parts) if remove_parts else "")
     row = _setups().update_item(
-        Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, side)},
+        Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, side, setup_no)},
         UpdateExpression=expression, ExpressionAttributeNames=names, ExpressionAttributeValues=values,
         ReturnValues="ALL_NEW",
     )["Attributes"]
@@ -519,24 +552,73 @@ def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: 
     return _serialize_setup(row)
 
 
-def delete_setup(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str) -> bool:
-    """Un-mark one side of one day (its tag marks and chart marks go with it). False when it was not marked."""
+def _day_rows(user_id: str, key: str, date: str, symbol: str, side: str) -> list[dict]:
+    """The stored rows of one day, symbol and side: setup 1 and any later ones, in number order."""
+    rows = _query_prefix(_setups(), "setup_key", user_id, f"{key}#{date}#{symbol}#{side}")
+    return sorted((r for r in rows if _is_day_row(r, key, date, symbol, side)), key=_row_setup_no)
+
+
+def _is_day_row(row: dict, key: str, date: str, symbol: str, side: str) -> bool:
+    base = _setup_key(key, date, symbol, side)
+    return row["setup_key"] == base or row["setup_key"].startswith(base + "#")
+
+
+def add_setup(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str) -> dict:
+    """Add the next setup to a marked day: an empty setup with the number after the highest one left on it.
+
+    The day must already be marked (setup 1 or a later one). The new setup takes the day's strikes and interval,
+    because every setup of a day is drawn on the same option contracts. A setup's number never changes, so
+    deleting setup 1 leaves setup 2 as it is (only the highest number can come back, after it is deleted). Two requests at once cannot take the same number.
+    """
+    key = dive_key(category, strategy)
+    date, symbol, side = _trading_date(date), _symbol(symbol), _side(side)
+    rows = _day_rows(user_id, key, date, symbol, side)
+    if not rows:
+        raise LookupError("This day is not marked in the deep dive")
+    template = rows[0]
+    category, strategy = category.strip(), strategy.strip()
+    carried = {f: template[f] for f in ("strike_ce", "strike_pe", "strike_mode", "interval_minutes") if template.get(f) is not None}
+    number = max(_row_setup_no(r) for r in rows) + 1
+    while True:
+        if number > MAX_SETUPS_PER_DAY:
+            raise ValueError(f"At most {MAX_SETUPS_PER_DAY} setups are allowed on one day")
+        now = _now()
+        item = {"user_id": user_id, "setup_key": _setup_key(key, date, symbol, side, number), "category": category,
+                "strategy": strategy, "symbol": symbol, "date": date, "side": side, "setup_no": number,
+                "tag_values": {}, "annotations": "[]", "notes": "", "created_at": now, "updated_at": now, **carried}
+        item.setdefault("interval_minutes", 3)
+        try:
+            _setups().put_item(Item=item, ConditionExpression="attribute_not_exists(setup_key)")
+            break
+        except _setups().meta.client.exceptions.ConditionalCheckFailedException:
+            number += 1  # another request took this number first
+    _changed()
+    return _serialize_setup(item)
+
+
+def delete_setup(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str,
+                 setup_no: int = 1) -> bool:
+    """Un-mark one setup of one day (its tag marks and chart marks go with it). False when it was not marked.
+
+    The other setups of the day keep their numbers.
+    """
     key = dive_key(category, strategy)
     result = _setups().delete_item(
-        Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, _side(side))}, ReturnValues="ALL_OLD")
+        Key={"user_id": user_id, "setup_key": _setup_key(key, date, symbol, _side(side), _setup_no(setup_no))},
+        ReturnValues="ALL_OLD")
     _changed()
     return bool(result.get("Attributes"))
 
 
 def set_tag_values(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str,
-                   tag_values: dict[str, Optional[bool]]) -> dict:
+                   tag_values: dict[str, Optional[bool]], setup_no: int = 1) -> dict:
     """Mark tags on one marked day: True valid, False not valid, None back to unmarked. Idempotent.
 
     Only active tags can be newly marked; an archived tag's mark can still be cleared or kept.
     """
     key = dive_key(category, strategy)
     side = _side(side)
-    row = _get_setup_row(user_id, key, date, symbol, side)
+    row = _get_setup_row(user_id, key, date, symbol, side, _setup_no(setup_no))
     by_id = {q["tag_id"]: q for q in _tag_rows(user_id, key)}
     existing = row.get("tag_values") or {}
     for tag_id, mark in tag_values.items():
@@ -609,9 +691,12 @@ def compute_stats(setups: list[dict], tags: list[dict], side: Optional[str] = No
     success = sum(1 for s in with_outcome if s["outcome"] == "success")
     graded = {grade: sum(1 for s in with_outcome if s["outcome"] == "success" and s.get("strength") == grade) for grade in STRENGTHS}
     return {
-        "days": len(days),
-        "buy_days": sum(1 for s in days if s["side"] == "buy"),
-        "sell_days": sum(1 for s in days if s["side"] == "sell"),
+        # A marked day is a date, symbol and side (as before several setups a day); ``setups`` counts the rows, and a day
+        # can hold several. A tag's percentage and n always count setups, because each setup carries its own tag marks.
+        "days": len({_day_id(s) for s in days}),
+        "setups": len(days),
+        "buy_days": len({_day_id(s) for s in days if s["side"] == "buy"}),
+        "sell_days": len({_day_id(s) for s in days if s["side"] == "sell"}),
         "tags": rows,
         "success": success, "failed": len(with_outcome) - success, "with_outcome": len(with_outcome),
         "success_pct": round(100 * success / len(with_outcome), 1) if with_outcome else None,
@@ -666,9 +751,10 @@ def list_dives(user_id: str) -> list[dict]:
             setups = annotate_gaps(entry["setups"], entry["tags"])
             result.append({
                 "owner_id": owner, "can_edit": owner == user_id, "category": category, "strategy": strategy,
-                "days": len(setups),
-                "buy_days": sum(1 for s in setups if s["side"] == "buy"),
-                "sell_days": sum(1 for s in setups if s["side"] == "sell"),
+                "days": len({_day_id(s) for s in setups}),
+                "setups": len(setups),
+                "buy_days": len({_day_id(s) for s in setups if s["side"] == "buy"}),
+                "sell_days": len({_day_id(s) for s in setups if s["side"] == "sell"}),
                 "tags": sum(1 for t in entry["tags"] if t["status"] == "active"),
                 "incomplete_days": sum(1 for s in setups if not s["complete"]),
             })
@@ -706,12 +792,13 @@ GROUP_DAYS_LIMIT = 400
 
 
 def group_days(setups: list[dict], limit: int = GROUP_DAYS_LIMIT) -> list[dict]:
-    """The marked days as ``{date, side, tag_values}``, newest first, at most ``limit``.
+    """The marked setups as ``{date, side, setup_no, tag_values}``, newest first, at most ``limit``.
 
     The client runs the same arithmetic as the Results screen's Group tab over these (days where both tags are marked).
     """
-    rows = sorted(setups, key=lambda s: (s["date"], s["side"]), reverse=True)[:limit]
-    return [{"date": s["date"], "side": s["side"], "tag_values": dict(s.get("tag_values") or {})} for s in rows]
+    rows = sorted(setups, key=lambda s: (s["date"], s["side"], s.get("setup_no", 1)), reverse=True)[:limit]
+    return [{"date": s["date"], "side": s["side"], "setup_no": s.get("setup_no", 1),
+             "tag_values": dict(s.get("tag_values") or {})} for s in rows]
 
 
 def _stats_all_uncached(user_id: str) -> list[dict]:
@@ -733,7 +820,8 @@ def _stats_all_uncached(user_id: str) -> list[dict]:
 
 # ── Save to the Pattern Library ──────────────────────────────────────────────
 
-def save_to_patterns(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str) -> dict:
+def save_to_patterns(user_id: str, category: str, strategy: str, symbol: str, date: str, side: str,
+                     setup_no: int = 1) -> dict:
     """Copy a day's marks into the normal pattern chart for that symbol and day (the spec's Extension).
 
     An own chart for the day gets the marks it does not have yet (merged by mark id); a chart that uses other
@@ -741,7 +829,7 @@ def save_to_patterns(user_id: str, category: str, strategy: str, symbol: str, da
     """
     from app.services import pattern_logger_service as patterns
     key = dive_key(category, strategy)
-    setup = _serialize_setup(_get_setup_row(user_id, key, date, symbol, _side(side)))
+    setup = _serialize_setup(_get_setup_row(user_id, key, date, symbol, _side(side), _setup_no(setup_no)))
     marks = setup["annotations"]
     if not marks:
         raise ValueError("Mark the setup on the charts first")

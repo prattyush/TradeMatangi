@@ -12,7 +12,7 @@ const OK: [string, string][] = [
   ['GET', 'pattern/traded?category=A&strategy=B'], ['GET', 'pattern/traded/summary'], ['POST', 'pattern/traded/save'],
   ['GET', 'deep-dive/dives'], ['GET', 'deep-dive/holidays'], ['GET', 'deep-dive/dive?category=A&strategy=B'], ['GET', 'deep-dive/stats?category=A'],
   ['GET', 'deep-dive/stats/all'], ['PUT', 'deep-dive/setup'], ['DELETE', 'deep-dive/setup?date=2026-10-01'],
-  ['PUT', 'deep-dive/setup/tag-values'], ['POST', 'deep-dive/setup/save-to-patterns'], ['POST', 'deep-dive/tags'],
+  ['PUT', 'deep-dive/setup/tag-values'], ['POST', 'deep-dive/setup/save-to-patterns'], ['POST', 'deep-dive/setup/add'], ['POST', 'deep-dive/tags'],
   ['POST', 'deep-dive/tags/abc123/update'], ['POST', 'deep-dive/tags/abc123/archive'], ['POST', 'deep-dive/tags/abc123/restore'],
   ['GET', 'deep-dive/practice/strategies'], ['GET', 'deep-dive/practice/runs'], ['GET', 'deep-dive/practice/evaluate?session_id=abc'], ['POST', 'deep-dive/practice/pick'],
 ]
