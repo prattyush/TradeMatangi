@@ -171,3 +171,14 @@ Replay uses `sim:<date>` and Stepwise `stepwise:<date>`. The scripts above work 
 ## Fresh start when the sessions are already gone
 
 If an earlier restart already deleted the sessions, run the same `--fresh-wallets` command: it lists "No matching sessions to delete: only the wallets will be restarted", the wallets it will remove (per kind you listed), and after `--backend-stopped` asks you to type `fresh N`. A restore of the wallet backup compares numbers by value, so DynamoDB Local's `10500` / `10500.0` difference no longer fails it.
+
+## Backfill the automatic Review themes (Phase 28 Sprint 30)
+
+The Review themes `sys:bad_trade_swing`, `sys:low_win_rate`, `sys:crossed_ban` and `sys:crossed_max_win` are calculated when a day's score is read. For past days run, with the backend stopped for `--apply`:
+
+```bash
+python scripts/backfill-review-themes.py --email "you@example.com" --from 2026-10-01 --to 2026-12-09                      # list only
+python scripts/backfill-review-themes.py --email "you@example.com" --from 2026-10-01 --to 2026-12-09 --apply --backend-stopped   # then type: backfill N
+```
+
+Only `TradeReviewLinks` is written; the existing links of the range are saved in a verified backup first (`python scripts/backup-ddb.py restore <file> --backend-stopped`). Themes you added or removed by hand are never changed. `scripts/reset-sessions.py` also removes the trade themes of the sessions it deletes, and the automatic themes of a day card left with no session.
