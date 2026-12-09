@@ -108,6 +108,8 @@ export interface ReviewTrade {
 
 export interface ReviewSetup {
   side: Side
+  /** 1 (or absent from an older server) for the first setup of a day and side; 2 and up for later ones. */
+  setup_no?: number
   interval_minutes: number
   outcome: Outcome | null
   strength: Strength | null

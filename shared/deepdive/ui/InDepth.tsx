@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
 import { friendlyError } from './errors'
+import { formatDay, sideLabel } from '../model'
 import {
-  applyTagValues, nextGapIndex, positionLabel, stepIndex, toDiveSetup, withSetups, withTags,
+  applyTagValues, nextGapIndex, positionLabel, setupId, stepIndex, toDiveSetup, withSetups, withTags,
 } from '../model'
 import type { DeepDiveTag, Dive, DiveSetup, SetupFields, TagValue } from '../types'
 import DayStrip from './DayStrip'
@@ -20,7 +21,7 @@ interface Props {
   focus?: DiveSetup | null
 }
 
-const sameDay = (a: DiveSetup, b: DiveSetup) => a.date === b.date && a.symbol === b.symbol && a.side === b.side
+const sameDay = (a: DiveSetup, b: DiveSetup) => setupId(a) === setupId(b)
 
 /**
  * Step 2 of a deep dive: walk the marked days one by one. Next and Previous always work; a day with tags nobody has marked
@@ -74,6 +75,17 @@ export default function InDepth({ dive, setDive, onGoMark, focus }: Props) {
     run.then(updated => setDive(current => withTags(current, current.tags.map((t: DeepDiveTag) => (t.tag_id === tagId ? updated : t)))))
       .catch(error => setFailure(friendlyError(error)))
   }
+  // The strategy occurred again that day: a new, empty setup of the same side (the day's strikes), opened at once to mark its tags.
+  const [adding, setAdding] = useState(false)
+  const addSetup = async () => {
+    setAdding(true); setFailure(null)
+    try {
+      const created = toDiveSetup(await api.addSetup(setup), dive.tags)
+      const next = withSetups(dive, [...dive.setups, created])
+      setDive(() => next)
+      setIndex(next.setups.findIndex(s => sameDay(s, created)))
+    } catch (error) { setFailure(friendlyError(error)) } finally { setAdding(false) }
+  }
   const retry = () => void queue.enqueue(async () => {
     await api.saveSetup(setup, fullFields(setup))
     if (Object.keys(setup.tag_values).length) await api.setTagValues(setup, setup.tag_values)
@@ -84,6 +96,7 @@ export default function InDepth({ dive, setDive, onGoMark, focus }: Props) {
       <button onClick={() => go(position - 1)} disabled={position === 0} aria-label="Previous day" title="Previous day">‹</button>
       <strong aria-live="polite">{positionLabel(position, setups, new Date().getFullYear())}</strong>
       <button onClick={() => go(position + 1)} disabled={position === setups.length - 1} aria-label="Next day" title="Next day">›</button>
+      {canEdit && <button onClick={() => void addSetup()} disabled={adding} title={`The strategy occurred again on ${formatDay(setup.date)}: add another ${sideLabel(setup.side)} setup and mark its tags`}>+ Add setup</button>}
       {unmarkedNext >= 0 && unmarkedNext !== position && <button onClick={() => go(unmarkedNext)} title="Jump to the next day with tags not marked yet">Next unmarked day</button>}
       <span className={`dd-save ${save.status}`} role="status">
         {save.status === 'saving' ? 'Saving…' : save.status === 'saved' ? 'Saved' : save.status === 'error' ? '' : ''}
@@ -97,7 +110,7 @@ export default function InDepth({ dive, setDive, onGoMark, focus }: Props) {
       <summary>Needs marking: {dive.incomplete_days} {dive.incomplete_days === 1 ? 'day' : 'days'}{dive.unmarked_total ? ` · ${dive.unmarked_total} tag marks open` : ''}</summary>
       <GapsPanel setups={setups} tags={dive.tags} onJump={go} />
     </details>
-    <DayWorkspace key={`${setup.symbol}|${setup.date}|${setup.side}`} setup={setup} setups={setups} tags={dive.tags}
+    <DayWorkspace key={setupId(setup)} setup={setup} setups={setups} tags={dive.tags}
       category={dive.category} strategy={dive.strategy} canEdit={canEdit} change={change} markTags={markTags}
       addTag={addTag} renameTag={renameTag} archiveTag={id => changeTagStatus(id, 'archive')} restoreTag={id => changeTagStatus(id, 'restore')} />
   </div>

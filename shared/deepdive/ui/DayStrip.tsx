@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { formatDay, setupId } from '../model'
+import { formatDay, setupId, setupTag } from '../model'
 import type { DiveSetup } from '../types'
 
 interface Props { setups: DiveSetup[]; index: number; onSelect: (index: number) => void }
@@ -28,7 +28,7 @@ export default function DayStrip({ setups, index, onSelect }: Props) {
       ref={element => { chips.current[position] = element }}
       className={`dd-chip ${setup.complete ? 'complete' : 'incomplete'} ${setup.side}`} onClick={() => onSelect(position)}
       title={setup.complete ? 'All tags marked' : `${setup.missing.length} tag${setup.missing.length === 1 ? '' : 's'} not marked`}>
-      {formatDay(setup.date).replace(/ \d{4}$/, '')} <b>{setup.side === 'buy' ? 'B' : 'S'}</b>
+      {formatDay(setup.date).replace(/ \d{4}$/, '')} <b>{setupTag(setup, setups)}</b>
     </button>)}
   </div>
 }

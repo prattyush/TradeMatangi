@@ -31,6 +31,34 @@ describe('ordering and calendar marks', () => {
     expect(positionLabel(1, orderSetups(list))).toBe('2 / 3 · 7 Oct 2026 · BUY')
   })
 
+  it('counts setups per side on a date and names them B, B1, B2', async () => {
+    const { dayCounts, setupTag, setupsOfDay } = await import('../../shared/deepdive/model')
+    const list = [setup('2026-10-06', 'buy'), setup('2026-10-06', 'buy', {}, { setup_no: 2 }), setup('2026-10-06', 'sell'), setup('2026-10-07', 'buy')]
+    expect(dayCounts(list).get('2026-10-06')).toEqual({ buy: 2, sell: 1 })
+    expect(list.map(s => setupTag(s, list))).toEqual(['B1', 'B2', 'S', 'B'])
+    expect(setupsOfDay(list, { date: '2026-10-06', symbol: 'NIFTY' }).map(setupId)).toEqual(['2026-10-06|NIFTY|buy', '2026-10-06|NIFTY|buy|2', '2026-10-06|NIFTY|sell'])
+  })
+
+  it('draws the days other setups dimmed beside the current one, never editable', async () => {
+    const { dayChartMarks, OTHER_SETUP_SUFFIX } = await import('../../shared/deepdive/ui/inDepthModel')
+    const mark = (id: string, instrument: string) => ({ id, time: 1, price: 1, type: 'entry', instrument, strategy_name: 'Opening range', category: 'Breakout', text: '' })
+    const one = setup('2026-10-06', 'buy', {}, { annotations: [mark('a', 'underlying'), mark('b', 'CE')] as never })
+    const two = setup('2026-10-06', 'buy', {}, { setup_no: 2, annotations: [mark('c', 'underlying')] as never })
+    const otherDay = setup('2026-10-07', 'buy', {}, { annotations: [mark('d', 'underlying')] as never })
+    const marks = dayChartMarks(one, [one, two, otherDay], 'underlying')
+    expect(marks.map(m => m.id)).toEqual(['a', 'buy-2-c'])
+    expect(marks[0].strategy_name).toBe('Opening range')
+    expect(marks[1].strategy_name).toBe(`Opening range${OTHER_SETUP_SUFFIX}`)
+    expect(dayChartMarks(one, [one, two], 'CE').map(m => m.id)).toEqual(['b'])
+  })
+
+  it('tells setups of one day apart in the compare picker', () => {
+    const second = setup('2026-10-06', 'buy', {}, { setup_no: 2 })
+    expect(dayKey(setup('2026-10-06', 'buy'))).toBe('2026-10-06|NIFTY|buy')
+    expect(dayKey(second)).toBe('2026-10-06|NIFTY|buy|2')
+    expect(dayOptionLabel(second, formatDay)).toBe('6 Oct 2026 · Buy 2 · NIFTY · 0 marks')
+  })
+
   it('counts a day once but every setup in the percentages', () => {
     const list = [setup('2026-10-06', 'buy', { a: true }), setup('2026-10-06', 'buy', { a: false }, { setup_no: 2 }), setup('2026-10-07', 'buy', { a: true })]
     const stats = computeStats(list, [tag('a')])

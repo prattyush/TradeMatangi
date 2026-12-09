@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import { toggleAnnotation } from '../marking'
-import { formatDay, optionRight, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
+import { formatDay, optionRight, setupId, setupNo, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
 import type { DeepDiveTag, DiveSetup, SetupFields, Strength, TagValue } from '../types'
 import DayIntervalBridge from './DayIntervalBridge'
 import { useDeepDiveHost } from './host'
 import TagPanel from './TagPanel'
-import { markCount, optionEligible, strikeForSide, strikeModeFor, toolsFor } from './inDepthModel'
+import { dayChartMarks, markCount, optionEligible, strikeForSide, strikeModeFor, toolsFor } from './inDepthModel'
 import { useChartLayout } from './useChartLayout'
 import { ChartLayoutSwitch } from './ChartLayoutSwitch'
 import { useDayStrikes } from './useDayStrikes'
@@ -82,14 +82,14 @@ export default function DayWorkspace(props: Props) {
         <ChartFrame className="dd-chartbox" label={setup.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'option'} onToggle={() => toggle('underlying')}>
           <Chart key={`${setup.symbol}-${setup.date}-ul`} symbol={setup.symbol} date={setup.date}
             title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`} historicalDays={settings.historicalDays} dayWeek
-            annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={strategy} activeCategory={category}
+            annotations={dayChartMarks(setup, setups, 'underlying')} activeStrategy={strategy} activeCategory={category}
             pickMode={canEdit && tool?.instrument === 'underlying'} onPick={pick} pickHint={`${tool?.label ?? ''} — click a candle`} />
         </ChartFrame>
         {optionEligible(setup.symbol) && <ChartFrame className="dd-chartbox" label={strikeText || `${right} chart`} isMaximized={maximized === 'option'} isHidden={maximized === 'underlying'} onToggle={() => toggle('option')}>
           {strikes.state === 'ready'
             ? <Chart key={`${setup.symbol}-${setup.date}-${right}-${strikeForSide(setup.side, strikes)}`} symbol={setup.symbol} date={setup.date}
               title={`${strikeText} · ${markCount(setup, right)} marks`} strike={strikeForSide(setup.side, strikes)} right={right} expiry={strikes.expiry}
-              historicalDays={settings.historicalDays} annotations={setup.annotations.filter(a => a.instrument === right)}
+              historicalDays={settings.historicalDays} annotations={dayChartMarks(setup, setups, right)}
               activeStrategy={strategy} activeCategory={category} pickMode={canEdit && tool?.instrument === right} onPick={pick}
               pickHint={`${tool?.label ?? ''} — click a candle`} />
             : strikes.state === 'error'
@@ -98,7 +98,7 @@ export default function DayWorkspace(props: Props) {
         </ChartFrame>}
       </div>
       {optionEligible(setup.symbol) && strikes.state === 'ready' && <div className="pl-bar">
-        <span className="pl-muted">{sideLabel(setup.side)} setup → {strikeText} (CE {strikes.ce} / PE {strikes.pe}{setup.strike_mode ? `, ${strikeLabel(setup.strike_mode)}` : ''})</span>
+        <span className="pl-muted">{sideLabel(setup.side)} setup{setupNo(setup) > 1 ? ` ${setupNo(setup)}` : ''} → {strikeText} (CE {strikes.ce} / PE {strikes.pe}{setup.strike_mode ? `, ${strikeLabel(setup.strike_mode)}` : ''})</span>
         {canEdit && <>
           {strikeModeFor(setup.symbol, settings) === 'otm' && <label className="pl-muted">OTM <input type="number" value={offset} onChange={e => setOffset(Number(e.target.value) || 0)} style={{ width: 56 }} aria-label="OTM offset in strikes" /></label>}
           <button onClick={() => void strikes.repick(offset)} title="Pick the strikes again from the account's strike setting">Pick strikes again</button>
@@ -122,7 +122,7 @@ export default function DayWorkspace(props: Props) {
       </div>
       <TagPanel tags={tags} setups={setups} setup={setup} canEdit={canEdit} onMark={markTags} onAdd={addTag} onRename={renameTag} onArchive={archiveTag} onRestore={restoreTag} />
       <label className="pl-notes">Notes
-        <textarea rows={3} key={`${setup.date}-${setup.side}`} defaultValue={setup.notes} disabled={!canEdit} placeholder="What made this setup work or fail?"
+        <textarea rows={3} key={setupId(setup)} defaultValue={setup.notes} disabled={!canEdit} placeholder="What made this setup work or fail?"
           onBlur={e => { if (e.target.value !== setup.notes) change({ notes: e.target.value }, { notes: e.target.value }) }} />
       </label>
     </aside>

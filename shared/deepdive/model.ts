@@ -56,6 +56,27 @@ export function dayMarks(setups: readonly DayKey[], date: string, symbol?: strin
   return { buy: day.some(s => s.side === 'buy'), sell: day.some(s => s.side === 'sell') }
 }
 
+/** How many setups each side has on each date (a day can hold several): the calendar shows a count beyond one. */
+export function dayCounts(setups: readonly DayKey[]): Map<string, { buy: number; sell: number }> {
+  const counts = new Map<string, { buy: number; sell: number }>()
+  for (const setup of setups) {
+    const current = counts.get(setup.date) ?? { buy: 0, sell: 0 }
+    counts.set(setup.date, { ...current, [setup.side]: current[setup.side] + 1 })
+  }
+  return counts
+}
+
+/** The setups of one day and symbol (any side), in walking order. */
+export const setupsOfDay = <T extends DayKey>(setups: readonly T[], day: Pick<DayKey, 'date' | 'symbol'>): T[] =>
+  orderSetups(setups.filter(s => s.date === day.date && s.symbol === day.symbol))
+
+/** `B` or `S`; with several setups of that side on the day, `B1`, `B2`: the short name of a setup on the day strip and in lists. */
+export function setupTag(setup: DayKey, all: readonly DayKey[]): string {
+  const letter = setup.side === 'buy' ? 'B' : 'S'
+  const sameSide = all.filter(s => s.date === setup.date && s.symbol === setup.symbol && s.side === setup.side).length
+  return sameSide > 1 ? `${letter}${setupNo(setup)}` : letter
+}
+
 export function dayMarksByDate(setups: readonly DayKey[]): Map<string, DayMarks> {
   const marks = new Map<string, DayMarks>()
   for (const setup of setups) {
