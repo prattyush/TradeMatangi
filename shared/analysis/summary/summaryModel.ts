@@ -50,7 +50,7 @@ export function stripTone(day: SummaryDay): 'good' | 'fair' | 'poor' | 'pos' | '
 }
 
 /** The cards oldest date first: the order a deck is gone through. The server sends them newest first, and within a date Real, Paper, Stepwise, Replay: that order is kept. */
-export const chronological = (days: readonly SummaryDay[]): SummaryDay[] => [...days].map((day, order) => ({ day, order })).sort((a, b) => a.day.date.localeCompare(b.day.date) || a.order - b.order).map(({ day }) => day)
+export const chronological = <D extends SummaryDay>(days: readonly D[]): D[] => [...days].map((day, order) => ({ day, order })).sort((a, b) => a.day.date.localeCompare(b.day.date) || a.order - b.order).map(({ day }) => day)
 
 /** The index a key press moves a deck to (`null` when the key means something else); never leaves the deck. */
 export function deckStep(key: string, index: number, length: number): number | null {

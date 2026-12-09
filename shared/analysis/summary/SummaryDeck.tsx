@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import DayScoreBadge from '../dayScore/DayScoreBadge'
 import { DayCharts, DayFigures, DayJourneys } from './SummaryDay'
 import { chronological, deckStep, longDate, modeName, money, percent, scoreWords, shortDate, stripTone, tone } from './summaryModel'
@@ -12,7 +12,7 @@ const editable = (target: EventTarget | null) => target instanceof HTMLElement &
  * the day's charts large below (the drawings and texts made in its Notes). Previous / Next, the arrow keys and a strip of days move through it; the symbol tab you are on stays
  * while you step. Nothing is saved: the deck is only a way to read the days one after another.
  */
-export default function SummaryDeck({ days, start, onList }: { days: readonly SummaryDay[]; start?: string; onList: () => void }) {
+export default function SummaryDeck<D extends SummaryDay = SummaryDay>({ days, start, onList, extra }: { days: readonly D[]; start?: string; onList: () => void; /** More under the figures (the Review screen's themes and matching trades). */ extra?: (day: D) => ReactNode }) {
   const ordered = useMemo(() => chronological(days), [days])
   const [index, setIndex] = useState(() => { const found = ordered.findIndex(day => day.key === start); return found >= 0 ? found : Math.max(0, ordered.length - 1) })
   const root = useRef<HTMLDivElement>(null)
@@ -58,7 +58,7 @@ export default function SummaryDeck({ days, start, onList }: { days: readonly Su
     </div>
     <div className="sm-deck-page" key={current.key}>
       {/* The same rows as a card of the list: the day's figures and journey on top, the charts full width below. */}
-      <div className="sm-deck-side sm-card-body"><DayFigures day={current} /><DayJourneys day={current} /></div>
+      <div className="sm-deck-side sm-card-body"><DayFigures day={current} /><DayJourneys day={current} />{extra?.(current)}</div>
       <div className="sm-deck-main"><DayCharts day={current} /></div>
     </div>
   </div>

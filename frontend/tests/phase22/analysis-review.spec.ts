@@ -61,3 +61,42 @@ for (const renderer of ["lightweight", "kline"] as const) {
     await expect(page.getByTestId("card-themes")).toHaveCount(0);
   });
 }
+
+for (const renderer of ["lightweight", "kline"] as const) {
+  test(`Review screen (${renderer}): pick themes, Any and All, matching trades, remembered choice`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error: Error) => errors.push(error.message));
+    page.on("console", (m: any) => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    await page.goto(`/tests/phase22/analysis-review.html?renderer=${renderer}&seed=1&auto=1`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Review/ }).click();
+    const screen = page.getByTestId("review");
+    await expect(screen.getByRole("status")).toContainText("Pick one or more themes");
+    // A trade theme finds only that trade; the day card is shown with the matching trade listed.
+    await screen.getByRole("button", { name: /^Chased/ }).click();
+    await expect(screen.getByTestId("review-headline")).toContainText("1 day card");
+    await expect(screen.getByTestId("review-trip")).toHaveCount(1);
+    await expect(screen.getByTestId("review-trip")).toContainText("Chased");
+    // A day theme brings the whole day.
+    await screen.getByRole("button", { name: /^Chased/ }).click();
+    await screen.getByRole("button", { name: /^Calm/ }).click();
+    await expect(screen.getByTestId("review-extra")).toContainText("Whole day");
+    await expect(screen.getByTestId("review-extra")).toContainText("every trade of the day matches");
+    // Any shows the day for either theme, All needs both: the trade has Chased and its day has Calm.
+    await screen.getByRole("button", { name: /^Chased/ }).click();
+    await expect(screen.getByTestId("review-headline")).toContainText("1 day card");
+    await screen.getByRole("group", { name: "Match" }).getByRole("button", { name: "All" }).click();
+    await expect(screen.getByTestId("review-headline")).toContainText("1 day card");
+    await expect(screen.getByTestId("review-extra")).not.toContainText("Whole day");
+    await expect(screen.getByTestId("review-trip")).toHaveCount(1);
+    // A theme nothing carries together with the day theme: All finds nothing.
+    await screen.getByRole("button", { name: /Crossed Max Win/ }).click();
+    await expect(screen.getByText("Nothing carries all of these themes in this range.")).toBeVisible();
+    expect((await page.evaluate(() => (window as any).reviewDaysAsked)).pop()).toContain("match=all");
+    // The Any / All choice is remembered.
+    expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("analysis-review-match")).map(([, value]) => value))).toEqual(["all"]);
+    await page.getByRole("button", { name: "Close review" }).click();
+    await page.getByRole("button", { name: /Review/ }).click();
+    await expect(page.getByTestId("review").getByRole("group", { name: "Match" }).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(errors).toEqual([]);
+  });
+}

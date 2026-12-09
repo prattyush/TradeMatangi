@@ -72,7 +72,8 @@ function notes(path: string, options: any, url: URL) {
 // A small in-memory /api/review with the server's rules: system themes first, a new name makes a theme, a day or a trade carries themes.
 const SYS = [{ theme_id: "sys:bad_trade_swing", name: "One bad trade swing", system: true, description: "The day peaked, then one loss took it down." }, { theme_id: "sys:low_win_rate", name: "Low win rate", system: true, description: "" },
   { theme_id: "sys:crossed_ban", name: "Crossed the BAN limit", system: true, description: "" }, { theme_id: "sys:crossed_max_win", name: "Crossed Max Win", system: true, description: "" }];
-const review = { themes: [] as any[], day: params.get("auto") === "1" ? ["sys:crossed_ban"] : [] as string[], suppressed: [] as string[], trades: {} as Record<string, string[]> };
+const seeded = params.get("seed") === "1";
+const review = { themes: seeded ? [{ theme_id: "th1", name: "Chased", status: "active", system: false, days: 0, trades: 1 }, { theme_id: "th2", name: "Calm", status: "active", system: false, days: 1, trades: 0 }] : [] as any[], day: [...(params.get("auto") === "1" ? ["sys:crossed_ban"] : []), ...(seeded ? ["th2"] : [])] as string[], suppressed: [] as string[], trades: (seeded ? { "s1#1": ["th1"] } : {}) as Record<string, string[]> };
 w.review = review; w.reviewWrites = [] as any[];
 const reviewCard = () => ({ date: "2026-10-16", mode: "sim", symbol: "NIFTY", day: [...review.day].sort(), auto: review.day.filter((id) => id.startsWith("sys:") && params.get("auto") === "1" && id === "sys:crossed_ban"),
   details: params.get("auto") === "1" && review.day.includes("sys:crossed_ban") ? { "sys:crossed_ban": "The day's P&L reached -12.4% of capital, the BAN limit is 12%" } : {}, suppressed: review.suppressed, trades: review.trades });
@@ -102,6 +103,21 @@ function reviewApi(path: string, options: any, url: URL) {
       if (next.length) review.trades[key] = next; else delete review.trades[key];
     }
     return json(reviewCard());
+  }
+  if (path === "/api/review/days") {
+    const chosen = (url.searchParams.get("themes") ?? "").split(",").filter(Boolean);
+    const all = url.searchParams.get("match") === "all";
+    w.reviewDaysAsked = (w.reviewDaysAsked ?? []).concat(url.search);
+    const qualifies = (have: string[]) => (all ? chosen.every((id) => have.includes(id)) : chosen.some((id) => have.includes(id)));
+    const wholeDay = qualifies(review.day);
+    const trades = Object.entries(review.trades).filter(([, own]) => wholeDay || qualifies([...own, ...review.day])).map(([key, own]) => ({ session_id: key.split("#")[0], round_trip_index: Number(key.split("#")[1]), themes: own }));
+    if (!wholeDay && !trades.length) return json({ days: [], total: 0, truncated: false, missing: 0 });
+    const card = reviewCard();
+    return json({ days: [{ key: "2026-10-16|sim|NIFTY|options", date: "2026-10-16", mode: "sim", symbol: "NIFTY", instrument_type: "options", open_trades: 0,
+      symbols: [{ symbol: "NIFTY", instrument_type: "options", trades: 2, net_pnl: 75, modes: ["sim"], session_ids: ["s1"] }],
+      totals: { trades: 2, wins: 1, losses: 1, win_pct: 50, net_pnl: 75, pnl_pct: 0.07, mean_pnl_pct: 0.035, fees: 0 }, strategies: [], labels: { closed: 2, labelled: 0, plan_followed: 0, plan_not_followed: 0, plan_unknown: 0 },
+      best: null, worst: null, journeys: [], scores: [], note: null,
+      review: { day_themes: card.day, whole_day: wholeDay, auto: card.auto, details: card.details, trades } }], total: 1, truncated: false, missing: 0 });
   }
   return json({ detail: "unhandled" }, 404);
 }

@@ -423,3 +423,6 @@ Each has its own dated ledger in `WalletLedgers`: Replay `sim:<date>`, Stepwise 
 
 ### Automatic Review themes (Phase 28 Sprint 30)
 `review_auto_themes.detect` applies four rules to one day card's cycles (constants in its `CONFIG`; limits from the session's `guardrail_limit_snapshot`, with an "estimated" note for older sessions). `day_score_service.get_day_score` refreshes the cards of the day it reads (`refresh_sessions`, remembered per process, never raising), `review_theme_service.write_auto` adds, updates and drops only `auto` links (a `manual` or `suppressed` link is the trader's choice), and `scripts/backfill-review-themes.py` does the same for past days.
+
+### Review cards (Phase 28 Sprint 32)
+`review_view_service.review_days` = `review_theme_service.search` (which cards and trades) + `day_summary_service.cards_for` (the Summary's card builder, shared) for those cards only, each with a `review` block. Route `GET /api/review/days`.

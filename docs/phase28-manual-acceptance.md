@@ -289,4 +289,12 @@ Sprint 31 (editing themes; website and webapp; the Windows app shows nothing unt
 - [ ] **Label Trades**: each trade's form has a **Themes** field; add and remove there; the same themes show in the Trades tab and the card header after reopening.
 - [ ] A shared (someone else's) history card and a Swing card show no theme controls. With the backend older than Sprint 29 no theme control shows and the cards work as before.
 
-The Review screen and the Windows app (Sprints 32 and 33) will add their own checks here.
+Sprint 32 (the Review screen; website and webapp):
+- [ ] Analysis header: **🏷 Review** opens a screen with every theme as a chip (with a count) and an **Any / All** switch; nothing is listed until you pick a theme.
+- [ ] Pick a theme you put on some trades: the days that have them appear, with a table of those trades and their themes. Pick a theme you put on a day: the card says **Whole day**.
+- [ ] Pick two themes: **Any** lists a day or trade with either, **All** only one with both (a trade counts its day's themes as its own). Reload the page: your Any / All choice is still there.
+- [ ] Use From / Through, Mode and Symbol; List and Deck both show the same cards, the deck steps with the arrows.
+- [ ] The system themes (BAN, Max Win, bad trade swing, low win rate) can be picked like the others; an automatic one shows `auto` with its reason on hover.
+- [ ] Open a card's charts: they are the Summary's day chart.
+
+The Windows app (Sprint 33) will add its own checks here.

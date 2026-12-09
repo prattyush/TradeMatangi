@@ -24,6 +24,17 @@ describe('Review themes source', () => {
     ])
   })
 
+  it('asks for the days of the chosen themes with Any or All and the filters, and reads a bare answer as empty', async () => {
+    const request = vi.fn(async () => ({}))
+    const source = createReviewSource(request as never)
+    expect(await source.days({ themes: ['a', 'sys:crossed_ban'], match: 'all', start_date: '2026-12-01', mode: 'paper', symbol: 'NIFTY' })).toEqual({ days: [], total: 0, truncated: false, missing: 0 })
+    await source.days({ themes: ['a'], match: 'any' })
+    expect(request.mock.calls.map(([path, method]) => [path, method ?? 'GET'])).toEqual([
+      ['review/days?themes=a,sys%3Acrossed_ban&match=all&start_date=2026-12-01&mode=paper&symbol=NIFTY', 'GET'],
+      ['review/days?themes=a&match=any', 'GET'],
+    ])
+  })
+
   it('turns an answer without the expected fields into empty lists and an empty card', async () => {
     const source = createReviewSource((async () => ({})) as never)
     expect(await source.themes()).toEqual([])

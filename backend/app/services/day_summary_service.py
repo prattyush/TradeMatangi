@@ -175,10 +175,15 @@ def build_days(cycles, scores: dict | None = None, notes: dict | None = None, *,
 
 def day_summary(user_id: str, criteria: dict) -> dict:
     """The Summary for the Stats filters in ``criteria``: own intraday sessions only, Strategy Practice left out."""
-    from app.services import day_notes_service, day_score_service, performance_service
+    from app.services import performance_service
     cycles = performance_service.load_cycles(user_id, **{**criteria, "trading_style": "intraday", "include_shared": False, "include_practice": False})
-    cycles = [c for c in cycles if not c.get("shared") and c.get("user_id") == user_id]
-    result = build_days(cycles)
+    return cards_for(user_id, [c for c in cycles if not c.get("shared") and c.get("user_id") == user_id])
+
+
+def cards_for(user_id: str, cycles, *, max_days: int = MAX_DAYS) -> dict:
+    """The cards of ``cycles`` (the user's own intraday cycles) with the stored scores and notes of their dates; shared by the Summary and the Review screen."""
+    from app.services import day_notes_service, day_score_service
+    result = build_days(cycles, max_days=max_days)
     if not result["days"]:
         return result
     dates = sorted({day["date"] for day in result["days"]})
@@ -188,4 +193,4 @@ def day_summary(user_id: str, criteria: dict) -> dict:
         scores[row["date"]].append(row)
     notes = day_notes_service.notes_between(user_id, first, last)
     # the scores and notes are looked up for the kept range only, so build again with them (the cards are cheap to build)
-    return build_days(cycles, scores, notes)
+    return build_days(cycles, scores, notes, max_days=max_days)
