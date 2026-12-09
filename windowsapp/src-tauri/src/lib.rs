@@ -1130,7 +1130,7 @@ fn valid_analysis_path(path: &str, method: &str) -> bool {
     if route.is_empty() || route.starts_with('/') || route.contains('%') || route.contains('#') || route.contains('\\') || route.split('/').any(|s| s == "." || s == "..") { return false; }
     let valid_id = |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if method == "POST" {
-        return matches!(route, "labels" | "performance/real-fees" | "pattern/strategies" | "pattern/categories" | "behavior/questions" | "behavior/marks" | "video-links" | "whatif" | "day-notes" | "day-notes/todos" | "day-notes/todos/status")
+        return matches!(route, "labels" | "performance/real-fees" | "pattern/strategies" | "pattern/categories" | "behavior/questions" | "behavior/marks" | "video-links" | "whatif" | "day-notes" | "day-notes/todos" | "day-notes/todos/status" | "review/themes" | "review/themes/rename" | "review/themes/archive" | "review/themes/restore" | "review/day" | "review/trades")
             || route.strip_prefix("behavior/questions/").and_then(|rest| rest.split_once('/')).map(|(id, action)| valid_id(id) && matches!(action, "update" | "archive" | "restore")).unwrap_or(false);
     }
     if method == "DELETE" { return route == "snapshots" || route == "performance/real-fees" || route == "video-links" || route == "whatif" || route == "day-notes/todos"; }
@@ -1140,6 +1140,7 @@ fn valid_analysis_path(path: &str, method: &str) -> bool {
         "data/historical" | "data/pre-session" | "data/options-historical" | "data/expiry" |
         "pattern/strategies" | "pattern/categories" | "pattern/chart/by-date" | "pattern/ohlc/equity" | "pattern/ohlc/options" |
         "behavior/questions" | "behavior/marks" | "behavior/marks/by-question" | "behavior/stats" | "behavior/habit-ledger" | "video-links" | "video-links/mine" | "whatif" | "whatif/range" | "day-notes" | "day-notes/todos" | "day-score" | "day-scores" | "day-summary" |
+        "review/themes" | "review/card" | "review/cards" | "review/items" | "review/days" |
         "deep-dive/stats/all" | "deep-dive/practice/runs" | "deep-dive/practice/evaluate" => true,
         _ if route.starts_with("snapshots/") => route.strip_prefix("snapshots/").and_then(|p| p.strip_suffix("/candle")).map(valid_id).unwrap_or(false),
         _ => route.strip_prefix("sessions/").or_else(|| route.strip_prefix("performance/cycles/")).map(valid_id).unwrap_or(false),
@@ -2820,6 +2821,32 @@ mod tests {
             }
         }
         for path in ["day-summary/", "day-summary/x", "day-summary/../labels", "daysummary", "day-summaries"] {
+            assert!(!valid_analysis_path(path, "GET"), "GET {path}");
+        }
+    }
+
+    #[test]
+    fn review_themes_allow_the_exact_paths_with_get_and_post_only() {
+        assert!(valid_analysis_path("review/themes?include_archived=true", "GET"));
+        for path in ["review/card?date=2026-12-01&mode=paper&symbol=NIFTY", "review/cards?start_date=2026-12-01", "review/items?themes=a,b&match=all", "review/days?themes=a&match=any&mode=paper"] {
+            assert!(valid_analysis_path(path, "GET"), "GET {path}");
+            for method in ["POST", "DELETE", "PUT"] {
+                assert!(!valid_analysis_path(path, method), "{method} {path}");
+            }
+        }
+        for path in ["review/themes", "review/themes/rename", "review/themes/archive", "review/themes/restore", "review/day", "review/trades"] {
+            assert!(valid_analysis_path(path, "POST"), "POST {path}");
+            assert!(!valid_analysis_path(path, "DELETE"), "DELETE {path}");
+            assert!(!valid_analysis_path(path, "PUT"), "PUT {path}");
+        }
+        for path in ["review", "review/", "review/themes/x", "review/themes/", "review/day/", "review/../labels", "review%2Fthemes", "reviews/days", "review/themes/rename/x"] {
+            assert!(!valid_analysis_path(path, "GET"), "GET {path}");
+            assert!(!valid_analysis_path(path, "POST"), "POST {path}");
+        }
+        for path in ["review/day", "review/trades", "review/themes/rename", "review/themes/archive", "review/themes/restore", "review/card", "review/cards", "review/items", "review/days"] {
+            assert!(!valid_analysis_path(path, "DELETE"), "DELETE {path}");
+        }
+        for path in ["review/day", "review/trades", "review/themes/rename", "review/themes/archive", "review/themes/restore"] {
             assert!(!valid_analysis_path(path, "GET"), "GET {path}");
         }
     }

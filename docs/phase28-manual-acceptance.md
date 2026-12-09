@@ -297,4 +297,8 @@ Sprint 32 (the Review screen; website and webapp):
 - [ ] The system themes (BAN, Max Win, bad trade swing, low win rate) can be picked like the others; an automatic one shows `auto` with its reason on hover.
 - [ ] Open a card's charts: they are the Summary's day chart.
 
-The Windows app (Sprint 33) will add its own checks here.
+Sprint 33 (the Windows app; **needs a rebuild**):
+- [ ] Windows Analysis: a day card's **Trades** tab has the **Themes** panel (day themes, ticked trades) and Label Trades has a **Themes** field per trade, working as on the website; the header chips show on the collapsed cards.
+- [ ] The Analysis navigation has a **Review** button beside Summary: the same theme chips, Any / All switch (kept after restarting the app), filters, List and Deck as the website.
+- [ ] A theme added in the Windows app shows on the website and the other way round (the same database).
+- [ ] Nothing else in the Windows Analysis changed: Sessions, Stats, Summary and the Notes tab still work.
