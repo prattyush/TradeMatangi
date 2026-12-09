@@ -338,9 +338,13 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 **Sprint 22** (one PR into `dev`): `frontend/src/components/deepdive/DeepDiveLightChart.tsx`, `deepDiveWeb.css`, `frontend/tests/phase22/deep-dive-chart-tools.spec.ts`. Acceptance: section R of `docs/phase28-manual-acceptance.md`.
 
 
-## Order timing: allow exit edits (owner's requirement, 2026-12-08; Sprint 23; real-trading order paths, dev only until the owner's real-session try)
+## Order timing: allow exit edits, widened to all exit actions (owner's requirements, 2026-12-08 and 2026-12-09; Sprints 23 and 34; real-trading order paths, dev only until the owner's real-session try)
 
-**Requirement as stated by the owner:** "As an edit, can this have a setting, if selected every exit order limit or stoploss, can be modified. But no new position can be taken."
+**Requirement as stated by the owner (Sprint 23):** "As an edit, can this have a setting, if selected every exit order limit or stoploss, can be modified. But no new position can be taken."
+
+**Requirement as stated by the owner (Sprint 34, 2026-12-09):** "if Allow exit edits outside the window ... is selected, then allow all exit order functionalities like conversion of stoploss to limit. Sometimes for exit, the market moves in Trading Range, when you are caught up in something like that, you need to exit through limit orders, or sometimes you are in loss and averaged, then exit at breakeven is required, in which case limit makes sense. Also, in bulk orders allow to convert all exit orders into one, I mean combine operation." Then: "allow the exit strategies to be added, like target and underlying ... or shifted." And: "Checking that box is like also step by step, entering is restricted, but exit user can do. For psychology training."
+
+The Sprint 23 decisions below are kept as written; where they say convert, split, place or a strategy change "still wait for the window", **Sprint 34 reversed that for exits** (see the "Widened" paragraph below). Entries are still held.
 
 **Decisions (owner, 2026-12-07).**
 - New setting `guardrail_timing_exit_edits_enabled` (default off), snapshotted onto the session at create like the other timing settings. Website: Settings > GuardRails > ORDER TIMING tick box; Windows app: a switch in the Order timing card.
@@ -387,7 +391,7 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 
 ## Status of Sprints 23 to 25 (2026-12-09)
 
-Merged to `dev`: Sprint 23 #993, Sprint 24 #994, Sprint 25 #995. Full backend suite on the throwaway DynamoDB Local (port 8001): 4203 passed, 0 failed. Still open: the owner's acceptance (sections S, T, U of `docs/phase28-manual-acceptance.md`), a Windows rebuild, and the replay, paper, real try before any of it goes to `preprod`. Not built: a Playwright spec for the Guards dropdown and a browser visual check. Architecture notes: `docs/architecture-backend.md` (`guardrail_service`, `routers/guardrails.py`) and `docs/architecture-frontend.md` (Per-chart Guards dropdown).
+Merged to `dev`: Sprint 23 #993, Sprint 24 #994, Sprint 25 #995, Sprint 34 #1004 (exit actions; the owner's requirement of 2026-12-09). Full backend suite on the throwaway DynamoDB Local (port 8001): 4203 passed, 0 failed. Still open: the owner's acceptance (sections S, T, U of `docs/phase28-manual-acceptance.md`), a Windows rebuild, and the replay, paper, real try before any of it goes to `preprod`. Not built: a Playwright spec for the Guards dropdown and a browser visual check. Architecture notes: `docs/architecture-backend.md` (`guardrail_service`, `routers/guardrails.py`) and `docs/architecture-frontend.md` (Per-chart Guards dropdown).
 
 ## Trade Review, Deep Dive Multiple Setups and Deep Dive View: decisions (owner, 2026-12-09; Sprints 26 to 33)
 
