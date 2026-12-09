@@ -200,6 +200,58 @@ export const positionLabel = (index: number, setups: readonly DayKey[], omitYear
   return `${index + 1} / ${setups.length} · ${omitYear !== undefined && day.endsWith(` ${omitYear}`) ? day.slice(0, -5) : day} · ${setups[index].side.toUpperCase()}${no > 1 ? ` #${no}` : ''}`
 }
 
+// ── The View: read-only browsing of the marked setups, with filters ─────────
+
+export type ViewOutcome = 'all' | 'success' | Strength | 'failed' | 'open'
+export type ViewTagValue = TagState
+
+export interface ViewFilters {
+  side: Side | 'all'
+  /** A symbol, or `all`. */
+  symbol: string
+  outcome: ViewOutcome
+  /** A tag and the value it must have on a setup (valid, not valid or not marked); `null` for no tag filter. */
+  tagId: string | null
+  tagValue: ViewTagValue
+}
+
+export const NO_VIEW_FILTERS: ViewFilters = { side: 'all', symbol: 'all', outcome: 'all', tagId: null, tagValue: 'valid' }
+
+export const VIEW_OUTCOMES: ReadonlyArray<{ value: ViewOutcome; label: string }> = [
+  { value: 'all', label: 'Any outcome' }, { value: 'success', label: 'Success (any grade)' }, { value: 'ideal', label: 'Ideal' },
+  { value: 'average', label: 'Average' }, { value: 'poor', label: 'Poor' }, { value: 'failed', label: 'Failed' }, { value: 'open', label: 'No outcome marked' },
+]
+
+export const viewFiltersActive = (filters: ViewFilters) =>
+  filters.side !== 'all' || filters.symbol !== 'all' || filters.outcome !== 'all' || filters.tagId !== null
+
+function matchesOutcome(setup: Pick<DeepDiveSetup, 'outcome' | 'strength'>, outcome: ViewOutcome): boolean {
+  if (outcome === 'all') return true
+  if (outcome === 'failed') return setup.outcome === 'failed'
+  if (outcome === 'open') return !setup.outcome
+  if (outcome === 'success') return setup.outcome === 'success'
+  return setup.outcome === 'success' && setup.strength === outcome
+}
+
+/** The setups that pass every filter, in the order given. The tag filter looks at that one tag's value on each setup. */
+export function filterSetups<T extends DeepDiveSetup>(setups: readonly T[], filters: ViewFilters): T[] {
+  return setups.filter(setup =>
+    (filters.side === 'all' || setup.side === filters.side)
+    && (filters.symbol === 'all' || setup.symbol === filters.symbol)
+    && matchesOutcome(setup, filters.outcome)
+    && (filters.tagId === null || tagState(setup, filters.tagId) === filters.tagValue))
+}
+
+/** The symbols the setups use, sorted, for the symbol filter. */
+export const viewSymbols = (setups: readonly Pick<DeepDiveSetup, 'symbol'>[]): string[] => [...new Set(setups.map(s => s.symbol))].sort()
+
+/** Where the setup being looked at lands after the list changes: the same setup if it is still there, else the nearest one. */
+export function keepPosition<T extends DayKey>(previous: T | null, next: readonly T[], oldIndex: number): number {
+  if (!next.length) return 0
+  const same = previous ? next.findIndex(s => setupId(s) === setupId(previous)) : -1
+  return same >= 0 ? same : Math.min(oldIndex, next.length - 1)
+}
+
 // ── Percentages ──────────────────────────────────────────────────────────────
 
 export const formatPct = (pct: number | null) => (pct === null ? '—' : `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`)

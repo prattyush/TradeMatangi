@@ -591,3 +591,6 @@ Stats > Entries also shows the **Actual setup** table and a **Guess accuracy** c
 
 ### Deep Dive: several setups on one day (Phase 28 Sprint 27)
 A day, symbol and side can hold several setups of the strategy (`setup_no`, 1 when absent). `shared/deepdive/model.ts`: `setupNo`, `dayId` (date|symbol|side), `setupId` (setup 1 keeps `dayId`, later ones add `|n`), `dayCounts`, `setupsOfDay`, `setupTag` (B, B1, B2), and `computeStats` returns `days` (marked days) and `setups` (rows; every tag's n counts rows). `ui/inDepthModel.ts` `dayChartMarks` merges the day's other setups' marks, dimmed, into each chart. Mark days adds setups with the calendar's **+** (`api.addSetup`), the in-depth header has **+ Add setup**. Anything that identifies one setup (list keys, the in-depth `sameDay`, Compare's `dayKey`, Practice review tabs) uses `setupId`.
+
+### Deep Dive View (Phase 28 Sprint 28)
+`shared/deepdive/ui/DeepDiveView.tsx`, opened from the **View** button beside **Open** in `DiveHome` (`DeepDive.tsx` keeps a `viewing` flag; the three steps are not mounted then). Read only: no api call besides the strikes lookup. Filters and `keepPosition` are pure functions in `model.ts` (`filterSetups`, `viewSymbols`, `VIEW_OUTCOMES`); tag percentages come from `computeStats` over the whole dive.

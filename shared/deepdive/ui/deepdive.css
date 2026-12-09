@@ -149,3 +149,13 @@
 .dd-compare-box { flex: 1 1 0; min-height: 320px; }
 .dd-compare-note { margin: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1000px) { .dd-compare { flex-direction: column; } .dd-compare-box { flex: none; height: 340px; } }
+
+/* The read-only View of a deep dive. */
+.dd-view-screen { display: flex; flex-direction: column; gap: 8px; }
+.dd-view-filters { flex-wrap: wrap; row-gap: 4px; }
+.dd-view-state { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; white-space: nowrap; }
+.dd-view-state.valid { background: #14532d; color: #bbf7d0; }
+.dd-view-state.not_valid { background: #7f1d1d; color: #fecaca; }
+.dd-view-state.unmarked { background: #1f2937; color: #9ca3af; }
+.dd-view-freq li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.dd-view-notes { margin: 0; white-space: pre-wrap; font-size: 13px; }
