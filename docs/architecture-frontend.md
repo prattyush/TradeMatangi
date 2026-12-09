@@ -594,3 +594,6 @@ A day, symbol and side can hold several setups of the strategy (`setup_no`, 1 wh
 
 ### Deep Dive View (Phase 28 Sprint 28)
 `shared/deepdive/ui/DeepDiveView.tsx`, opened from the **View** button beside **Open** in `DiveHome` (`DeepDive.tsx` keeps a `viewing` flag; the three steps are not mounted then). Read only: no api call besides the strikes lookup. Filters and `keepPosition` are pure functions in `model.ts` (`filterSetups`, `viewSymbols`, `VIEW_OUTCOMES`); tag percentages come from `computeStats` over the whole dive.
+
+### Review themes in Analysis (Phase 28 Sprint 31)
+`shared/analysis/review/`: `types.ts`, `source.ts` (`createReviewSource(request)`, transport-agnostic like `notes/source.ts`), `model.ts`, `useCardThemes` (one card's themes and the changes to them: every change goes to the server and the card is replaced by its answer), `useReviewIndex` (the names shown on the collapsed cards), `ThemePicker` (chips and an add box), `DayThemes` (the Trades-tab panel). `AnalysisEnvironment.review` is optional: the website and webapp provide it (`frontend/src/services/analysisEnvironment.tsx`), the Windows app and the phone do not yet. `RoundTripLabelForm` takes an optional `themes` prop; `TradeLabeling` supplies it from `useCardThemes` when the card has a Review source.

@@ -281,4 +281,12 @@ Sprint 30 (automatic themes, still no screen; read the `TradeReviewLinks` table 
 - [ ] `python scripts/backfill-review-themes.py --email you@example.com --from <date> --to <date>` lists the cards; with `--apply --backend-stopped` it writes them; a second run says "Nothing to do".
 - [ ] Practice sessions never get automatic themes. `reset-sessions.py` leaves no theme of a deleted session behind.
 
-The screens (Sprints 31 to 33) will add their own checks here.
+Sprint 31 (editing themes; website and webapp; the Windows app shows nothing until Sprint 33):
+- [ ] Open an Analysis day card of Paper, Real, Replay or Stepwise: the **Trades** tab starts with a **Themes** panel. Type a name in **Day themes** and press Enter: a new theme is made and shows as a chip; the collapsed card shows it under the date after a moment.
+- [ ] A day the rules flagged shows the system theme with `auto`; hover shows why. Click its × : it goes and stays gone after reopening the card or reading the score again. Type its name (e.g. "Crossed the BAN limit") to put it back by hand (no `auto`).
+- [ ] Open **Trades (n with themes)**: tick two trades, type a theme in the box next to "2 ticked": both get it. Remove it from one with its ×. Tick-all selects every trade.
+- [ ] A system theme typed into a trade's box is refused with a message; a day accepts it.
+- [ ] **Label Trades**: each trade's form has a **Themes** field; add and remove there; the same themes show in the Trades tab and the card header after reopening.
+- [ ] A shared (someone else's) history card and a Swing card show no theme controls. With the backend older than Sprint 29 no theme control shows and the cards work as before.
+
+The Review screen and the Windows app (Sprints 32 and 33) will add their own checks here.

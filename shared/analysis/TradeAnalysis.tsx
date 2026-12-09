@@ -14,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SessionSummary, SessionDetail, AnalysisTrade, EventSnapshot } from './api'
 import EventSnapshotViewer from './EventSnapshotViewer'
 import TradeLabeling from './TradeLabeling'
+import DayThemes from './review/DayThemes'
+import { useReviewIndex } from './review/useReviewIndex'
 import { CardMaximizeContext } from './labeling/useRoundTripView'
 import DayNotes from './notes/DayNotes'
 import DayScoreBadge from './dayScore/DayScoreBadge'
@@ -155,7 +157,7 @@ function TradeTable({ trades }: { trades: AnalysisTrade[] }) {
 
 // ── Group card ────────────────────────────────────────────────────────────────
 
-export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false,onSwingDraftStateChange, storedScore }: {onSwingDraftStateChange?:(state:{dirty:boolean;saving:boolean})=>void; group: SessionGroup; historicalDays?: number; initiallyExpanded?: boolean; /** The stored score of this date from the list (no computing), shown until the card reads the full one. */ storedScore?: ScoreRow }) {
+export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false,onSwingDraftStateChange, storedScore, themeNames, onThemesChanged }: {onSwingDraftStateChange?:(state:{dirty:boolean;saving:boolean})=>void; group: SessionGroup; historicalDays?: number; initiallyExpanded?: boolean; /** The stored score of this date from the list (no computing), shown until the card reads the full one. */ storedScore?: ScoreRow; /** The names of this card's day themes (Phase 28 Review), shown under the date. */ themeNames?: string[]; /** Called after a theme of this card changed, so the list's chips are read again. */ onThemesChanged?: () => void }) {
   const api = useAnalysisApi()
   const environment = useAnalysisEnvironment()
 
@@ -219,6 +221,9 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
   const sessionTypes = useMemo(() => new Map(group.sessions.map(s => [s.session_id, s.session_type])), [group.sessions])
   const sessionCapitals = useMemo(() => new Map(group.sessions.map(s => [s.session_id, s.session_capital])), [group.sessions])
   const multiSession = group.sessions.length > 1
+  // Review themes (Phase 28): intraday cards of the user's own sessions, where the host provides the source.
+  const reviewMode = scoreModeOf(group.session_type)
+  const reviewCard = environment.review && reviewMode && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared) ? { date: group.date, mode: reviewMode, symbol: group.symbol } : null
 
   const pnlColor = group.totalPnl > 0 ? '#26a641' : group.totalPnl < 0 ? '#f85149' : '#8b949e'
   const pnlSign = group.totalPnl >= 0 ? '+' : ''
@@ -250,6 +255,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
           </div>
           {group.trading_style !== 'swing' && <LabelProgressBadge sessionIds={group.sessions.map(s => s.session_id)} />}
           {group.trading_style !== 'swing' && !group.sessions.some(s => s.shared) && scoreModeOf(group.session_type) && <DayScoreBadge score={dayScore.score?.status === 'scored' ? dayScore.score : dayScore.score ? null : storedScore} />}
+          {themeNames && themeNames.length > 0 && <div className="rv-head-chips" data-testid="card-themes">{themeNames.map(name => <span key={name} className="rv-chip">{name}</span>)}</div>}
         </div>
 
         <div style={{ minWidth: 80 }}>
@@ -472,6 +478,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
           <SessionVideos sessionIds={group.sessions.map(s => s.session_id)} canAdd={!group.sessions.some(s => s.shared)} />
           {activeTab === 'trades' ? (
             <>
+              {reviewCard && <DayThemes card={reviewCard} sessionIds={group.sessions.map(s => s.session_id)} onChanged={onThemesChanged} />}
               <div className={group.trading_style==='swing'?undefined:`analysis-trades-top${environment.desktop ? ' analysis-trades-top-desktop' : ''}`}><div className={group.trading_style==='swing'?undefined:"analysis-trades-list"}>
               {group.sessions.map((s, idx) => {
                 const d = details.get(s.session_id)
@@ -540,6 +547,8 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
           ) : (
             <TradeLabeling
               readOnly={group.sessions.some(s => s.shared)}
+              card={reviewCard}
+              onThemesChanged={onThemesChanged}
               symbol={group.symbol}
               date={group.date}
               sessionIds={group.sessions.map(s => s.session_id)}
@@ -657,6 +666,8 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
     return symbols.size <= 1 ? storedScores.get(scoreKey(g.date, mode)) : undefined
   }
   const groups = groupSessions(sessions.filter(s => practiceFilter === 'include' || (practiceFilter === 'only' ? Boolean(s.practice) : !s.practice)))
+  // The day themes shown under each card's date (Phase 28 Review); read again after a theme is changed on a card.
+  const reviewIndex = useReviewIndex(startDate || undefined, endDate || undefined, sessions)
   // The totals leave practice runs out (as the Performance dashboard does), unless only practice runs are shown.
   const counted = practiceFilter === 'only' ? groups : groups.filter(g => !g.practice)
   const totalPnl = counted.reduce((s, g) => s + g.totalPnl, 0)
@@ -848,7 +859,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           )}
 
           {groups.map(g => (
-            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScoreOf(g)} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
+            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScoreOf(g)} themeNames={scoreModeOf(g.session_type) ? reviewIndex.namesOf({ date: g.date, mode: scoreModeOf(g.session_type)!, symbol: g.symbol }) : undefined} onThemesChanged={reviewIndex.reload} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
           ))}
         </div>
       </div>
