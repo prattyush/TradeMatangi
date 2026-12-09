@@ -8,6 +8,7 @@ import type { WhatIfSource } from './whatif/scenarios'
 import type { DayNotesSource } from './notes/types'
 import type { DayScoreSource } from './dayScore/types'
 import type { DaySummarySource } from './summary/types'
+import type { ReviewSource } from './review/types'
 import type { StatsAllEntry } from '../deepdive/types'
 import type { DiveChartProps } from '../deepdive/ui/host'
 import type { PracticeApi } from '../practice/types'
@@ -45,6 +46,8 @@ export interface AnalysisEnvironment {
   dayScore?: DayScoreSource
   /** The Summary's day cards (Phase 27). Without it the Summary is not offered (the phone). */
   daySummary?: DaySummarySource
+  /** Trade Review themes on day cards and trades (Phase 28). Without it no theme is shown or edited (the phone, and the Windows app until its routes exist). */
+  review?: ReviewSource
   performance: {
     getSwingReport?: (filters:PerformanceFilters,signal?:AbortSignal)=>Promise<any>
     getRealFees?: (date: string, signal?: AbortSignal) => Promise<RealFeesDay>

@@ -1,4 +1,7 @@
 import { useAnalysisApi, useAnalysisEnvironment } from './environment'
+import { useCardThemes } from './review/useCardThemes'
+import { tripRef, tripThemeKey } from './review/model'
+import type { CardRef } from './review/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnalysisTrade, BehaviorQuestion, TradeLabel } from './api'
 import type { StatsAllEntry } from '../deepdive/types'
@@ -25,15 +28,21 @@ interface TradeLabelingProps {
   sessionIds: string[]
   allTrades: AnalysisTrade[]
   historicalDays: number
+  /** The day card these trades belong to; with it (and a Review source) the form offers a Themes field for each trade. */
+  card?: CardRef | null
+  /** Called after a theme of a trade changed (the day list's chips are read again). */
+  onThemesChanged?: () => void
 }
 
 const RT_COLORS = ['#58a6ff', '#3fb950', '#d29922', '#f0883e', '#bc8cff', '#f85149', '#79c0ff', '#a371f7', '#f778ba', '#7ee787']
 const IDLE: SaverState = { pending: 0, saving: false, error: '', savedCount: 0 }
 const NO_MARKS: ReadonlySet<string> = new Set()
 
-export default function TradeLabeling({ readOnly=false, symbol, date, sessionIds, allTrades, historicalDays }: TradeLabelingProps) {
+export default function TradeLabeling({ readOnly=false, symbol, date, sessionIds, allTrades, historicalDays, card = null, onThemesChanged }: TradeLabelingProps) {
   const api = useAnalysisApi()
   const environment = useAnalysisEnvironment()
+  // Themes (Phase 28 Review): saved at once, on their own, like the behavior marks; a failure shows under the field and never blocks the labels.
+  const themes = useCardThemes(card, onThemesChanged)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -224,7 +233,9 @@ export default function TradeLabeling({ readOnly=false, symbol, date, sessionIds
       categories={displayedCategories} strategies={displayedStrategies} entryTags={entryTags} exitTags={exitTags}
       onChange={patch => editLabel(rt, patch)} onCreateName={addName}
       behavior={behaviorError ? undefined : { questions, marked: marks.get(tripKey(rt)) ?? NO_MARKS, disabled: readOnly, onToggle: (id, showed) => toggleMark(rt, id, showed) }}
-      deepDive={deepDive.length ? { entries: deepDive, trade: { right: rt.right, action: rt.entry_trades[0]?.side } } : undefined} />
+      deepDive={deepDive.length ? { entries: deepDive, trade: { right: rt.right, action: rt.entry_trades[0]?.side } } : undefined}
+      themes={themes.ready ? { themes: themes.themes, selected: themes.card.trades[tripThemeKey(rt.session_id, rt.index)] ?? [], disabled: readOnly || themes.busy, error: themes.error,
+        onAdd: text => themes.addToTrips([tripRef(rt.session_id, rt.index)], text), onRemove: id => themes.removeFromTrips([tripRef(rt.session_id, rt.index)], id) } : undefined} />
   )
 
   const modeSwitch = (
