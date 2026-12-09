@@ -27,6 +27,20 @@ describe('DiveCalendar', () => {
     expect(cellOf('2026-10-09')).toContain('dd-cal-sides')
   })
 
+  it('shows a count and a + button when a day has several setups of a side', () => {
+    const counts = new Map([['2026-10-06', { buy: 3, sell: 0 }], ['2026-10-07', { buy: 1, sell: 1 }]])
+    const several = renderToStaticMarkup(<DiveCalendar month={{ year: 2026, month: 10 }} onMonthChange={noop} today="2026-10-12" marks={marks}
+      counts={counts} selected={null} onSelect={noop} onToggle={noop} onAddSetup={noop} />)
+    expect(several).toContain('B×3')
+    expect(several).toContain('3 Buy setups on this day')
+    expect(several.match(/class="dd-side-add/g)).toHaveLength(3) // one + per marked side: 06 Buy, 07 Buy, 07 Sell
+    expect(several).toContain('aria-label="Add another Buy setup on 2026-10-06"')
+    expect(several).not.toContain('B×1')
+    const readOnly = renderToStaticMarkup(<DiveCalendar month={{ year: 2026, month: 10 }} onMonthChange={noop} today="2026-10-12" marks={marks}
+      counts={counts} selected={null} onSelect={noop} onToggle={noop} onAddSetup={noop} readOnly />)
+    expect(readOnly).not.toContain('dd-side-add')
+  })
+
   it('locks the buttons for a shared deep dive', () => {
     const locked = renderToStaticMarkup(<DiveCalendar month={{ year: 2026, month: 10 }} onMonthChange={noop} today="2026-10-12" marks={marks}
       selected={null} onSelect={noop} onToggle={noop} readOnly />)

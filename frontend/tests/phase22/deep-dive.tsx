@@ -12,10 +12,11 @@ localStorage.setItem("maxPriceMode", "otm");
 w.requests = [] as { path: string; query: Record<string, string>; method: string; body?: any }[];
 const store = { setups: [] as any[], tags: [] as any[], saved: [] as string[] };
 w.store = store;
-const key = (s: any) => `${s.date}|${s.symbol}|${s.side}`;
+const key = (s: any) => `${s.date}|${s.symbol}|${s.side}${(s.setup_no ?? 1) > 1 ? `|${s.setup_no}` : ""}`;
+const keyOf = (r: any) => `${r.date}|${r.symbol}|${r.side}${Number(r.setup_no ?? 1) > 1 ? `|${r.setup_no}` : ""}`;
 const active = () => store.tags.filter((t) => t.status === "active");
 const withGaps = (s: any) => { const missing = active().filter((t) => !(t.tag_id in s.tag_values)).map((t) => t.tag_id); return { ...s, missing, complete: missing.length === 0 }; };
-const order = (list: any[]) => [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.side === "buy" ? -1 : 1));
+const order = (list: any[]) => [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.side === "buy" ? -1 : 1) || (a.setup_no ?? 1) - (b.setup_no ?? 1));
 const dive = () => {
   const setups = order(store.setups).map(withGaps);
   return { owner_id: "owner", can_edit: true, category: "Breakout", strategy: "Opening range", setups, tags: store.tags,
@@ -33,9 +34,9 @@ function deepDive(path: string, method: string, body: any, query: Record<string,
   }
   if (path === "dive") return dive();
   if (path === "setup" && method === "PUT") {
-    const { category, strategy, symbol, date, side, ...fields } = body;
-    let s = store.setups.find((x) => key(x) === `${date}|${symbol}|${side}`);
-    if (!s) { s = { category, strategy, symbol, date, side, strike_ce: null, strike_pe: null, strike_mode: null, interval_minutes: 3, annotations: [], outcome: null, tag_values: {}, notes: "", created_at: "", updated_at: "" }; store.setups.push(s); }
+    const { category, strategy, symbol, date, side, setup_no, ...fields } = body;
+    let s = store.setups.find((x) => key(x) === keyOf(body));
+    if (!s) { s = { category, strategy, symbol, date, side, setup_no: setup_no ?? 1, strike_ce: null, strike_pe: null, strike_mode: null, interval_minutes: 3, annotations: [], outcome: null, tag_values: {}, notes: "", created_at: "", updated_at: "" }; store.setups.push(s); }
     Object.assign(s, fields);
     // what the server does: a grade makes the day a success, and a failed or cleared day has no grade
     if (fields.strength) s.outcome = "success";
@@ -43,18 +44,26 @@ function deepDive(path: string, method: string, body: any, query: Record<string,
     return s;
   }
   if (path === "setup" && method === "DELETE") {
-    const k = `${query.date}|${query.symbol}|${query.side}`;
+    const k = keyOf(query);
     const had = store.setups.some((s) => key(s) === k);
     store.setups = store.setups.filter((s) => key(s) !== k);
     return { status: had ? "deleted" : "not_found" };
   }
+  if (path === "setup/add" && method === "POST") {
+    const day = store.setups.filter((x) => x.date === body.date && x.symbol === body.symbol && x.side === body.side);
+    if (!day.length) throw new Error("This day is not marked in the deep dive");
+    const s = { ...day[0], setup_no: Math.max(...day.map((x) => x.setup_no ?? 1)) + 1, annotations: [], outcome: null, tag_values: {}, notes: "" };
+    delete s.strength;
+    store.setups.push(s);
+    return s;
+  }
   if (path === "setup/tag-values") {
-    const s = store.setups.find((x) => key(x) === `${body.date}|${body.symbol}|${body.side}`);
+    const s = store.setups.find((x) => key(x) === keyOf(body));
     for (const [id, v] of Object.entries(body.tag_values)) { if (v === null) delete s.tag_values[id]; else s.tag_values[id] = v; }
     return s;
   }
   if (path === "setup/save-to-patterns") {
-    const s = store.setups.find((x) => key(x) === `${body.date}|${body.symbol}|${body.side}`);
+    const s = store.setups.find((x) => key(x) === keyOf(body));
     store.saved.push(key(s));
     return { chart_id: "chart-1", merged: store.saved.length > 1, added: s.annotations.length };
   }

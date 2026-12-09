@@ -39,6 +39,10 @@
 .dd-side { padding: 0 5px; font-size: 11px; line-height: 17px; min-width: 20px; border-radius: 4px; }
 .dd-side.buy[aria-pressed="true"] { background: #166534; border-color: #4ade80; }
 .dd-side.sell[aria-pressed="true"] { background: #991b1b; border-color: #f87171; }
+.dd-side-group { display: inline-flex; gap: 1px; }
+.dd-side-add { padding: 0 4px; font-size: 11px; line-height: 17px; border-radius: 4px; opacity: 0.8; }
+.dd-side-add.buy { border-color: #4ade80; }
+.dd-side-add.sell { border-color: #f87171; }
 .dd-side-tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; }
 .dd-side-tag.buy { background: #14532d; color: #bbf7d0; }
 .dd-side-tag.sell { background: #7f1d1d; color: #fecaca; }

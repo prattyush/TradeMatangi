@@ -75,8 +75,8 @@ export default function GroupView<D extends GroupDay>({ days, tags, initialSide 
       {stats.not_counted > 0 && <>, {compact || !notCounted.length ? `${stats.not_counted} not counted` : <button type="button" className="dd-day-link" aria-pressed={open === 'not_counted'} onClick={() => setOpen(open === 'not_counted' ? null : 'not_counted')}>{stats.not_counted} not counted</button>} (one of the two tags is not marked on them)</>}
     </p>
     {!compact && open && listed.length > 0 && <ul className="dd-group-days" aria-label="Days">
-      {listed.map(day => <li key={`${day.date}|${day.symbol ?? ''}|${day.side}`}>
-        {onOpenDay ? <button type="button" className="dd-day-link" onClick={() => onOpenDay(day)}>{formatDay(day.date)}</button> : formatDay(day.date)} <span className={`dd-side-tag ${day.side}`}>{sideLabel(day.side)}</span>
+      {listed.map(day => <li key={`${day.date}|${day.symbol ?? ''}|${day.side}|${day.setup_no ?? 1}`}>
+        {onOpenDay ? <button type="button" className="dd-day-link" onClick={() => onOpenDay(day)}>{formatDay(day.date)}</button> : formatDay(day.date)} <span className={`dd-side-tag ${day.side}`}>{sideLabel(day.side)}{(day.setup_no ?? 1) > 1 ? ` ${day.setup_no}` : ''}</span>
         {open === 'not_counted' && <span className="pl-muted"> {[a, b].filter(tag => !(tag.tag_id in day.tag_values)).map(tag => tag.name).join(', ')} not marked</span>}
       </li>)}
     </ul>}

@@ -38,9 +38,9 @@ export default function PracticeReview({ sessionId, onBack }: { sessionId: strin
     {review?.negative && <NegativeReview review={review} />}
     {review && !review.negative && <>
       {review.setups.length > 1 && <div className="pl-bar" role="tablist" aria-label="Recorded setups of this day">
-        {review.setups.map((s, i) => <button key={s.side} role="tab" aria-selected={i === side} className={i === side ? 'pl-primary' : ''} onClick={() => setSide(i)}>{sideLabel(s.side)} setup</button>)}
+        {review.setups.map((s, i) => <button key={`${s.side}-${s.setup_no ?? 1}`} role="tab" aria-selected={i === side} className={i === side ? 'pl-primary' : ''} onClick={() => setSide(i)}>{sideLabel(s.side)} setup{(s.setup_no ?? 1) > 1 ? ` ${s.setup_no}` : ''}</button>)}
       </div>}
-      {setup && <SetupReview key={setup.side} review={review} setup={setup} />}
+      {setup && <SetupReview key={`${setup.side}-${setup.setup_no ?? 1}`} review={review} setup={setup} />}
       {review.other_trades.length > 0 && <>
         <h4>Trades that matched no recorded setup</h4>
         <p className="pl-muted">These went the other way from what you recorded for the day, so there is nothing to compare them with.</p>
@@ -63,7 +63,7 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
   const [layout, setLayout] = usePatternChartLayout('side')
 
   const marks = useMemo(() => {
-    const mine = setup.trades.flatMap((trade, i) => tripMarks(trade, ref, setup.interval_minutes, `${setup.side}${i}`))
+    const mine = setup.trades.flatMap((trade, i) => tripMarks(trade, ref, setup.interval_minutes, `${setup.side}${setup.setup_no ?? 1}-${i}`))
     const on = (instrument: string) => [...setup.annotations.filter(a => a.instrument === instrument), ...mine.filter(m => m.instrument === instrument)]
     return { underlying: on('underlying'), option: on(right) }
   }, [setup, right]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,7 +73,7 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
 
   return <div className="pr-setup">
     <div className="pr-recorded">
-      <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)} setup</span>
+      <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)} setup{(setup.setup_no ?? 1) > 1 ? ` ${setup.setup_no}` : ''}</span>
       {graded && <span className={setup.outcome === 'failed' ? 'dd-bad' : 'dd-ok'}>{graded}</span>}
       <span>You recorded: entry <strong>{setup.recorded.entry?.clock ?? '—'}</strong> · exit <strong>{setup.recorded.exit?.clock ?? '—'}</strong></span>
       <span className="pl-muted">candle {setup.interval_minutes} min, IST</span>

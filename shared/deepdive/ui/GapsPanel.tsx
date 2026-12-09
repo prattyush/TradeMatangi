@@ -1,4 +1,4 @@
-import { formatDay, gaps, sideLabel } from '../model'
+import { formatDay, gaps, setupId, sideLabel } from '../model'
 import type { DeepDiveTag, DiveSetup } from '../types'
 
 interface Props { setups: DiveSetup[]; tags: DeepDiveTag[]; onJump: (index: number) => void }
@@ -10,8 +10,8 @@ export default function GapsPanel({ setups, tags, onJump }: Props) {
   return <div className="dd-gaps">
     <h4>Needs marking ({list.length} {list.length === 1 ? 'day' : 'days'})</h4>
     <ul>{list.map(gap => <li key={gap.id}>
-      <button onClick={() => onJump(setups.findIndex(s => s.date === gap.date && s.symbol === gap.symbol && s.side === gap.side))}>
-        {formatDay(gap.date)} · {sideLabel(gap.side)}
+      <button onClick={() => onJump(setups.findIndex(s => setupId(s) === gap.id))}>
+        {formatDay(gap.date)} · {sideLabel(gap.side)}{gap.setup_no > 1 ? ` ${gap.setup_no}` : ''}
       </button>
       <span className="pl-muted">{gap.missing} {gap.missing === 1 ? 'tag' : 'tags'}</span>
     </li>)}</ul>

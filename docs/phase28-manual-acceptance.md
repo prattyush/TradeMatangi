@@ -239,3 +239,16 @@ Replay or Stepwise first, then Paper. An options session with CE, PE and the Und
 6. A second lock on the same chart is refused (it shows the existing one). Reload / resume the session: the lock is still on.
 7. Stepwise: with 3-minute steps, a 15-minute lock is judged only at the step that ends the 15-minute bar.
 8. Windows app (after a rebuild): the same from a tile's Guards button.
+
+## V. Deep Dive: several setups on one day (Sprints 26 and 27; website, webapp and Windows app; the Windows app needs a rebuild)
+Open a Deep Dive that already has marked days and tags. Everything marked before this change must look and count exactly as it did.
+1. Mark days: on a marked day's **B** (or **S**) there is a small **+**. Click it: the button reads **B×2** and the Marked days list shows "Buy" and "Buy 2" for that date.
+2. With two setups, clicking **B×2** does not remove anything (it explains how); remove one setup with its ✕ in the list. The other keeps its number.
+3. In-depth: the day strip shows **B1 B2** for that day (single setups still show just **B**). **+ Add setup** adds the next setup of the same side, opens it, and it takes the day's strikes and candle interval.
+4. Mark different tag values on setup 1 and setup 2 (for example Valid on one, Not valid on the other). The "Needs marking" list names each unmarked setup ("Buy 2").
+5. Both charts show the current setup's marks normally and the day's other setups' marks dimmed (no text). Only the current setup's marks can be picked or removed.
+6. Results: the summary says "1 day · 2 setups"; each tag's percentage and n count both setups (Valid on one and Not valid on the other is 50%, n=2). The days table has one row per setup ("Buy", "Buy 2"), and Save to Patterns of each row saves that setup's marks.
+7. Group tab: a day with two setups appears as two rows (open one from the list).
+8. Compare: the day picker lists "Buy" and "Buy 2" for that date; each pane's chart shows the day's other setups dimmed.
+9. Strategy Practice (replay): the day offered starts before the earliest setup's entry. In the review, a day with two recorded Buy setups has two tabs ("Buy setup", "Buy setup 2") and each of your trades is under the setup whose entry is nearest in time.
+10. Windows app (after a rebuild): the same.
