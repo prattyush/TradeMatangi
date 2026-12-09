@@ -364,7 +364,10 @@ def limit_snapshot_from_record(record: dict) -> dict | None:
     saved = record.get("guardrail_limit_snapshot")
     try:
         if isinstance(saved, dict) and saved.get("ban_capital_pct") is not None:
-            return {"ban_capital_pct": float(saved["ban_capital_pct"]), "ban_enabled": bool(saved.get("ban_enabled"))}
+            snapshot = {"ban_capital_pct": float(saved["ban_capital_pct"]), "ban_enabled": bool(saved.get("ban_enabled"))}
+            if saved.get("max_win_pct") is not None:  # added in Phase 28; an older row has only the loss limit
+                snapshot["max_win_pct"] = float(saved["max_win_pct"])
+            return snapshot
     except (TypeError, ValueError):
         pass
     return None

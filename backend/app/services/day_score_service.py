@@ -48,6 +48,9 @@ MODES = ("sim", "stepwise", "paper", "real")
 #: The limit used for a session that was created before the limit was saved (the owner's earlier setting).
 LEGACY_GUARDRAIL_LIMIT_PCT = 12.0
 
+#: The Max Win percent of capital when a session has none saved and the setting cannot be read (the setting's own default).
+DEFAULT_MAX_WIN_PCT = 10.0
+
 CONFIG = {
     "base": 60,                       # a plain day
     # (share of the limit touched, points), highest tier reached applies
@@ -476,6 +479,17 @@ def session_limit(session: dict) -> tuple[float, str]:
         if value > 0:
             return value, "saved"
     return LEGACY_GUARDRAIL_LIMIT_PCT, "estimated"
+
+
+def session_max_win(session: dict, current: float | None = None) -> tuple[float, str]:
+    """The Max Win percent of capital a session's day is judged against by the Review themes, and where it came from: ``saved`` (the session
+    was created with it) or ``estimated`` (an older session: today's setting, or 10 when it cannot be read)."""
+    saved = session.get("guardrail_limit_snapshot")
+    if isinstance(saved, dict) and saved.get("max_win_pct") is not None:
+        value = float(saved["max_win_pct"])
+        if value > 0:
+            return value, "saved"
+    return (float(current) if current and current > 0 else DEFAULT_MAX_WIN_PCT), "estimated"
 
 
 def _fingerprint(date: str, sessions: list[dict], cycles: list[dict], mode: str | None = None, symbol: str | None = None) -> str:

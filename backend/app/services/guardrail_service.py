@@ -59,13 +59,15 @@ def _emit_guardrail_event(session: "SimulationSession", guardrail_type: str, rea
 # ── Initialisation ────────────────────────────────────────────────────────────
 
 def guardrail_limit_snapshot(user_id: str) -> dict | None:
-    """The capital-loss limit as it is when a session is created: ``{"ban_capital_pct", "ban_enabled"}``, or None when the settings
+    """The limits as they are when a session is created: ``{"ban_capital_pct", "ban_enabled", "max_win_pct"}`` (the capital-loss limit and the Max Win
+    percent the Review themes judge a day against), or None when the settings
     cannot be read (the day score then uses its fixed fallback). Saved once on the Sessions row so a later change of the setting does not
     move the limit a past day is scored against. Never raises: creating a session must not depend on it."""
     try:
         from app.services.user_settings_service import get_settings
         settings = get_settings(user_id)
-        return {"ban_capital_pct": float(settings.get("guardrail_ban_capital_pct", 10.0)), "ban_enabled": bool(settings.get("guardrail_ban_enabled", False))}
+        return {"ban_capital_pct": float(settings.get("guardrail_ban_capital_pct", 10.0)), "ban_enabled": bool(settings.get("guardrail_ban_enabled", False)),
+                "max_win_pct": float(settings.get("pnl_max_win_pct", 10.0))}
     except Exception:
         logger.warning("Could not read the guardrail limit to save with the session")
         return None

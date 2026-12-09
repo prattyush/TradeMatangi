@@ -263,3 +263,13 @@ Pattern Library > Deep dive. Use a deep dive with several tags, both sides, a fe
 6. Filters: Side, Symbol (only when the deep dive has several symbols), Outcome (any, success, Ideal, Average, Poor, Failed, no outcome) and Tag + Valid / Not valid / Not marked. The position reads "1 / 3" with "3 of 12". The setup on screen stays when the filter still includes it. A filter matching nothing says so, and **Clear filters** brings everything back.
 7. **← All** returns to the list; opening a deep dive with **Open** still gives the three steps.
 8. KLine and Lightweight chart renderers both work (Settings > Analysis & Patterns chart). Windows app (after a rebuild): the same.
+
+## X. Trade Review themes (Sprints 29 to 33; website, webapp and Windows app; real-trading change near the session snapshot, dev only)
+
+Sprint 29 is backend only, so there is nothing to click yet. Checks for now:
+- [ ] Start a new Replay, Paper or Real session, then read its row in the `Sessions` table: `guardrail_limit_snapshot` has `ban_capital_pct`, `ban_enabled` **and `max_win_pct`** (the Max Win percent of your settings). Resume the session after changing the setting: the saved value stays.
+- [ ] An older session has no `max_win_pct`; it still opens and trades normally.
+- [ ] After `python scripts/setup-dynamodb-tables.py` the tables `TradeReviewThemes` and `TradeReviewLinks` (with `UserDateIndex`) exist on the real database copy.
+- [ ] Deleting a session still works (the cascade now also removes that session's trade themes).
+
+The screens (Sprints 31 to 33) will add their own checks here.
