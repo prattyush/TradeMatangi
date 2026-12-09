@@ -11,7 +11,8 @@ export type TagValue = boolean
 export type TagState = 'valid' | 'not_valid' | 'unmarked'
 
 export interface DiveRef { category: string; strategy: string }
-export interface SetupRef extends DiveRef { symbol: string; date: string; side: Side }
+/** `setup_no` is 1 (or absent, as from an older server) for the first setup of a day, symbol and side; 2 and up for later ones. */
+export interface SetupRef extends DiveRef { symbol: string; date: string; side: Side; setup_no?: number }
 
 export interface DeepDiveTag {
   tag_id: string
@@ -54,6 +55,8 @@ export interface DiveSummary extends DiveRef {
   owner_id: string
   can_edit: boolean
   days: number
+  /** Marked setups (a day can hold several); absent from an older server, where it equals `days`. */
+  setups?: number
   buy_days: number
   sell_days: number
   tags: number
@@ -73,6 +76,8 @@ export interface TagStat {
 
 export interface StatsBlock {
   days: number
+  /** Marked setups; a tag's n counts these. Absent from an older server. */
+  setups?: number
   buy_days: number
   sell_days: number
   tags: TagStat[]
@@ -86,7 +91,7 @@ export interface StatsBlock {
 }
 
 /** One marked day as the group view needs it: which side it was and the tags marked on it. The live popups get these from `stats/all`. */
-export interface GroupDay { date: string; side: Side; symbol?: string; tag_values: Record<string, TagValue> }
+export interface GroupDay { date: string; side: Side; symbol?: string; setup_no?: number; tag_values: Record<string, TagValue> }
 
 /** A tag chosen for the group view. */
 export interface GroupTag { tag_id: string; name: string }
@@ -157,6 +162,8 @@ export interface DeepDiveApi {
   getStatsAll(): Promise<StatsAllEntry[]>
   saveSetup(ref: SetupRef, fields?: SetupFields): Promise<DeepDiveSetup>
   deleteSetup(ref: SetupRef): Promise<boolean>
+  /** Add the next (empty) setup to a marked day; it takes the day's strikes and interval. */
+  addSetup(ref: SetupRef): Promise<DeepDiveSetup>
   setTagValues(ref: SetupRef, tagValues: Record<string, TagValue | null>): Promise<DeepDiveSetup>
   saveToPatterns(ref: SetupRef): Promise<SaveToPatternsResult>
   addTag(ref: DiveRef, name: string): Promise<DeepDiveTag>

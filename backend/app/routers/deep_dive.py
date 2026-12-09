@@ -36,6 +36,14 @@ class SetupRef(DiveRef):
     symbol: str
     date: str
     side: Side
+    setup_no: int = Field(default=1, ge=1, le=10)  # 1 is the first setup of the day; older clients never send it
+
+
+class DayRef(DiveRef):
+    """A marked day (its first setup or any later one): the day, symbol and side a new setup is added to."""
+    symbol: str
+    date: str
+    side: Side
 
 
 class SetupIn(SetupRef):
@@ -170,25 +178,35 @@ async def get_stats_all(user_id: str = Depends(get_request_user_id)):
 
 @router.put("/setup")
 async def put_setup(req: SetupIn, user_id: str = Depends(get_request_user_id)):
-    fields = req.model_dump(exclude_unset=True, exclude={"category", "strategy", "symbol", "date", "side"})
-    return await _run(svc.upsert_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side, fields)
+    fields = req.model_dump(exclude_unset=True, exclude={"category", "strategy", "symbol", "date", "side", "setup_no"})
+    return await _run(svc.upsert_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side, fields,
+                      req.setup_no)
 
 
 @router.delete("/setup")
 async def delete_setup(category: str = Query(...), strategy: str = Query(...), symbol: str = Query(...),
-                       date: str = Query(...), side: Side = Query(...), user_id: str = Depends(get_request_user_id)):
-    deleted = await _run(svc.delete_setup, user_id, category, strategy, symbol, date, side)
+                       date: str = Query(...), side: Side = Query(...), setup_no: int = Query(1, ge=1, le=10),
+                       user_id: str = Depends(get_request_user_id)):
+    deleted = await _run(svc.delete_setup, user_id, category, strategy, symbol, date, side, setup_no)
     return {"status": "deleted" if deleted else "not_found"}
+
+
+@router.post("/setup/add")
+async def add_setup(req: DayRef, user_id: str = Depends(get_request_user_id)):
+    """Add the next setup to a marked day (an empty one with the next number); returns it."""
+    return await _run(svc.add_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side)
 
 
 @router.put("/setup/tag-values")
 async def put_tag_values(req: TagValuesIn, user_id: str = Depends(get_request_user_id)):
-    return await _run(svc.set_tag_values, user_id, req.category, req.strategy, req.symbol, req.date, req.side, req.tag_values)
+    return await _run(svc.set_tag_values, user_id, req.category, req.strategy, req.symbol, req.date, req.side, req.tag_values,
+                      req.setup_no)
 
 
 @router.post("/setup/save-to-patterns")
 async def save_to_patterns(req: SetupRef, user_id: str = Depends(get_request_user_id)):
-    return await _run(svc.save_to_patterns, user_id, req.category, req.strategy, req.symbol, req.date, req.side)
+    return await _run(svc.save_to_patterns, user_id, req.category, req.strategy, req.symbol, req.date, req.side,
+                      req.setup_no)
 
 
 # ── Tags ────────────────────────────────────────────────────────────────
