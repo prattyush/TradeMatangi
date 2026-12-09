@@ -31,6 +31,18 @@ describe('desktop analysis transport', () => {
       for (const method of ['POST', 'DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
     }
     for (const path of ['day-summary/', 'day-summary/x', 'day-summary/../labels', 'daysummary', 'day-summaries']) expect(validAnalysisPath(path, 'GET')).toBe(false)
+    // Phase 28: Trade Review themes: reads are GET, every write is a POST on an exact path.
+    expect(validAnalysisPath('review/themes?include_archived=true', 'GET')).toBe(true)
+    for (const path of ['review/card?date=2026-12-01&mode=paper&symbol=NIFTY', 'review/cards?start_date=2026-12-01', 'review/items?themes=a,b&match=all', 'review/days?themes=a&match=any&mode=paper']) {
+      expect(validAnalysisPath(path, 'GET')).toBe(true)
+      for (const method of ['POST', 'DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
+    }
+    for (const path of ['review/themes', 'review/themes/rename', 'review/themes/archive', 'review/themes/restore', 'review/day', 'review/trades']) {
+      expect(validAnalysisPath(path, 'POST')).toBe(true)
+      for (const method of ['DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
+    }
+    for (const path of ['review/day', 'review/trades', 'review/themes/rename', 'review/themes/archive', 'review/themes/restore']) expect(validAnalysisPath(path, 'GET')).toBe(false)
+    for (const path of ['review', 'review/', 'review/themes/x', 'review/themes/', 'review/day/', 'review/../labels', 'review%2Fthemes', 'reviews/days', 'review/themes/rename/x']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
     // Phase 26: the Deep Dive percentages for the label forms are one read-only route.
     expect(validAnalysisPath('deep-dive/stats/all', 'GET')).toBe(true)
     for (const method of ['POST', 'DELETE']) expect(validAnalysisPath('deep-dive/stats/all', method)).toBe(false)

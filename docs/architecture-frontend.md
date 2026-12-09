@@ -600,3 +600,6 @@ A day, symbol and side can hold several setups of the strategy (`setup_no`, 1 wh
 
 ### The Review screen (Phase 28 Sprint 32)
 `shared/analysis/review/ReviewView` (+ `ReviewModal`, `ThemeFilter`, `ReviewDayExtra`) reuses `summary/SummaryDay` and `SummaryDeck`, which take an optional `extra(day)` render slot under the figures. It reads `environment.review.days(query)`; the Any / All choice and the layout are kept in localStorage per `accountKey`. The website's Analysis header shows the Review button when the host provides the source.
+
+### Review in the Windows app (Phase 28 Sprint 33)
+`DesktopAnalysis` builds `createReviewSource(notesRequest)` (the analysis transport: `desktop_analysis_request` natively, `/api/desktop/v1/analysis/<path>` in a browser) and passes it as `environment.review`; its view switch has a Review button beside Summary. A new route is allowed in three places: `routers/desktop_analysis.py`, `windowsapp/src/analysisApi.ts` and `src-tauri/src/lib.rs`.

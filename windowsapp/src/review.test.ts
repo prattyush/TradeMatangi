@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createReviewSource } from '../../shared/analysis/review/source'
 import { addable, cardKey, cardOf, findByName, themeName, tripThemeKey } from '../../shared/analysis/review/model'
 import type { Theme } from '../../shared/analysis/review/types'
@@ -66,5 +69,23 @@ describe('Review themes model', () => {
     const stored = { ...ref, day: ['a'], auto: [], details: {}, suppressed: [], trades: {} }
     expect(cardOf([stored], ref)).toBe(stored)
     expect(cardOf([stored], { ...ref, mode: 'real' }).day).toEqual([])
+  })
+})
+
+describe('Review in the hosts', () => {
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+  it('the Windows app gives the source and a Review view beside Summary; the phone gives none', () => {
+    const desktop = read('./DesktopAnalysis.tsx')
+    expect(desktop).toContain('createReviewSource(notesRequest)')
+    expect(desktop).toContain("'Sessions' | 'Stats' | 'Summary' | 'Review'")
+    expect(desktop).toContain('reviewVisited &&')
+    expect(desktop).toContain('<ReviewView />')
+    const sources = (dir: string): string[] => readdirSync(dir).flatMap(name => { const path = join(dir, name); return statSync(path).isDirectory() ? sources(path) : /\.tsx?$/.test(name) ? [path] : [] })
+    const phone = sources(fileURLToPath(new URL('../../mobile/src', import.meta.url)))
+    expect(phone.filter(file => /createReviewSource|environment\.review|\breview:/.test(readFileSync(file, 'utf8')))).toEqual([])
+  })
+  it('the website offers Review beside Summary only when the host gives the source', () => {
+    expect(read('../../shared/analysis/TradeAnalysis.tsx')).toContain('environment.review && <button')
+    expect(read('../../frontend/src/services/analysisEnvironment.tsx')).toContain('createReviewSource(notesRequest)')
   })
 })

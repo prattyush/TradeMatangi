@@ -11,6 +11,7 @@ from app.services import review_view_service as view
 from tests.test_behavior import add_session, database as behavior_database  # noqa: F401  (fixtures)
 from tests.test_day_summary import day
 from tests.test_day_score import trade
+from tests.test_desktop_behavior import as_user  # noqa: F401  (fixture)
 
 USER = "alice"
 D1, D2, D3 = "2026-11-16", "2026-11-17", "2026-11-18"
@@ -92,3 +93,28 @@ def test_the_route(world):
     assert client.get("/api/review/days?themes=nope", headers={"X-User-Id": USER}).status_code == 400
     assert client.get(f"/api/review/days?themes={world['calm']}&match=bad", headers={"X-User-Id": USER}).status_code == 422
     assert client.get(f"/api/review/days?themes={world['calm']}", headers={"X-User-Id": "bob"}).status_code == 400  # not bob's theme
+
+
+def test_the_desktop_mirror_has_exactly_the_review_routes(world, as_user):
+    client = TestClient(app)
+    base = "/api/desktop/v1/analysis/review"
+    assert [t["theme_id"] for t in client.get(f"{base}/themes").json()["themes"][:4]] == list(themes.SYSTEM_IDS)
+    created = client.post(f"{base}/themes", json={"name": "Revenge"}).json()
+    assert client.post(f"{base}/themes/rename", json={"theme_id": created["theme_id"], "name": "Revenge trade"}).json()["name"] == "Revenge trade"
+    assert client.post(f"{base}/themes/archive", json={"theme_id": created["theme_id"]}).json()["status"] == "archived"
+    assert client.post(f"{base}/themes/restore", json={"theme_id": created["theme_id"]}).json()["status"] == "active"
+    day = client.post(f"{base}/day", json={"date": D1, "mode": "sim", "symbol": "NIFTY", "add": [created["theme_id"]]}).json()
+    assert created["theme_id"] in day["day"]
+    trades = client.post(f"{base}/trades", json={"date": D1, "mode": "sim", "symbol": "NIFTY", "trades": [{"session_id": "s1", "round_trip_index": 0}], "add": [created["theme_id"]]}).json()
+    assert trades["trades"] == {"s1#0": [created["theme_id"]]}
+    assert client.get(f"{base}/card?date={D1}&mode=sim&symbol=NIFTY").json()["day"].count(created["theme_id"]) == 1
+    assert len(client.get(f"{base}/cards").json()["cards"]) >= 3
+    assert client.get(f"{base}/items?themes={created['theme_id']}").json()["cards"][0]["date"] == D1
+    assert [d["date"] for d in client.get(f"{base}/days?themes={created['theme_id']}").json()["days"]] == [D1]
+    for path in ("themes", "day", "trades", "themes/rename", "card", "days"):
+        assert client.delete(f"{base}/{path}").status_code in (404, 405), path
+        assert client.put(f"{base}/{path}", json={}).status_code in (404, 405), path
+    assert client.get(f"{base}/day").status_code in (404, 405) and client.post(f"{base}/days", json={}).status_code in (404, 405)
+    as_user["user"] = "bob"
+    assert client.post(f"{base}/day", json={"date": D1, "mode": "sim", "symbol": "NIFTY", "add": [created["theme_id"]]}).status_code == 400  # not bob's theme
+    assert client.get(f"{base}/days?themes={created['theme_id']}").status_code == 400
