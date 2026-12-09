@@ -16,7 +16,7 @@ const key = (s: any) => `${s.date}|${s.symbol}|${s.side}${(s.setup_no ?? 1) > 1 
 const keyOf = (r: any) => `${r.date}|${r.symbol}|${r.side}${Number(r.setup_no ?? 1) > 1 ? `|${r.setup_no}` : ""}`;
 const active = () => store.tags.filter((t) => t.status === "active");
 const withGaps = (s: any) => { const missing = active().filter((t) => !(t.tag_id in s.tag_values)).map((t) => t.tag_id); return { ...s, missing, complete: missing.length === 0 }; };
-const order = (list: any[]) => [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.side === "buy" ? -1 : 1) || (a.setup_no ?? 1) - (b.setup_no ?? 1));
+const order = (list: any[]) => [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.side === b.side ? 0 : a.side === "buy" ? -1 : 1) || (a.setup_no ?? 1) - (b.setup_no ?? 1));
 const dive = () => {
   const setups = order(store.setups).map(withGaps);
   return { owner_id: "owner", can_edit: true, category: "Breakout", strategy: "Opening range", setups, tags: store.tags,

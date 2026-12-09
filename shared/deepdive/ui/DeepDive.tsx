@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { friendlyError } from './errors'
 import type { Dive, DiveRef, DiveSetup } from '../types'
 import DateMarking from './DateMarking'
+import DeepDiveView from './DeepDiveView'
 import DiveHome from './DiveHome'
 import HeaderPortal from './HeaderPortal'
 import { DeepDiveHostProvider, useDeepDiveHost, type DeepDiveHost } from './host'
@@ -23,21 +24,30 @@ function DeepDiveSteps() {
   const [dive, setDive] = useState<Dive | null>(null)
   const [symbol, setSymbol] = useState('NIFTY')
   const [step, setStep] = useState<'mark' | 'depth' | 'results'>('mark')
+  // The read-only View is opened from the list's View button; it has no steps and nothing in it can be changed.
+  const [viewing, setViewing] = useState(false)
   const [focus, setFocus] = useState<DiveSetup | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const open = useCallback(async (ref: DiveRef, startSymbol: string | undefined, ownerId?: string) => {
+  const open = useCallback(async (ref: DiveRef, startSymbol: string | undefined, ownerId?: string, view = false) => {
     setLoading(true); setError(null)
     try {
       const loaded = await api.getDive(ref, ownerId)
       setDive(loaded)
-      setStep('mark'); setFocus(null)
+      setStep('mark'); setFocus(null); setViewing(view)
       setSymbol(startSymbol ?? loaded.setups.slice(-1)[0]?.symbol ?? 'NIFTY')
     } catch (e) { setError(friendlyError(e)) } finally { setLoading(false) }
   }, [api])
 
-  if (!dive) return <DiveHome loading={loading} error={error} onOpen={(ref, start, owner) => void open(ref, start, owner)} />
+  if (!dive) return <DiveHome loading={loading} error={error} onOpen={(ref, start, owner) => void open(ref, start, owner)} onView={(ref, owner) => void open(ref, undefined, owner, true)} />
+  if (viewing) return <div className="dd">
+    <HeaderPortal>
+      <button onClick={() => setDive(null)} aria-label="All deep dives" title="Back to all deep dives">← All</button>
+      <strong className="dd-head-title" title={`${dive.category} / ${dive.strategy}`}>{dive.category} / {dive.strategy} · View</strong>
+    </HeaderPortal>
+    <DeepDiveView dive={dive} />
+  </div>
   return <div className="dd">
     <HeaderPortal>
       <button onClick={() => setDive(null)} aria-label="All deep dives" title="Back to all deep dives">← All</button>

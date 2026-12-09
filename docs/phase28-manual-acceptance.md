@@ -252,3 +252,14 @@ Open a Deep Dive that already has marked days and tags. Everything marked before
 8. Compare: the day picker lists "Buy" and "Buy 2" for that date; each pane's chart shows the day's other setups dimmed.
 9. Strategy Practice (replay): the day offered starts before the earliest setup's entry. In the review, a day with two recorded Buy setups has two tabs ("Buy setup", "Buy setup 2") and each of your trades is under the setup whose entry is nearest in time.
 10. Windows app (after a rebuild): the same.
+
+## W. Deep Dive View (Sprint 28; website, webapp and Windows app; no new route, the Windows app needs a rebuild)
+Pattern Library > Deep dive. Use a deep dive with several tags, both sides, a few outcomes and at least one day with two setups.
+1. On the list of deep dives, each row has **View** next to **Open**. A deep dive with nothing marked has View disabled. A deep dive shared with you can be viewed too.
+2. **View** opens a read-only screen: the header shows "← All", the name with "· View", Previous / Next and "1 / N · date · BUY". There are no steps, no mark tools, no outcome buttons, no tag buttons and no notes box. Nothing you click can change or save anything.
+3. Each setup shows the underlying chart and the CE (Buy) or PE (Sell) chart with the day's marks (this setup's marks normal, the day's other setups dimmed), the setup's candle interval, its outcome and grade, Entry and Exit times from the marks, and its notes.
+4. The Tags list shows, per tag, this setup's choice (**Valid**, **Not valid** or **Not marked**) beside how often the tag was valid over the whole strategy with its n (for example "75% (n=4)"). The All / Buy / Sell switch there changes which setups those percentages count; it does not change what Previous / Next walks.
+5. Previous and Next (and the left and right arrow keys) step through the setups; the ends are disabled. A day with two setups shows both ("BUY" then "BUY #2").
+6. Filters: Side, Symbol (only when the deep dive has several symbols), Outcome (any, success, Ideal, Average, Poor, Failed, no outcome) and Tag + Valid / Not valid / Not marked. The position reads "1 / 3" with "3 of 12". The setup on screen stays when the filter still includes it. A filter matching nothing says so, and **Clear filters** brings everything back.
+7. **← All** returns to the list; opening a deep dive with **Open** still gives the three steps.
+8. KLine and Lightweight chart renderers both work (Settings > Analysis & Patterns chart). Windows app (after a rebuild): the same.
