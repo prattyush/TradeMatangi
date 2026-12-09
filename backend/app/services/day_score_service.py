@@ -307,8 +307,10 @@ def worst_total(cycles, load_frame=None) -> dict:
 
     ``load_frame(cycle)`` returns ``(frame, provider, resolution)`` of the cycle's cached candles (default: ``excursion_service``), or a
     frame of None. A long lot is marked at the bar's low and a short lot at its high (the worst it could have been in that minute);
-    prices are carried forward between observed bars. Returns ``{worst, at, missing, contracts, open_cycles}``; ``missing`` counts the
+    prices are carried forward between observed bars. Returns ``{worst, at, best, best_at, missing, contracts, open_cycles}``; ``missing`` counts the
     cycles that hold a position for a while but have no candles (their open drawdown is not counted, so the result is a lower bound).
+    ``best`` is the mirror image, the highest total of the day (a long lot marked at the bar's high, a short lot at its low), used by the
+    Review theme "Crossed Max Win" (Phase 28 Sprint 30); without candles it is the highest running closed P&L, a lower bound.
     """
     import numpy as np
     if load_frame is None:
@@ -319,14 +321,16 @@ def worst_total(cycles, load_frame=None) -> dict:
             matches.append({**match, "direction": cycle["direction"], "key": (cycle["symbol"], cycle["strike"], cycle["expiry"], cycle["right"], cycle["date"], cycle.get("mode"))})
     open_cycles = sum(1 for c in cycles if c.get("state") != "closed")
     if not matches:
-        return {"worst": 0.0, "at": None, "missing": 0, "contracts": 0, "open_cycles": open_cycles}
+        return {"worst": 0.0, "at": None, "best": 0.0, "best_at": None, "missing": 0, "contracts": 0, "open_cycles": open_cycles}
     # Closed P&L alone: the lowest running total after each exit (needs no candles).
     ordered = sorted(matches, key=lambda m: m["exit_time"])
-    running, worst, at = 0.0, 0.0, None
+    running, worst, at, best, best_at = 0.0, 0.0, None, 0.0, None
     for match in ordered:
         running += match["net_pnl"]
         if running < worst:
             worst, at = running, match["exit_time"]
+        if running > best:
+            best, best_at = running, match["exit_time"]
     # Open lots marked to the candles.
     frames, missing = {}, 0
     for cycle in cycles:
@@ -362,17 +366,24 @@ def worst_total(cycles, load_frame=None) -> dict:
         for m in matches:  # realised: matches that closed before the minute began (all matches, with or without candles)
             realised += np.where(grid >= m["exit_time"], m["net_pnl"], 0.0)
         total += realised
+        top = realised.copy()
         for m in usable:
             frame = frames[m["key"]].reindex(grid, method=None)
             price = (frame["low"] if m["direction"] == "LONG" else frame["high"]).ffill().to_numpy(dtype=float)
             price = np.where(np.isnan(price), m["entry_price"], price)
+            favourable = (frame["high"] if m["direction"] == "LONG" else frame["low"]).ffill().to_numpy(dtype=float)
+            favourable = np.where(np.isnan(favourable), m["entry_price"], favourable)
             sign = 1 if m["direction"] == "LONG" else -1
             open_now = (grid + 59 >= m["entry_time"]) & (grid < m["exit_time"])
             total += np.where(open_now, sign * m["quantity"] * (price - m["entry_price"]), 0.0)
+            top += np.where(open_now, sign * m["quantity"] * (favourable - m["entry_price"]), 0.0)
         low = int(np.argmin(total))
         if total[low] < worst:
             worst, at = float(total[low]), int(grid[low])
-    return {"worst": round(worst, 2), "at": at, "missing": missing, "contracts": len(frames), "open_cycles": open_cycles}
+        high = int(np.argmax(top))
+        if top[high] > best:
+            best, best_at = float(top[high]), int(grid[high])
+    return {"worst": round(worst, 2), "at": at, "best": round(best, 2), "best_at": best_at, "missing": missing, "contracts": len(frames), "open_cycles": open_cycles}
 
 
 # ── The score ────────────────────────────────────────────────────────────────
@@ -648,8 +659,12 @@ def get_day_score(user_id: str, date: str, mode: str, *, symbol: str | None = No
     day, kind, only = clean_date(date), clean_mode(mode), clean_symbol(symbol)
     from app.services import performance_service
     sessions = _day_sessions(user_id, day, kind, only)
-    cycles = [c for s in sessions for c in performance_service.load_session_cycles(s)]
+    by_session = {s["session_id"]: performance_service.load_session_cycles(s) for s in sessions}
+    cycles = [c for s in sessions for c in by_session[s["session_id"]]]
     fingerprint = _fingerprint(day, sessions, cycles, kind, only)
+    # The Review themes of these cards (Phase 28 Sprint 30) follow the same trades; they are calculated once per change and never block the score.
+    from app.services import review_auto_themes
+    review_auto_themes.refresh_sessions(user_id, day, kind, by_session, sessions, load_frame)
     stored = _stored(user_id, day, kind, only)
     if stored and stored.get("fingerprint") == fingerprint:
         return stored

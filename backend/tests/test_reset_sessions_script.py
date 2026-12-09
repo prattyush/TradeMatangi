@@ -30,6 +30,7 @@ def db():
             "AIDecisionLog": [("session_id", "S"), ("ts_command_id", "S")],
             "BrokerProtectionRecovery": [("id", "S")], "WalletLedgers": [("user_id", "S"), ("ledger_id", "S")],
             "DayScores": [("user_id", "S"), ("date", "S")], "DayNotes": [("user_id", "S"), ("date", "S")],
+            "TradeReviewLinks": [("user_id", "S"), ("link_key", "S")],
         }.items():
             create(client, name, keys)
         yield client
@@ -197,6 +198,22 @@ class TestWalletAndScores:
         run(db, tmp_path, "--type", "sim", "--from", "2026-11-10", "--to", "2026-11-10")
         left = {m.native(r)["date"] for r in m.query(db, "DayScores", "user_id", USER)}
         assert left == {"2026-11-10#stepwise", "2026-11-11#sim"}
+
+    def test_review_themes_of_the_deleted_sessions_go_and_the_traders_own_day_themes_stay(self, db, tmp_path):
+        session(db, "a")
+        session(db, "keep", date="2026-11-11")
+        def link(theme, day, scope, source, mode="sim", **extra):
+            put(db, "TradeReviewLinks", user_id=USER, link_key=f"{theme}#{day}#{mode}#NIFTY#{scope}", date=day, mode=mode, symbol="NIFTY",
+                scope="D" if scope == "D" else "T", source=source, **extra)
+        link("t1", "2026-11-10", "Ta#0", "manual", session_id="a", rt_index=Decimal(0))   # a trade of the deleted session
+        link("t1", "2026-11-11", "Tkeep#0", "manual", session_id="keep", rt_index=Decimal(0))
+        link("sys:crossed_ban", "2026-11-10", "D", "auto")                                # the card is left with no session
+        link("sys:low_win_rate", "2026-11-10", "D", "suppressed")
+        link("t2", "2026-11-10", "D", "manual")                                           # the trader's own day theme
+        link("sys:crossed_ban", "2026-11-11", "D", "auto")                                # another day
+        run(db, tmp_path, "--type", "sim", "--from", "2026-11-10", "--to", "2026-11-10")
+        left = {m.native(r)["link_key"] for r in m.query(db, "TradeReviewLinks", "user_id", USER)}
+        assert left == {"t1#2026-11-11#sim#NIFTY#Tkeep#0", "t2#2026-11-10#sim#NIFTY#D", "sys:crossed_ban#2026-11-11#sim#NIFTY#D"}
 
 
 def test_non_real_inventory_does_not_scan_the_wallet_ledgers(db):

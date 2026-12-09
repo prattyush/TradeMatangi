@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-03",
+ "updated": "2026-12-09",
  "note": "Run these from a terminal. The admin Scripts page lists them and never runs them. Statuses come from docs/scripts-review.md.",
  "scripts": [
   {
@@ -1289,6 +1289,28 @@
     "python scripts/reset-sessions.py --email you@example.com --type paper --from 2026-11-01 --to 2026-11-30 --backend-stopped   # then type: reset N",
     "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets   # list: sessions and the wallets that would be removed",
     "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets --backend-stopped   # then type: reset N"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md",
+    "docs/spec-phase28.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "backfill-review-themes.py",
+   "category": "Database and backups",
+   "title": "Backfill the automatic Review themes of past days",
+   "summary": "Runs the four system-theme rules (bad trade swing, low win rate, crossed BAN, crossed Max Win) over a range of market dates. Lists first; --apply writes after a verified backup.",
+   "details": "Review themes are worked out when a day's score is read, so past days you have not opened since Sprint 30 have none. For every day card with trades (date, session type, symbol) this lists what the rules found and what would be added or removed. A theme you removed by hand (suppressed) or added by hand is never touched; an automatic theme the trades no longer show is removed. --type and --symbol limit the cards. Only TradeReviewLinks is written; existing links of the range are backed up first (restore with backup-ddb.py restore). Running it again gives the same result. Sessions saved before Phase 28 have no Max Win percent: today's setting is used and the text says estimated; a BAN limit that was not saved is 12%. Candles are read from the cache only.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "--apply needs every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-10-01 --to 2026-12-09   # list only (read-only)",
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-10-01 --to 2026-12-09 --apply --backend-stopped   # then type: backfill N",
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-12-01 --to 2026-12-09 --type paper --symbol NIFTY"
    ],
    "docs": [
     "docs/ddb-maintenance.md",

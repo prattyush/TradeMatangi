@@ -385,18 +385,22 @@ def change_trades(user_id: str, date, mode, symbol, trades, add=(), remove=()) -
 
 
 def write_auto(user_id: str, date, mode, symbol, found) -> dict:
-    """Bring the automatic system themes of a day card in line with what the calculation found (``found``: system theme ids).
+    """Bring the automatic system themes of a day card in line with what the calculation found (``found``: system theme ids, or a
+    ``{theme_id: why}`` dict whose text is kept on the link and shown on the card).
 
-    A theme found and not yet linked gets an ``auto`` link; an ``auto`` link no longer found is deleted. A ``manual`` or ``suppressed``
-    link is the trader's choice and is never touched."""
+    A theme found and not yet linked gets an ``auto`` link; an ``auto`` link keeps up with its text; an ``auto`` link no longer found is
+    deleted. A ``manual`` or ``suppressed`` link is the trader's choice and is never touched."""
     date, mode, symbol = _card(date, mode, symbol)
-    wanted = {t for t in found or [] if is_system(t)}
+    why = {t: str(v) for t, v in found.items()} if isinstance(found, dict) else {}
+    wanted = {t for t in (found or []) if is_system(t)}
     added, removed = [], []
     for theme_id in SYSTEM_IDS:
         row = _link(user_id, theme_id, date, mode, symbol, "D")
         if theme_id in wanted and row is None:
-            _put(user_id, theme_id, date, mode, symbol, "D", AUTO)
+            _put(user_id, theme_id, date, mode, symbol, "D", AUTO, {"detail": why.get(theme_id, "")})
             added.append(theme_id)
+        elif theme_id in wanted and row.get("source") == AUTO and row.get("detail", "") != why.get(theme_id, ""):
+            _put(user_id, theme_id, date, mode, symbol, "D", AUTO, {"detail": why.get(theme_id, "")})
         elif theme_id not in wanted and row is not None and row.get("source") == AUTO:
             _delete(user_id, theme_id, date, mode, symbol, "D")
             removed.append(theme_id)
@@ -409,6 +413,7 @@ def _group_card(rows: list[dict]) -> dict:
     day: list[str] = []
     auto: list[str] = []
     suppressed: list[str] = []
+    details: dict[str, str] = {}
     trades: dict[str, list[str]] = {}
     for row in rows:
         theme_id, _date, _mode, _symbol, scope = _split_link(row)
@@ -419,9 +424,11 @@ def _group_card(rows: list[dict]) -> dict:
                 day.append(theme_id)
                 if row.get("source") == AUTO:
                     auto.append(theme_id)
+                    if row.get("detail"):
+                        details[theme_id] = row["detail"]
         elif (trade := _trade_of(scope)):
             trades.setdefault(f"{trade[0]}#{trade[1]}", []).append(theme_id)
-    return {"day": sorted(day), "auto": sorted(auto), "suppressed": sorted(suppressed), "trades": {k: sorted(v) for k, v in trades.items()}}
+    return {"day": sorted(day), "auto": sorted(auto), "details": details, "suppressed": sorted(suppressed), "trades": {k: sorted(v) for k, v in trades.items()}}
 
 
 def card_themes(user_id: str, date, mode, symbol) -> dict:

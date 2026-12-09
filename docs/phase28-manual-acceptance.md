@@ -272,4 +272,13 @@ Sprint 29 is backend only, so there is nothing to click yet. Checks for now:
 - [ ] After `python scripts/setup-dynamodb-tables.py` the tables `TradeReviewThemes` and `TradeReviewLinks` (with `UserDateIndex`) exist on the real database copy.
 - [ ] Deleting a session still works (the cascade now also removes that session's trade themes).
 
+Sprint 30 (automatic themes, still no screen; read the `TradeReviewLinks` table or `GET /api/review/card?date=&mode=&symbol=`):
+- [ ] Open the Analysis card of a day where one trade took the day from about +3% to about -6% (BAN 12%): `sys:bad_trade_swing` is on that card, with its text.
+- [ ] A day with 6 or more trades and fewer than 25% winners has `sys:low_win_rate`; a day with 5 trades does not.
+- [ ] A day whose P&L (even open, even if it recovered) reached your BAN limit has `sys:crossed_ban`; a day whose highest P&L reached Max Win has `sys:crossed_max_win`.
+- [ ] The themes appear even when the day's trades are not all labelled yet.
+- [ ] Remove one through `POST /api/review/day` (`remove`), then open the day again: it does not come back.
+- [ ] `python scripts/backfill-review-themes.py --email you@example.com --from <date> --to <date>` lists the cards; with `--apply --backend-stopped` it writes them; a second run says "Nothing to do".
+- [ ] Practice sessions never get automatic themes. `reset-sessions.py` leaves no theme of a deleted session behind.
+
 The screens (Sprints 31 to 33) will add their own checks here.

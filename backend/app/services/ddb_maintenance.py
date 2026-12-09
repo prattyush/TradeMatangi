@@ -428,6 +428,18 @@ def restart_extras(client, user, selected, all_rows):
                 sort_key = native(item)["date"]
                 if sort_key == f"{day}#{kind}" or sort_key.startswith(f"{day}#{kind}#"):
                     changes.append({"table": "DayScores", "before": item, "after": None})
+    if "TradeReviewLinks" in available:
+        # Review themes (Phase 28): the themes put on the deleted sessions' trades go with them. On a day card left with no session the
+        # automatic and suppressed day themes go too (the day starts again); the trader's own day themes stay, like a day's Notes.
+        cards = {(native(r).get("session_type", "sim"), native(r)["date"], str(native(r).get("symbol") or "").strip()) for r in selected}
+        for item in query(client, "TradeReviewLinks", "user_id", user):
+            row = native(item)
+            if row.get("scope") == "T":
+                if row.get("session_id") in gone:
+                    changes.append({"table": "TradeReviewLinks", "before": item, "after": None})
+            elif row.get("source") in ("auto", "suppressed") and (row.get("mode"), row.get("date"), row.get("symbol")) in cards:
+                if not any(r.get("session_type", "sim") == row["mode"] and r["date"] == row["date"] and str(r.get("symbol") or "").strip() == row["symbol"] for r in kept):
+                    changes.append({"table": "TradeReviewLinks", "before": item, "after": None})
     return changes, sim_dates
 
 
