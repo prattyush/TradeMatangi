@@ -1,3 +1,52 @@
+### Trade Review
+
+The main intention of this requirement, to review specific trades, or behaviors to kind of mentally train. They may 3 months old, or yesterday. For example:- 
+a) Reviewing days when user was overconfident due to multiple days win and resulted in a big loss day due to very bad trades.
+b) Days, when user struggled in one particular case, like surprises bar, where user took a trade and refused to exit with loss and kept averaging resulting in big loss day. 
+c) Or it can group of trades, for a specific day. Let's say one of the days was trading range day with lot of breakout's failure, a weak point of user, where user showed time and again failed multiple trades.
+d) A good day when user traded really well, can be used to bring confidence up.
+
+It is good to review of go through these trades at a glance.
+
+#### Day Level
+These tags can be added by user, user would be adding tags at day level, free form text like strategy and cateory user can add new ones, and then while viewing user can filter them.
+
+Question is now how to show it.
+Either we can show this in Analysis itself, with a filter for these types of tags, when selected, only those days which have this tag will showed and user, and user can browse them.
+The filtering should be multi select.
+
+Another option to have a separate Review option like summary. Or can it be summary.
+
+Some daily tags can be system generated, feel free to choose names of the tag:-
+1) One Bad trade results in big loss taking from positive to max negative.
+2) Days which have at least 6 trades and have winning % of less than 25%, basically, days users loses 75% of trades.
+3) Days when user cross BAN max Negative.
+4) Days when user crosses MAX WIN, this should be stored, milestone per trading day if mentioned.
+
+
+#### Group Of Trades
+Here can mention the tags at trade level. And then if tag is selected all trades for a specific day which have this tag is shown.
+This can be used to show lets say All trades which user took or couldn't handle due to a surprise bar, and did mistakes due to it.
+
+
+
+Questions is should the group level trades or day level tags have the same view ?
+Given the idea is same, user reviewing specific types of trades or days. Yes it should be, but if a day level tag is selected, all trades in that day is shown. However, for group of trades tags, only those trades are shown. One way system can handle it when a day level tag is mentioned, add same tags to all trades and each trade can also have their individual tags. Then one filtering mechanism works for both cases. 
+
+Multiple Tags
+One day can have multiple tags similarly one trade can be part of different group of tags.
+
+Feel free to choose a better name, tag is kind of becoming overloaded. Feel free to choose a better name.
+
+
+### Deep Dive Multiple Setups
+
+Basically, lets say if a certain strategy of setup is occurring multiple times in a day. To mark tags for that option. Can you support the cases, feel free to choose UI how to show it, just need to mention the tags multiple combinations. One way to think of tags for each setup, so set of tags mentioning there are valid or not for one setup, then go to next setup, then again value to the tags. If we do such a way then the percentages calculated would be valid, seems like this is better than just counter.
+
+
+### Deep Dive View
+Can you add a view screen for deep dive, where user can see one day and then next, read only with tags overall percentags and that day marked. It can be next, prev style. Just want a simple deep dive which are marked vieweing them. Or we can view them in pattern library as well, open to discussion.
+
 ### Guardrail Addition
 
 Just adding another guardrail to the list.
@@ -337,3 +386,25 @@ Acceptance: sections J to N of `docs/phase28-manual-acceptance.md`.
 ## Status of Sprints 23 to 25 (2026-12-09)
 
 Merged to `dev`: Sprint 23 #993, Sprint 24 #994, Sprint 25 #995. Full backend suite on the throwaway DynamoDB Local (port 8001): 4203 passed, 0 failed. Still open: the owner's acceptance (sections S, T, U of `docs/phase28-manual-acceptance.md`), a Windows rebuild, and the replay, paper, real try before any of it goes to `preprod`. Not built: a Playwright spec for the Guards dropdown and a browser visual check. Architecture notes: `docs/architecture-backend.md` (`guardrail_service`, `routers/guardrails.py`) and `docs/architecture-frontend.md` (Per-chart Guards dropdown).
+
+## Trade Review, Deep Dive Multiple Setups and Deep Dive View: decisions (owner, 2026-12-09; Sprints 26 to 33)
+
+Full plan: the sprint list below. These are Phase 28 sprints, not a new phase. None of it touches order paths; the only change near real-trading code is `max_win_pct` added to the session's guardrail limit snapshot at create (Sprint 29), **dev only until the owner's real-session try**.
+
+### Deep Dive Multiple Setups (Sprints 26, 27)
+- A day can hold several setups of one strategy on the same symbol and side. The user flags the count on the calendar, then steps through each setup marking its tags Valid / Not valid. One setup can have several Entry marks (several entry points stay inside one setup). The chart shows every setup's marks together, the current one highlighted.
+- Storage: each setup is its own `DeepDiveSetups` row. The sort key keeps `...#date#symbol#side` for setup 1 (every existing row) and adds `#<n>` for n >= 2. `n` is given at creation (max + 1), never reused or renumbered. Percentages and Group are per row, so they are per setup with no formula change. No migration.
+- Practice offers a day by its earliest setup; its review assigns trades to the nearest setup by entry time.
+
+### Deep Dive View (Sprint 28)
+- A **View** button next to **Open** on the All Deep Dives list opens a read-only screen: one marked setup at a time with Prev / Next, the strategy's overall tag percentages and that setup's marks. Filters: side and symbol, outcome and strength, and a tag's value (Valid / Not valid). No new route.
+
+### Trade Review with Themes (Sprints 29 to 33)
+- Name: **Theme** (one vocabulary for days and trades). A new **Review** screen (Summary / Deck style) on the website, webapp and Windows app; the phone is left for later.
+- A day theme attaches to the day card (date + session type + symbol); a trade theme to `(session_id, round_trip_index)`. A trade's effective themes are its own plus its day's, computed when filtering, never copied. The filter is multi-select with an Any / All switch (default Any).
+- Themes are set in the Label Trades form and from the Day card trades table (tick trades, add a theme; a theme for the whole day from the card header).
+- System themes (suggestions the user can remove from a day or add by hand): `bad_trade_swing` (day peak >= +3% of capital, one trade's loss bigger than that peak, and the day ends at or below 50% of the BAN limit as a loss), `low_win_rate` (at least 6 round trips, win % below 25), `crossed_ban` (worst P&L reached the BAN limit), `crossed_max_win` (day peak P&L reached Max Win %). Practice sessions are excluded.
+- Tables: `TradeReviewThemes` (user vocabulary, archive only) and `TradeReviewLinks` (inverted index, SK `<theme_id>#<date>#<mode>#<symbol>#<scope>`, source manual / auto / suppressed, GSI `UserDateIndex`). Auto themes are written when the day score is computed; a backfill script covers history.
+
+### Sprints
+S26 Deep Dive setups backend and model, S27 Deep Dive setups UI, S28 Deep Dive View, S29 Review backend and the Max Win snapshot, S30 auto themes and backfill script, S31 theme editing on the card and Label Trades form, S32 Review screen on website and webapp, S33 Windows app Review view. Acceptance sections V (setups), W (View), X (Review) in `docs/phase28-manual-acceptance.md`.
