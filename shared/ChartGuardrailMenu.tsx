@@ -5,8 +5,14 @@ export type ChartGuardrailKey = 'CE' | 'PE' | 'UL'
 export type AveragingMode = 'block' | 'cap'
 
 /** What the backend reports per session (`chart_guardrails`): the guardrails switched on, keyed by chart. */
+export type BarLockWant = 'bull' | 'bear'
+export const BAR_LOCK_INTERVAL_OPTIONS = [3, 5, 15] as const
+export interface BarLock { want: BarLockWant; interval_secs: number; armed_at?: number }
+
 export interface ChartGuardrailsState {
   averaging?: Partial<Record<ChartGuardrailKey, { mode: AveragingMode }>>
+  /** Charts locked until a bar of the chosen colour closes on them (an underlying lock holds back every instrument). */
+  bar_locks?: Partial<Record<ChartGuardrailKey, BarLock>>
 }
 
 /** The chart a pane is: CE or PE on an options pane, the underlying otherwise. */
@@ -25,6 +31,13 @@ export const AVERAGING_MODE_LABEL: Record<AveragingMode, string> = {
   cap: 'Trim adds in loss to the first entry size',
 }
 
+export const BAR_LOCK_HINT = 'Refuses new entries until a bar of the chosen colour closes on this chart. A bar counts only when its body is at least 20% of its high to low; a smaller body is a doji and does not count. It cannot be switched off: only its bar lifts it.'
+export const UNDERLYING_LOCK_HINT = 'The underlying chart locks every instrument until its bar closes.'
+
+export function barLockLabel(lock: BarLock): string {
+  return `Waiting for a ${lock.want} bar (${Math.round(lock.interval_secs / 60)} min)`
+}
+
 interface Props {
   chart: ChartGuardrailKey
   /** An options session: the underlying chart then has no BAN Averaging. */
@@ -32,21 +45,26 @@ interface Props {
   state: ChartGuardrailsState
   /** Switch BAN Averaging on or off for this chart; the host sends it to the backend and passes the confirmed state back. */
   onSetAveraging: (enabled: boolean, mode: AveragingMode) => void | Promise<void>
+  /** Lock this chart until a bar of `want` closes on a `intervalMin`-minute candle. There is no way to take a lock off. */
+  onArmBarLock: (want: BarLockWant, intervalMin: number) => void | Promise<void>
   disabled?: boolean
 }
 
 /** A dropdown beside a chart's Maximize button for the guardrails that belong to that chart (Phase 28), so the right-click menu stays
  * short. It only reports what was asked; the host calls the backend and handles a refusal. */
-export default function ChartGuardrailMenu({ chart, optionsSession, state, onSetAveraging, disabled = false }: Props) {
+export default function ChartGuardrailMenu({ chart, optionsSession, state, onSetAveraging, onArmBarLock, disabled = false }: Props) {
   const [open, setOpen] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
   const [busy, setBusy] = useState(false)
   const [draftMode, setDraftMode] = useState<AveragingMode>('block')
+  const [draftWant, setDraftWant] = useState<BarLockWant>('bear')
+  const [draftInterval, setDraftInterval] = useState<number>(3)
+  const [confirmLock, setConfirmLock] = useState(false)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
-    const close = () => { setOpen(false); setConfirmOff(false) }
+    const close = () => { setOpen(false); setConfirmOff(false); setConfirmLock(false) }
     const onDown = (event: MouseEvent) => { if (root.current && !root.current.contains(event.target as Node)) close() }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     document.addEventListener('mousedown', onDown)
@@ -58,12 +76,13 @@ export default function ChartGuardrailMenu({ chart, optionsSession, state, onSet
   const averaging = state.averaging?.[chart]
   const averagingOn = Boolean(averaging)
   const mode: AveragingMode = averaging?.mode ?? draftMode
-  const activeCount = averagingOn ? 1 : 0
-  if (!showAveraging) return null
+  const ownLock = state.bar_locks?.[chart]
+  const underlyingLock = chart === 'UL' ? undefined : state.bar_locks?.UL
+  const activeCount = (averagingOn ? 1 : 0) + (ownLock ? 1 : 0) + (underlyingLock ? 1 : 0)
 
   const run = async (action: () => void | Promise<void>) => {
     setBusy(true)
-    try { await action() } finally { setBusy(false); setConfirmOff(false) }
+    try { await action() } finally { setBusy(false); setConfirmOff(false); setConfirmLock(false) }
   }
 
   return (
@@ -86,6 +105,7 @@ export default function ChartGuardrailMenu({ chart, optionsSession, state, onSet
           <div style={{ padding: '2px 8px 4px', fontSize: 10, color: '#8b949e', textTransform: 'uppercase', letterSpacing: 0.5 }}>
             {chart === 'UL' ? 'Underlying chart' : `${chart} chart`}
           </div>
+          {showAveraging && <>
           <label
             role="menuitemcheckbox" aria-checked={averagingOn} title={AVERAGING_HINT}
             style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderRadius: 4, cursor: busy ? 'default' : 'pointer', color: '#e6edf3', fontSize: 12 }}
@@ -116,8 +136,37 @@ export default function ChartGuardrailMenu({ chart, optionsSession, state, onSet
               <button type="button" onClick={() => setConfirmOff(false)} style={{ fontSize: 11, cursor: 'pointer' }}>Keep on</button>
             </div>
           )}
+          </>}
+          <div style={{ borderTop: showAveraging ? '1px solid #21262d' : undefined, marginTop: showAveraging ? 4 : 0, padding: '6px 8px', fontSize: 12 }} data-testid={`chart-guardrail-barlock-${chart}`}>
+            <div style={{ color: '#e6edf3', marginBottom: 4 }} title={BAR_LOCK_HINT}>Wait for a bull or bear bar</div>
+            {ownLock ? (
+              <div style={{ color: '#f85149', fontSize: 11 }} data-testid={`chart-guardrail-barlock-active-${chart}`}>{barLockLabel(ownLock)}. Entries on {chart === 'UL' ? 'every chart' : 'this chart'} are refused until it closes.</div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <select value={draftWant} onChange={event => setDraftWant(event.target.value === 'bull' ? 'bull' : 'bear')} disabled={busy} aria-label="Bar colour" data-testid={`chart-guardrail-barlock-want-${chart}`} style={{ fontSize: 11 }}>
+                    <option value="bear">Bear bar</option>
+                    <option value="bull">Bull bar</option>
+                  </select>
+                  <select value={draftInterval} onChange={event => setDraftInterval(Number(event.target.value))} disabled={busy} aria-label="Candle interval" data-testid={`chart-guardrail-barlock-interval-${chart}`} style={{ fontSize: 11 }}>
+                    {BAR_LOCK_INTERVAL_OPTIONS.map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                  </select>
+                  <button type="button" disabled={busy} onClick={() => setConfirmLock(true)} style={{ fontSize: 11, cursor: 'pointer' }} data-testid={`chart-guardrail-barlock-arm-${chart}`}>Lock</button>
+                </div>
+                {confirmLock && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 6, fontSize: 11, color: '#f0883e', flexWrap: 'wrap' }}>
+                    Lock {chart === 'UL' ? 'every instrument' : `${chart} entries`} until a {draftWant} {draftInterval}-min bar closes? You cannot undo this.
+                    <button type="button" onClick={() => void run(() => onArmBarLock(draftWant, draftInterval))} style={{ fontSize: 11, cursor: 'pointer' }} data-testid={`chart-guardrail-barlock-confirm-${chart}`}>Lock</button>
+                    <button type="button" onClick={() => setConfirmLock(false)} style={{ fontSize: 11, cursor: 'pointer' }}>Cancel</button>
+                  </div>
+                )}
+              </>
+            )}
+            {underlyingLock && !ownLock && <div style={{ color: '#f85149', fontSize: 11, marginTop: 4 }} title={UNDERLYING_LOCK_HINT}>Underlying locked: {barLockLabel(underlyingLock)}</div>}
+            <div style={{ color: '#8b949e', fontSize: 10, marginTop: 4 }}>A bar counts only if its body is at least 20% of its high to low; a smaller body is a doji.</div>
+          </div>
           <div style={{ borderTop: '1px solid #21262d', marginTop: 4, padding: '5px 8px 2px', fontSize: 10, color: '#8b949e' }}>
-            Applies to this session only. BAN Averaging cannot be switched off, or change mode, while a position is open on this chart.
+            Applies to this session only. A bar lock cannot be taken off; BAN Averaging cannot be switched off, or change mode, while a position is open on this chart.
           </div>
         </div>
       )}

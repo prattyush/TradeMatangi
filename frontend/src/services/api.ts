@@ -2240,6 +2240,20 @@ const api = {
     return (await res.json()).chart_guardrails
   },
 
+  /** Lock one chart until a bar of `want` closes on a `intervalMin`-minute candle (there is no way to remove it). Returns the per-chart guardrail state. */
+  async armBarLock(session_id: string, right: 'CE' | 'PE' | 'UL', want: 'bull' | 'bear', intervalMin: number): Promise<import('../../../shared/ChartGuardrailMenu').ChartGuardrailsState> {
+    const res = await fetch(`${BACKEND_URL}/api/guardrails/bar-lock`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ..._authHeaders() },
+      body: JSON.stringify({ session_id, right, want, interval_secs: intervalMin * 60 }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(typeof data.detail === 'string' ? data.detail : `Bar lock failed: ${res.status}`)
+    }
+    return (await res.json()).chart_guardrails
+  },
+
   /** Draw the Block Rectangle: refuse orders until a bar on the drawn chart closes outside the box. Replaces the previous box. */
   async setBlockRect(session_id: string, body: { right: 'CE' | 'PE' | null; strike: number | null; expiry: string | null; price_min: number; price_max: number; interval_secs: number }): Promise<BlockRect> {
     const res = await fetch(`${BACKEND_URL}/api/guardrails/block-rect`, {

@@ -55,7 +55,7 @@ import WalletWidget from './components/WalletWidget'
 import SessionSwitcher from './components/SessionSwitcher'
 import GuardRailPopup from './components/GuardRailPopup'
 import GuardrailMenu from '../../shared/GuardrailMenu'
-import ChartGuardrailMenu, { chartGuardrailKey, type AveragingMode, type ChartGuardrailKey, type ChartGuardrailsState } from '../../shared/ChartGuardrailMenu'
+import ChartGuardrailMenu, { chartGuardrailKey, type AveragingMode, type BarLockWant, type ChartGuardrailKey, type ChartGuardrailsState } from '../../shared/ChartGuardrailMenu'
 import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import SettingsModal, { loadFundsRatios, loadTargetDeviationPct, loadBrokeragePerOrder, loadStrategyIntervalSecs, loadAutostopTriggerType, loadAutostopDeviationPct, loadHistoricalDays, loadBreakevenMode, loadTargetProfitBufferTicks, loadAggrSlOnlyInProfit, loadAutoStartEventSnapshots, loadStepwiseLabelingPopupEnabled, loadLabelingModeByType, loadTradingRocRatioMode, FundsRatios, SizingMode, RiskRatios, QuantityTiers, GuardRailSettingsLocal, loadSizingMode, loadRiskRatios, loadQuantityTiers, loadDefaultSlPct } from './components/SettingsModal'
 import { StrategyResponse, StartStrategyRequest, OpenOptionContract, BrokerOrder } from './services/api'
@@ -1532,6 +1532,10 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       setGuardrailPopup(null)
     } else if (!isActiveSessionEvent && event.type !== 'bar_paused') {
       return
+    } else if (event.type === 'bar_lock_lifted') {
+      const chart = String(event.chart) as ChartGuardrailKey
+      setChartGuardrails(current => { const { [chart]: _lifted, ...rest } = current.bar_locks ?? {}; return { ...current, bar_locks: rest } })
+      flashMessage(`Bar lock lifted: a ${String(event.want)} ${Math.round(Number(event.interval_secs) / 60)}-min bar closed${chart === 'UL' ? ' on the underlying' : ` on ${chart}`}. Entries are open again.`, 'success', 'Guardrails')
     } else if (event.type === 'block_rect_lifted') {
       setBlockRect(null)
       flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails')
@@ -2001,6 +2005,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     try { setChartGuardrails(await api.setChartAveraging(sim.sessionId, chart, enabled, mode)) } catch (e) { flashError(e, 'Guardrails') }
   }
 
+  const armChartBarLock = async (chart: ChartGuardrailKey, want: BarLockWant, intervalMin: number) => {
+    if (!sim.sessionId) return
+    try {
+      setChartGuardrails(await api.armBarLock(sim.sessionId, chart, want, intervalMin))
+      flashMessage(`Bar lock on: new ${chart === 'UL' ? '' : `${chart} `}entries are refused until a ${want} ${intervalMin}-min bar closes${chart === 'UL' ? ' on the underlying' : ''}.`, 'warning', 'Guardrails')
+    } catch (e) { flashError(e, 'Guardrails') }
+  }
+
   const renderPane = (pane: PaneConfig, height: number, style?: React.CSSProperties) => {
     const isMaximized = maximizedPaneId === pane.id
     const paneIndex = panes.findIndex(p => p.id === pane.id)
@@ -2126,6 +2138,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
               optionsSession={sim.sessionInstrumentType === 'options'}
               state={chartGuardrails}
               onSetAveraging={(enabled, mode) => setChartAveraging(chartGuardrailKey(pane.type === 'options' ? pane.right : null), enabled, mode)}
+              onArmBarLock={(want, intervalMin) => armChartBarLock(chartGuardrailKey(pane.type === 'options' ? pane.right : null), want, intervalMin)}
             />
           ) : undefined}
           swapTargets={swapTargets.length > 0 ? swapTargets : undefined}

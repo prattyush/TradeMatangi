@@ -328,6 +328,9 @@ class SimulationSession:
     _blockrect_tracker: dict = field(default_factory=dict, init=False, repr=False)
     # Per-chart guardrails (Phase 28 S24+): BAN Averaging {"CE"|"PE"|"UL": {"mode": "block"|"cap"}}; saved on the Sessions row
     chart_averaging: dict = field(default_factory=dict)
+    # Bar lock (Phase 28 S25): {"CE"|"PE"|"UL": {"want": "bull"|"bear", "interval_secs", "armed_at"}}; the bars are followed in _barlock_tracker
+    chart_bar_locks: dict = field(default_factory=dict)
+    _barlock_tracker: dict = field(default_factory=dict, init=False, repr=False)
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 
@@ -456,7 +459,7 @@ def _upsert_session_to_db(session: SimulationSession, *, strict: bool = False) -
         rect = getattr(session, "block_rect", None)
         if isinstance(rect, dict):
             item["block_rect"] = {k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in rect.items() if v is not None}
-        if getattr(session, "chart_averaging", None):
+        if getattr(session, "chart_averaging", None) or getattr(session, "chart_bar_locks", None):
             from app.services.guardrail_service import chart_guardrails_record
             item["chart_guardrails"] = chart_guardrails_record(session)
         if session.session_type == "real" and getattr(session, "real_day_allocation_pct", None) is not None:
@@ -1381,8 +1384,9 @@ def _emit_tick_and_check_orders(
         logger.warning("strategy eval error for session %s: %s", session.session_id, exc)
 
     # Block Rectangle: watch the drawn chart's bar closes (a no-op unless a box is active)
-    from app.services.guardrail_service import on_block_rect_tick
+    from app.services.guardrail_service import on_bar_lock_tick, on_block_rect_tick
     on_block_rect_tick(session, tick, tick_right)
+    on_bar_lock_tick(session, tick, tick_right)
 
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:
@@ -1482,8 +1486,9 @@ async def _run_session(session: SimulationSession) -> None:
                         bar_o_ds = bar_h_ds = bar_l_ds = bar_c_ds = None
                         bar_o_ce = bar_h_ce = bar_l_ce = bar_c_ce = None
                         bar_o_pe = bar_h_pe = bar_l_pe = bar_c_pe = None
-                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
                         on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1594,8 +1599,9 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_so = bar_h_so = bar_l_so = bar_c_so = None
-                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
                         on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1655,8 +1661,9 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_eq = bar_h_eq = bar_l_eq = bar_c_eq = None
-                        from app.services.guardrail_service import on_block_rect_bar_paused
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
                         on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -2727,8 +2734,9 @@ async def _emit_tick_and_check_orders_real(
     except Exception as exc:
         logger.warning("strategy eval error for real session %s: %s", session.session_id, exc)
 
-    from app.services.guardrail_service import on_block_rect_tick
+    from app.services.guardrail_service import on_bar_lock_tick, on_block_rect_tick
     on_block_rect_tick(session, tick, tick_right)
+    on_bar_lock_tick(session, tick, tick_right)
 
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:

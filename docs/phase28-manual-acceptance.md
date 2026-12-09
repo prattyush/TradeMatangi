@@ -228,3 +228,14 @@ Replay or Stepwise first, then Paper. Use an options session with a CE and a PE 
 6. Choose **Trim adds in loss to the first entry size**: buy CE 4 lots, let it fall, try to buy 10 more: 4 are bought (the order shows the reduced size). While in profit the full 10 is bought. Changing the mode with a position open is refused.
 7. Reload the page / resume the session: the Guards button is red with (1) and the guardrail still applies.
 8. Windows app (after a rebuild): the same on a tile.
+
+## U. Bull / bear bar lock (Sprint 25; real-trading order paths and screens, dev only; the Windows app needs a rebuild)
+Replay or Stepwise first, then Paper. An options session with CE, PE and the Underlying chart.
+1. Underlying chart > Guards > **Wait for a bull or bear bar**: choose Bear, 5 min, **Lock**, confirm. The Guards button turns red. Try a CE entry and a PE entry: both are refused with "Waiting for a Bar · waiting for a bear bar on the 5-min Underlying chart". The CE and PE Guards menus show "Underlying locked: Waiting for a bear bar (5 min)".
+2. Exits, a stoploss, Flatten and cancels still work while locked.
+3. Let a bull bar and a doji (a small body, under 20% of its high to low) close on the Underlying: still locked. When a **bear** bar with a body of at least 20% of its range closes (judged when the next bar starts), you get "Bar lock lifted", the buttons go back to normal and entries are accepted.
+4. The bar that was forming when you pressed Lock does not lift it, even if it ends up a bear bar.
+5. Lock only the CE chart (Bull, 3 min): CE entries are refused, PE entries are accepted. There is no way to take the lock off; the menu only shows "Waiting for a bull bar (3 min)".
+6. A second lock on the same chart is refused (it shows the existing one). Reload / resume the session: the lock is still on.
+7. Stepwise: with 3-minute steps, a 15-minute lock is judged only at the step that ends the 15-minute bar.
+8. Windows app (after a rebuild): the same from a tile's Guards button.
