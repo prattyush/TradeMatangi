@@ -544,6 +544,43 @@ TABLES = [
         "BillingMode": "PAY_PER_REQUEST",
     },
     {
+        # Phase 28 Trade Review: the trader's themes (never deleted, only archived) and the inverted index of themes on day cards and trades.
+        "TableName": "TradeReviewThemes",
+        "KeySchema": [
+            {"AttributeName": "user_id", "KeyType": "HASH"},
+            {"AttributeName": "theme_id", "KeyType": "RANGE"},
+        ],
+        "AttributeDefinitions": [
+            {"AttributeName": "user_id", "AttributeType": "S"},
+            {"AttributeName": "theme_id", "AttributeType": "S"},
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+    },
+    {
+        # link_key = <theme_id>#<date>#<mode>#<symbol>#<scope> (a search is one Query); date_key = <date>#<mode>#<symbol>#<scope> (a card's themes).
+        "TableName": "TradeReviewLinks",
+        "KeySchema": [
+            {"AttributeName": "user_id", "KeyType": "HASH"},
+            {"AttributeName": "link_key", "KeyType": "RANGE"},
+        ],
+        "AttributeDefinitions": [
+            {"AttributeName": "user_id", "AttributeType": "S"},
+            {"AttributeName": "link_key", "AttributeType": "S"},
+            {"AttributeName": "date_key", "AttributeType": "S"},
+        ],
+        "GlobalSecondaryIndexes": [
+            {
+                "IndexName": "UserDateIndex",
+                "KeySchema": [
+                    {"AttributeName": "user_id", "KeyType": "HASH"},
+                    {"AttributeName": "date_key", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+    },
+    {
         "TableName": "DayTodos",
         "KeySchema": [
             {"AttributeName": "user_id", "KeyType": "HASH"},

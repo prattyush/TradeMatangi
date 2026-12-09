@@ -226,6 +226,14 @@ def test_a_session_without_a_saved_limit_uses_the_fixed_legacy_limit():
     assert svc.LEGACY_GUARDRAIL_LIMIT_PCT == 12.0
 
 
+def test_the_max_win_percent_is_saved_with_the_session_or_estimated_from_the_setting():
+    assert svc.session_max_win({"guardrail_limit_snapshot": {"ban_capital_pct": 8, "max_win_pct": Decimal("6.5")}}) == (6.5, "saved")
+    older = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5")}}  # created before the Max Win percent was saved
+    assert svc.session_max_win(older, current=7.0) == (7.0, "estimated")
+    assert svc.session_max_win({}, current=None) == (10.0, "estimated")
+    assert svc.session_max_win({"guardrail_limit_snapshot": {"max_win_pct": Decimal("0")}}, current=9) == (9.0, "estimated")
+
+
 @pytest.fixture
 def database(behavior_database, monkeypatch):
     monkeypatch.setattr(svc, "_ENSURED", False)
@@ -427,9 +435,9 @@ def test_api_and_desktop_routes_are_owner_only_and_read_only(database, monkeypat
 def test_the_snapshot_reads_the_users_limit_and_never_raises(monkeypatch):
     from app.services import guardrail_service, user_settings_service
     monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {"guardrail_ban_capital_pct": 8.0, "guardrail_ban_enabled": True})
-    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 8.0, "ban_enabled": True}
-    monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {})
-    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 10.0, "ban_enabled": False}
+    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 8.0, "ban_enabled": True, "max_win_pct": 10.0}
+    monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {"pnl_max_win_pct": 7.5})
+    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 10.0, "ban_enabled": False, "max_win_pct": 7.5}
     def boom(user): raise RuntimeError("no settings table")
     monkeypatch.setattr(user_settings_service, "get_settings", boom)
     assert guardrail_service.guardrail_limit_snapshot("alice") is None
@@ -446,10 +454,10 @@ def test_the_snapshot_is_written_with_the_session_and_read_back_on_resume(monkey
     monkeypatch.setattr("app.services.db.get_dynamodb_resource", lambda: SimpleNamespace(Table=lambda name: table))
     session = sim.SimulationSession(session_id="x1", symbol="NIFTY", date="2026-11-16", start_time="09:15:00", speed=1.0)
     session.user_id = "alice"
-    session.guardrail_limit_snapshot = {"ban_capital_pct": 8.0, "ban_enabled": True}
+    session.guardrail_limit_snapshot = {"ban_capital_pct": 8.0, "ban_enabled": True, "max_win_pct": 6.0}
     sim._upsert_session_to_db(session)
     saved = table.items[-1]["guardrail_limit_snapshot"]
-    assert saved == {"ban_capital_pct": Decimal("8.0"), "ban_enabled": True}
+    assert saved == {"ban_capital_pct": Decimal("8.0"), "ban_enabled": True, "max_win_pct": Decimal("6.0")}
     # a session without a snapshot (created before this change) writes no such field
     older = sim.SimulationSession(session_id="x2", symbol="NIFTY", date="2026-11-16", start_time="09:15:00", speed=1.0)
     older.user_id = "alice"
@@ -460,7 +468,9 @@ def test_the_snapshot_is_written_with_the_session_and_read_back_on_resume(monkey
 def test_a_resumed_session_reads_its_saved_limit_back_and_keeps_writing_it(monkeypatch):
     from app.services import simulation as sim
     row = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5"), "ban_enabled": True}}
-    assert sim.limit_snapshot_from_record(row) == {"ban_capital_pct": 8.5, "ban_enabled": True}
+    assert sim.limit_snapshot_from_record(row) == {"ban_capital_pct": 8.5, "ban_enabled": True}  # a session from before Phase 28 has no Max Win percent
+    with_win = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5"), "ban_enabled": True, "max_win_pct": Decimal("6")}}
+    assert sim.limit_snapshot_from_record(with_win) == {"ban_capital_pct": 8.5, "ban_enabled": True, "max_win_pct": 6.0}
     assert sim.limit_snapshot_from_record({}) is None
     assert sim.limit_snapshot_from_record({"guardrail_limit_snapshot": "junk"}) is None
     assert sim.limit_snapshot_from_record({"guardrail_limit_snapshot": {"ban_capital_pct": "x"}}) is None
