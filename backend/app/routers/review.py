@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.dependencies import get_request_user_id
 from app.services import review_theme_service as svc
+from app.services import review_view_service as view
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
@@ -125,3 +126,12 @@ async def get_items(themes: str = Query(..., description="comma separated theme 
     """The day cards and trades that carry the chosen themes (``match`` any or all), newest first."""
     ids = [t for t in themes.split(",") if t.strip()]
     return await _run(svc.search, user_id, [t.strip() for t in ids], match, start_date, end_date, mode, symbol)
+
+
+@router.get("/days")
+async def get_days(themes: str = Query(..., description="comma separated theme ids"), match: Literal["any", "all"] = Query("any"),
+                   start_date: str | None = Query(None), end_date: str | None = Query(None), mode: Mode | None = Query(None),
+                   symbol: str | None = Query(None, max_length=40), user_id: str = Depends(get_request_user_id)):
+    """The Summary cards of the day cards that carry the chosen themes, each with the themes and trades that matched (the Review screen)."""
+    ids = [t.strip() for t in themes.split(",") if t.strip()]
+    return await _run(view.review_days, user_id, ids, match, start_date, end_date, mode, symbol)

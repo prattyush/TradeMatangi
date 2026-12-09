@@ -27,6 +27,7 @@ import TradeWalkthrough from './walkthrough/TradeWalkthrough'
 import TradeWhatIf from './whatif/TradeWhatIf'
 import StatsModal from './StatsModal'
 import SummaryModal from './summary/SummaryModal'
+import ReviewModal from './review/ReviewModal'
 import LabelProgressBadge from './labeling/LabelProgressBadge'
 import PatternVsTradeComparison from './PatternVsTradeComparison'
 import AnalysisPracticeReview from '../practice/ui/AnalysisPracticeReview'
@@ -597,6 +598,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   const [hasSearched, setHasSearched] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
 
   const searchGeneration = useRef(0)
   const swingDrafts = useRef(
@@ -809,6 +811,17 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           >
             🧾 Summary
           </button>}
+          {environment.review && <button
+            onClick={() => {if(canNavigate())setReviewOpen(true)}}
+            style={{
+              background: '#21262d', border: '1px solid #30363d',
+              color: '#d2a8ff', borderRadius: 6,
+              padding: '5px 16px', fontSize: 13,
+              cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            🏷 Review
+          </button>}
 
           {hasSearched && groups.length > 0 && (
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 20 }}>
@@ -872,6 +885,14 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           defaultEndDate={endDate}
           defaultInstrumentType={instrumentType}
           defaultSessionType={sessionType}
+        />
+      )}
+
+      {reviewOpen && (
+        <ReviewModal
+          onClose={() => { setReviewOpen(false); reviewIndex.reload() }}
+          defaultSymbol=""
+          defaultMode={['sim', 'stepwise', 'paper', 'real'].includes(sessionType) ? sessionType : ''}
         />
       )}
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import DayJourneyChart from '../DayJourneyChart'
 import DayChart from '../notes/DayChart'
 import DayScoreBadge from '../dayScore/DayScoreBadge'
@@ -65,7 +65,7 @@ export function DayCharts({ day }: { day: SummaryDay }) {
 }
 
 /** A day as a card of the list: header, journey beside the figures, and the charts when the card is opened. */
-export default function SummaryDayCard({ day, onDeck }: { day: SummaryDay; onDeck?: (key: string) => void }) {
+export default function SummaryDayCard<D extends SummaryDay = SummaryDay>({ day, onDeck, extra }: { day: D; onDeck?: (key: string) => void; /** More under the figures (the Review screen's themes and matching trades). */ extra?: (day: D) => ReactNode }) {
   const [open, setOpen] = useState(false)
   return <article className="sm-card" aria-label={`Summary of ${day.date} ${modeName(day.mode)} ${day.symbol}`} data-testid="summary-card" data-date={day.date} data-key={day.key}>
     <header className="sm-card-head">
@@ -81,6 +81,7 @@ export default function SummaryDayCard({ day, onDeck }: { day: SummaryDay; onDec
       <DayFigures day={day} />
       <DayJourneys day={day} />
     </div>
+    {extra?.(day)}
     {open && <DayCharts day={day} />}
   </article>
 }

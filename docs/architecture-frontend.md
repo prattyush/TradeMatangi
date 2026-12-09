@@ -597,3 +597,6 @@ A day, symbol and side can hold several setups of the strategy (`setup_no`, 1 wh
 
 ### Review themes in Analysis (Phase 28 Sprint 31)
 `shared/analysis/review/`: `types.ts`, `source.ts` (`createReviewSource(request)`, transport-agnostic like `notes/source.ts`), `model.ts`, `useCardThemes` (one card's themes and the changes to them: every change goes to the server and the card is replaced by its answer), `useReviewIndex` (the names shown on the collapsed cards), `ThemePicker` (chips and an add box), `DayThemes` (the Trades-tab panel). `AnalysisEnvironment.review` is optional: the website and webapp provide it (`frontend/src/services/analysisEnvironment.tsx`), the Windows app and the phone do not yet. `RoundTripLabelForm` takes an optional `themes` prop; `TradeLabeling` supplies it from `useCardThemes` when the card has a Review source.
+
+### The Review screen (Phase 28 Sprint 32)
+`shared/analysis/review/ReviewView` (+ `ReviewModal`, `ThemeFilter`, `ReviewDayExtra`) reuses `summary/SummaryDay` and `SummaryDeck`, which take an optional `extra(day)` render slot under the figures. It reads `environment.review.days(query)`; the Any / All choice and the layout are kept in localStorage per `accountKey`. The website's Analysis header shows the Review button when the host provides the source.
