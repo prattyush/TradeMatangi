@@ -1636,7 +1636,7 @@ async def place_chart_order(session_id: str, intent: ChartOrderIntent, user_id: 
 async def bulk_convert(session_id: str, req: BulkChartConvertRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
     from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    enforce_order_timing(session, exit_edit=True)  # closing orders only, with or without merge
     right, strike, expiry = _target_scope(session, req.right, req.strike, req.expiry)
     closing_orders = _closing_orders(session, right, strike, expiry)
     if not closing_orders:
@@ -1773,8 +1773,8 @@ async def update_strategy_size(session_id: str, strategy_id: str, req: UpdateTar
 @router.patch("/{session_id}/strategies/{strategy_id}/target-profit")
 async def update_target_profit(session_id: str, strategy_id: str, req: UpdateTargetProfitRequest, user_id: str = Depends(get_desktop_user_id)):
     session = _require_session(session_id, user_id)
-    from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    from app.services.guardrail_service import enforce_order_timing, is_exit_strategy
+    enforce_order_timing(session, exit_edit=is_exit_strategy(session_id, strategy_id))
     req.session_id = session_id
     found = strategy_service.update_target_profit(
         session_id, strategy_id, req.target_profit_value, req.target_profit_is_pct
