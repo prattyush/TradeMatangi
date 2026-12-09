@@ -2799,8 +2799,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                   <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, cursor: 'pointer' }}>
                     <input type="checkbox" checked={grTimingExitEdits} onChange={e => setGrTimingExitEdits(e.target.checked)} style={{ cursor: 'pointer', marginTop: 2 }} data-testid="guardrail-timing-exit-edits" />
                     <span style={{ fontSize: 12, color: '#8b949e' }}>
-                      Allow exit edits outside the window: the price or size of a pending exit order (stoploss, target or exit limit) can still be changed at any time.
-                      New positions, new orders, converting an order to market or limit, and strategy changes still wait for the window.
+                      Allow exit actions outside the window: you can still edit, convert (stoploss to limit or market), combine or split pending exit orders,
+                      place a reduce-only exit order, and add or shift exit strategies (target, underlying) at any time. Entries and entry strategies still wait for the window.
                     </span>
                   </label>
                 </div>

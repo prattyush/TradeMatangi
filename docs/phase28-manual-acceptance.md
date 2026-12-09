@@ -209,11 +209,11 @@ Settings > Trading Chart: try Lightweight, then KLine.
 4. Pick Day or Week on a stock chart: VWAP is not offered; back on a minute interval it is.
 
 
-## S. Order timing: allow exit edits (Sprint 23; real-trading order paths, dev only; the Windows app needs a rebuild)
-Replay or Stepwise first, then Paper. Settings > GuardRails > ORDER TIMING: tick Enabled and **Allow exit edits outside the window**, save, start a session.
+## S. Order timing: allow exit actions (Sprints 23 and 34; real-trading order paths, dev only; the Windows app needs a rebuild)
+Replay or Stepwise first, then Paper. Settings > GuardRails > ORDER TIMING: tick Enabled and **Allow exit actions outside the window**, save, start a session.
 1. Buy, place a stoploss inside the window. Outside the window (mid bar) drag the stoploss line, or edit its price or quantity: it is accepted. Also the bulk stoploss move.
-2. Outside the window: a new order, a new stoploss, a new target, **Convert** (stoploss to limit or market) and a strategy start or size change are refused with "Outside Order Window".
-3. Edit an entry (buy) limit order that is still pending, outside the window: it is refused (only exit orders may be edited).
+2. Outside the window (Sprint 34, every exit action is free): **Convert** a stoploss to limit or market, a target to limit; the bulk convert and the **Combine** (merge) of several exit orders; **Split** an exit order; place a new stoploss, target or exit limit that only reduces the position (not larger than it); **add** a TargetProfit, an UnderlyingTargetProfit, an UnderlyingStoploss, a BreakEven or another exit strategy; **shift** or resize one. All accepted.
+3. Outside the window, still refused with "Outside Order Window": a buy or sell that opens or adds to a position, a new entry limit, an exit order larger than the position (it would reverse it), converting or editing a pending entry (buy) limit order, and shifting an AutoStop line. An AutoStop can still be armed (it fires at a bar boundary).
 4. Untick the setting and start a new session: an exit edit outside the window is refused like everything else.
 5. With a Block Rectangle active, an exit edit is refused too (the rectangle always applies).
 6. Windows app (after a rebuild): Settings > GuardRails > Order timing has the switch; the same checks hold.

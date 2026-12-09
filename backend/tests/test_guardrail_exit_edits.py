@@ -1,7 +1,7 @@
 """
-Tests for the Order timing "Allow exit edits" setting (Phase 28 Sprint 23): outside the window, the price or quantity of a
-PENDING exit order (a LIMIT, TARGET or STOPLOSS that closes the held position) may still be edited, but no new position can be
-taken and the Block Rectangle still applies. Convert, split, place and the strategy routes keep the window.
+Tests for the Order timing "Allow exit edits" setting (Phase 28 Sprints 23 and 34): outside the window every exit action is free
+(edit, convert, combine, split, place a reduce-only exit order, add or shift an exit strategy) while entries still wait for the
+window, and the Block Rectangle still applies to all of it.
 """
 from __future__ import annotations
 
@@ -135,19 +135,123 @@ class TestRoutes:
         assert resp.status_code == 403
 
     @pytest.mark.parametrize("method,url,body,params", [
+        # Entries and adds still wait for the window.
         ("POST", "/api/orders", {"session_id": SESSION, "side": "BUY", "order_type": "LIMIT", "limit_price": 100.0, "quantity": 10}, None),
+        ("POST", "/api/orders", {"session_id": SESSION, "side": "SELL", "order_type": "STOPLOSS", "trigger_price": 90.0, "quantity": 10}, None),
+        # No such pending exit: nothing to convert, split or shift.
         ("POST", "/api/orders/some-order/convert", {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0}, None),
         ("POST", "/api/orders/some-order/split", {"operation_id": "op-1"}, {"session_id": SESSION}),
-        ("PATCH", "/api/orders/bulk-convert", {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0}, None),
-        ("POST", "/api/strategies/start", {"session_id": SESSION, "strategy_type": "BreakEven"}, None),
         ("PATCH", "/api/strategies/some-id/price", {"session_id": SESSION, "price": 99.0}, None),
         ("PATCH", "/api/strategies/some-id/size", {"session_id": SESSION, "target_profit_size": "half"}, None),
     ])
-    async def test_everything_else_keeps_the_window(self, method, url, body, params):
+    async def test_entries_and_non_exits_keep_the_window(self, method, url, body, params):
         session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
         resp = await _call(method, url, session, body, params=params)
         assert resp.status_code == 403, (url, resp.status_code, resp.text)
         assert resp.json()["detail"].startswith("GUARDRAIL:TIMING:")
+
+    @staticmethod
+    def _not_held(resp):
+        assert not (resp.status_code == 403 and "GUARDRAIL:TIMING" in resp.text), resp.text
+
+    @pytest.mark.parametrize("new_type,price", [("LIMIT", 99.0), ("STOPLOSS", 95.0), ("TARGET", 105.0)])
+    async def test_convert_of_a_pending_exit_passes_the_window(self, clean_orders, new_type, price):  # noqa: F811
+        order = self._seed()
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        with patch("app.services.simulation._is_position_exit", return_value=True):
+            resp = await _call("POST", f"/api/orders/{order.order_id}/convert", session, {"session_id": SESSION, "new_order_type": new_type, "price": price})
+        self._not_held(resp)
+
+    async def test_convert_is_held_when_the_setting_is_off(self, clean_orders):  # noqa: F811
+        order = self._seed()
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=False)
+        with patch("app.services.simulation._is_position_exit", return_value=True):
+            resp = await _call("POST", f"/api/orders/{order.order_id}/convert", session, {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0})
+        assert resp.status_code == 403 and "TIMING" in resp.text
+
+    async def test_convert_of_an_entry_order_is_held(self, clean_orders):  # noqa: F811
+        order = self._seed(side=TradeSide.BUY, order_type=OrderType.LIMIT, is_stoploss=False)
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        with patch("app.services.simulation._is_position_exit", return_value=False):
+            resp = await _call("POST", f"/api/orders/{order.order_id}/convert", session, {"session_id": SESSION, "new_order_type": "TARGET", "price": 99.0})
+        assert resp.status_code == 403 and "TIMING" in resp.text
+
+    @pytest.mark.parametrize("merge", [False, True])
+    async def test_bulk_convert_and_combine_pass_the_window(self, merge):
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        resp = await _call("PATCH", "/api/orders/bulk-convert", session, {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0, "merge": merge})
+        self._not_held(resp)
+        resp = await _call("PATCH", "/api/orders/bulk-update-sl", session, {"session_id": SESSION, "trigger_price": 95.0, "merge": merge})
+        self._not_held(resp)
+
+    async def test_bulk_convert_is_held_when_off(self):
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=False)
+        resp = await _call("PATCH", "/api/orders/bulk-convert", session, {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0})
+        assert resp.status_code == 403
+
+    async def test_split_of_a_pending_exit_passes_the_window(self, clean_orders):  # noqa: F811
+        from app.config import FIXED_USER_ID
+        order = self._seed()
+        order.user_id = FIXED_USER_ID
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        with patch("app.services.simulation._is_position_exit", return_value=True):
+            resp = await _call("POST", f"/api/orders/{order.order_id}/split", session, {"operation_id": "op-1"}, params={"session_id": SESSION})
+        self._not_held(resp)
+
+    @pytest.mark.parametrize("side,order_type,qty,held,expect_held", [
+        ("SELL", "STOPLOSS", 10, _long(10), False),   # a stoploss on the long
+        ("SELL", "LIMIT", 5, _long(10), False),       # a partial exit limit (breakeven exit)
+        ("SELL", "TARGET", 10, _long(10), False),
+        ("BUY", "STOPLOSS", 10, Position(symbol="NIFTY", quantity=10, avg_entry_price=100.0, side="SHORT"), False),
+        ("SELL", "LIMIT", 20, _long(10), True),       # larger than the position: would reverse it
+        ("BUY", "LIMIT", 10, _long(10), True),        # an add
+        ("SELL", "STOPLOSS", 10, FLAT, True),         # no position: a new short
+    ])
+    async def test_new_orders_pass_only_when_they_reduce_the_position(self, side, order_type, qty, held, expect_held):
+        body = {"session_id": SESSION, "side": side, "order_type": order_type, "quantity": qty,
+                "limit_price": 99.0 if order_type == "LIMIT" else None, "trigger_price": 95.0 if order_type != "LIMIT" else None,
+                "is_stoploss": order_type == "STOPLOSS"}
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        with patch("app.services.trading.get_position", return_value=held):
+            from httpx import ASGITransport, AsyncClient
+            from app.main import app
+            with patch("app.routers.orders.sim_svc.get_session", return_value=session), patch("app.routers.orders._wallet_balance_for_session", return_value=1_000_000):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post("/api/orders", json=body)
+        assert (resp.status_code == 403 and "GUARDRAIL:TIMING" in resp.text) is expect_held, resp.text
+
+    @pytest.mark.parametrize("kind", ["BreakEven", "AggressiveStoploss", "TargetProfit", "LockProfit", "RiskFreeTarget", "UnderlyingTargetProfit", "UnderlyingStoploss"])
+    async def test_exit_strategies_can_be_added_outside_the_window(self, kind):
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        resp = await _call("POST", "/api/strategies/start", session, {"session_id": SESSION, "strategy_type": kind})
+        self._not_held(resp)  # a flat book answers 400 "requires an open position", not the window
+
+    async def test_exit_strategy_is_held_when_the_setting_is_off(self):
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=False)
+        resp = await _call("POST", "/api/strategies/start", session, {"session_id": SESSION, "strategy_type": "TargetProfit"})
+        assert resp.status_code == 403 and "TIMING" in resp.text
+
+    async def test_exit_strategy_can_be_shifted_and_resized_but_an_autostop_cannot(self):
+        from types import SimpleNamespace
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        running = [SimpleNamespace(strategy_id="tp1", strategy_type="TargetProfit", metadata={}), SimpleNamespace(strategy_id="us1", strategy_type="UnderlyingStoploss", metadata={}),
+                   SimpleNamespace(strategy_id="as1", strategy_type="AutoStop", metadata={})]
+        with patch("app.services.strategy_service.list_running", return_value=running), \
+             patch("app.services.strategy_service.update_strategy_price", return_value=True), \
+             patch("app.services.strategy_service.update_target_profit_size", return_value=True):
+            for sid in ("tp1", "us1"):
+                self._not_held(await _call("PATCH", f"/api/strategies/{sid}/price", session, {"session_id": SESSION, "price": 99.0}))
+                self._not_held(await _call("PATCH", f"/api/strategies/{sid}/size", session, {"session_id": SESSION, "target_profit_size": "half"}))
+            resp = await _call("PATCH", "/api/strategies/as1/price", session, {"session_id": SESSION, "price": 99.0})
+        assert resp.status_code == 403 and "TIMING" in resp.text
+
+    async def test_the_block_rectangle_still_refuses_an_exit_action(self, clean_orders):  # noqa: F811
+        order = self._seed()
+        session = _route_session(self.mid_bar, guardrail_timing_exit_edits_enabled=True)
+        session.block_rect = {"active": True, "price_min": 0.0, "price_max": 1_000_000.0, "right": None, "interval_secs": 180}
+        with patch("app.services.simulation._is_position_exit", return_value=True):
+            resp = await _call("POST", f"/api/orders/{order.order_id}/convert", session, {"session_id": SESSION, "new_order_type": "LIMIT", "price": 99.0})
+        assert resp.status_code == 403 and "RECTANGLE" in resp.text, resp.text
 
 
 class TestSetting:

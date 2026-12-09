@@ -670,6 +670,44 @@ def is_exit_modification(session: "SimulationSession", order) -> bool:
     return bool(_is_position_exit(session, order))
 
 
+# The strategies that only manage a held position (each refuses to start on a flat book); AutoStop is an entry strategy.
+EXIT_STRATEGY_TYPES = frozenset({"BreakEven", "AggressiveStoploss", "TargetProfit", "LockProfit", "RiskFreeTarget",
+                                 "UnderlyingTargetProfit", "UnderlyingStoploss"})
+
+
+def is_exit_strategy_type(strategy_type) -> bool:
+    return str(getattr(strategy_type, "value", strategy_type)) in EXIT_STRATEGY_TYPES
+
+
+def is_exit_strategy(session_id: str, strategy_id: str) -> bool:
+    """True when the running strategy is an exit strategy (its price, size or target value may be changed with "Allow exit edits")."""
+    from app.services import strategy_service
+    found = next((s for s in strategy_service.list_running(session_id) if s.strategy_id == strategy_id), None)
+    return found is not None and is_exit_strategy_type(found.strategy_type)
+
+
+def is_exit_order_request(session: "SimulationSession", req) -> bool:
+    """True when a new order request only reduces the held position of its exact contract: it sells a long or buys back a short, with
+    an explicit quantity no larger than the position, and no entry sizing or entry stoploss. Never a reversal or an add."""
+    from app.models.schemas import OrderType
+    if getattr(req, "quantity", None) is None or req.quantity < 1:
+        return False
+    if any(getattr(req, name, None) is not None for name in ("funds_ratio_pct", "risk_pct", "risk_ratio_pct", "target_profit_pct", "sizing_target_price", "entry_sl_price")):
+        return False
+    if req.order_type not in (OrderType.LIMIT, OrderType.TARGET, OrderType.STOPLOSS):
+        return False
+    right = (req.right or getattr(session, "right", None)) if (getattr(session, "instrument_type", "equity") == "options" or req.right) else None
+    strike = expiry = None
+    if right:
+        strike = req.strike if req.strike is not None else (session.strike_ce if right == "CE" else session.strike_pe)
+        expiry = req.expiry if req.expiry is not None else session.expiry
+    from app.services.trading import get_position
+    position = get_position(session.session_id, session.symbol, right=right, strike=strike, expiry=expiry)
+    if position.quantity <= 0 or req.quantity > position.quantity:
+        return False
+    return (position.side == "LONG" and req.side.value == "SELL") or (position.side == "SHORT" and req.side.value == "BUY")
+
+
 def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = False, exit_edit: bool = False) -> None:
     """Route-level gate for the manual-action guardrails (Order timing, then the Block Rectangle): raises the 403 the UI shows as
     'Trading Paused'. Call it from manual routes only; both guardrails share the same exemptions.
@@ -677,8 +715,9 @@ def enforce_order_timing(session: "SimulationSession", *, skip_timing: bool = Fa
     `skip_timing` is for arming an AutoStop: it only ever fires at a bar boundary, which is inside the Order timing window by
     construction, so arming it at any time is allowed. The Block Rectangle still applies to it.
 
-    `exit_edit` is for a price or quantity edit of a pending exit order (the caller has checked it is one). With the setting
-    `guardrail_timing_exit_edits_enabled` on, that edit skips the Order timing window only; the Block Rectangle still applies."""
+    `exit_edit` is for any exit-only action (edit, convert, combine, split or place a reduce-only exit order, add or shift an exit
+    strategy; the caller has checked it is one). With the setting `guardrail_timing_exit_edits_enabled` on, that action skips the
+    Order timing window only: entries wait for the window, exits do not. The Block Rectangle still applies."""
     if exit_edit and getattr(session, "guardrail_timing_exit_edits_enabled", False) is True:
         skip_timing = True
     blocked, reason = (False, "") if skip_timing else check_order_timing(session)

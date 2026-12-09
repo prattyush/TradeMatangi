@@ -301,7 +301,9 @@ async def _place_order_locked(req: PlaceOrderRequest):
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
-    enforce_order_timing(session)
+    from app.services.guardrail_service import is_exit_order_request
+    # With "Allow exit edits" on, a reduce-only exit order (never an entry, add or reversal) may be placed outside the window.
+    enforce_order_timing(session, exit_edit=is_exit_order_request(session, req))
 
     if req.order_type == OrderType.TARGET:
         if not req.trigger_price or req.trigger_price <= 0:
@@ -1113,7 +1115,7 @@ async def bulk_convert_route(req: BulkConvertRequest):
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    enforce_order_timing(session, exit_edit=True)  # closing orders only (position exits by construction), with or without merge
 
     right = req.right.upper() if req.right else None
     target_orders = _get_closing_orders(session, right)
@@ -1131,10 +1133,10 @@ async def convert_order(order_id: str, req: ConvertOrderRequest):
     session = sim_svc.get_session(req.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
-
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
     existing = order_service.get_order(req.session_id, order_id)
+    # Converting keeps the side and contract, so converting a pending exit (stoploss to limit or market) cannot open a position.
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, existing))
     if existing is None or existing.status != order_service.OrderStatus.PENDING:
         raise HTTPException(status_code=404, detail="Order not found or not pending")
     order = await _convert_with_broker_async(session, existing, req.new_order_type, req.price)
@@ -1256,8 +1258,8 @@ async def split_order(order_id: str, req: SplitOrderRequest, session_id: str = Q
         raise HTTPException(404, detail="Session not found")
     if session.state == sim_svc.SimulationState.ENDED:
         raise HTTPException(409, detail="Session ended; pending orders cannot be split")
-    from app.services.guardrail_service import enforce_order_timing
-    enforce_order_timing(session)
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, order_service.get_order(session_id, order_id)))
     async with _session_edit_lock(session):
         order = order_service.get_order(session_id, order_id)
         if order is None or order.user_id != user_id:
