@@ -22,6 +22,8 @@ export const guardrailFields = [
   ['guardrail_maxentry_value', 'Max per entry value (₹)', 0, undefined, 0.1],
   ['guardrail_mingap_enabled', 'Enable minimum gap between entries (resets when every position is closed; exits are never held back)'],
   ['guardrail_mingap_minutes', 'Minutes between entries', 1, 390, 1],
+  ['guardrail_averaging_enabled', 'Enable BAN Averaging on every CE and PE chart of a new session (an add to a position in loss is refused or trimmed; the Guards menu can still turn a chart off when it has no position)'],
+  ['guardrail_averaging_mode', 'BAN Averaging mode'],
   ['guardrail_timing_enabled', 'Enable order timing (orders, stoploss and strategy changes only inside the window around a bar close; cancels, Flatten, AI Helper and starting an AutoStop are never held back)'],
   ['guardrail_timing_interval_min', 'Order timing candle interval (3 or 5 minutes)', 3, 5, 2],
   ['guardrail_labels_sim', 'Label before restart: no new Replay session while an earlier Replay session has an unlabelled closed trade'],
@@ -108,6 +110,12 @@ export const guardrailGroups: GuardrailGroup[] = [
     rows: [{ key: 'guardrail_mingap_minutes', label: 'Minutes between entries', unit: 'min' }]
   },
   {
+    title: 'BAN Averaging',
+    hint: 'A new session starts with BAN Averaging on for every CE and PE chart. Off: it starts off and you switch it on per chart from the Guards menu. A chart with a position open cannot be switched off.',
+    enableKey: 'guardrail_averaging_enabled',
+    rows: [{ key: 'guardrail_averaging_mode', label: 'When adding to a position in loss' }]
+  },
+  {
     title: 'Order timing',
     hint: 'Orders, stoploss and strategy changes are accepted only inside a window around a bar close. Cancels, Flatten, AI Helper and starting an AutoStop are never held back.',
     enableKey: 'guardrail_timing_enabled',
@@ -143,6 +151,13 @@ function GuardrailControl({ row, draft, onChange }: { row: GuardrailRow; draft: 
     control = (
       <select aria-label={label} value={String(draft[key] ?? 10)} onChange={event => set(Number(event.target.value))}>
         {[10, 15, 20, 25, 30].map(secs => <option key={secs} value={secs}>± {secs} seconds ({secs * 2} s in all)</option>)}
+      </select>
+    )
+  } else if (key === 'guardrail_averaging_mode') {
+    control = (
+      <select aria-label={`${label} (BAN Averaging)`} value={draft[key] === 'cap' ? 'cap' : 'block'} onChange={event => set(event.target.value)}>
+        <option value="block">Refuse the add</option>
+        <option value="cap">Trim the add to the first entry size</option>
       </select>
     )
   } else if (key.endsWith('_mode')) {

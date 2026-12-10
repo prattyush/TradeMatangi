@@ -12,6 +12,7 @@ const draft = (over: Record<string, unknown> = {}) => ({
   guardrail_maxsize_mode: 'percentage', guardrail_maxsize_pct: 80, guardrail_maxsize_value: 50000, guardrail_maxentry_enabled: true,
   guardrail_maxentry_mode: 'value', guardrail_maxentry_pct: 30, guardrail_maxentry_value: 20000, guardrail_mingap_enabled: false,
   guardrail_mingap_minutes: 5, guardrail_timing_enabled: false, guardrail_timing_interval_min: 3, guardrail_timing_window_secs: 10, guardrail_timing_exit_edits_enabled: false,
+  guardrail_averaging_enabled: true, guardrail_averaging_mode: 'cap',
   guardrail_labels_sim: false, guardrail_labels_stepwise: true, guardrail_labels_paper: false, ...over
 })
 const html = (over?: Record<string, unknown>) => renderToStaticMarkup(<GuardrailFields draft={draft(over)} onChange={() => undefined} />)
@@ -37,7 +38,7 @@ describe('settings cards and rows', () => {
 describe('GuardRails tab', () => {
   it('has a card per guardrail with an enable switch named like the guardrail', () => {
     const markup = html()
-    for (const name of ['Cooldown', 'Ban', 'Max size', 'Max per entry', 'Minimum gap between entries', 'Order timing'])
+    for (const name of ['Cooldown', 'Ban', 'Max size', 'Max per entry', 'Minimum gap between entries', 'BAN Averaging', 'Order timing'])
       expect(markup).toContain(`aria-label="Enable ${name}"`)
     expect(markup).toContain('<h3>Block</h3>')
     expect(markup).toContain('<h3>Label before restart</h3>')
@@ -52,6 +53,12 @@ describe('GuardRails tab', () => {
     const swapped = html({ guardrail_maxsize_mode: 'value', guardrail_maxentry_mode: 'percentage' })
     expect(swapped).toContain('aria-label="Max size ₹"')
     expect(swapped).toContain('aria-label="Max per entry % of capital"')
+  })
+
+  it('shows BAN Averaging with its mode, and the card off when the setting is off', () => {
+    expect(html()).toContain('aria-label="When adding to a position in loss (BAN Averaging)"')
+    expect(html()).toContain('<option value="cap" selected="">Trim the add to the first entry size</option>')
+    expect(html({ guardrail_averaging_enabled: false }).match(/settings-card is-off/g)?.length).toBe(4)
   })
 
   it('renders the card of an off guardrail disabled', () => {

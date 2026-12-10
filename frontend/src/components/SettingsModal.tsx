@@ -143,6 +143,8 @@ const GUARDRAIL_MAXENTRY_ENABLED_KEY = 'guardrailMaxEntryEnabled'
 const GUARDRAIL_MAXENTRY_MODE_KEY = 'guardrailMaxEntryMode'
 const GUARDRAIL_MAXENTRY_PCT_KEY = 'guardrailMaxEntryPct'
 const GUARDRAIL_MAXENTRY_VALUE_KEY = 'guardrailMaxEntryValue'
+const GUARDRAIL_AVERAGING_ENABLED_KEY = 'guardrailAveragingEnabled'
+const GUARDRAIL_AVERAGING_MODE_KEY = 'guardrailAveragingMode'
 const GUARDRAIL_MINGAP_ENABLED_KEY = 'guardrailMinGapEnabled'
 const GUARDRAIL_MINGAP_MINUTES_KEY = 'guardrailMinGapMinutes'
 const GUARDRAIL_TIMING_ENABLED_KEY = 'guardrailTimingEnabled'
@@ -220,6 +222,12 @@ export function loadGuardRailMaxEntryPct(): number {
 export function loadGuardRailMaxEntryValue(): number {
   const v = parseFloat(localStorage.getItem(GUARDRAIL_MAXENTRY_VALUE_KEY) ?? '')
   return isNaN(v) || v < 0 ? 0 : v
+}
+export function loadGuardRailAveragingEnabled(): boolean {
+  return localStorage.getItem(GUARDRAIL_AVERAGING_ENABLED_KEY) === 'true'
+}
+export function loadGuardRailAveragingMode(): 'block' | 'cap' {
+  return localStorage.getItem(GUARDRAIL_AVERAGING_MODE_KEY) === 'cap' ? 'cap' : 'block'
 }
 export function loadGuardRailMinGapEnabled(): boolean {
   return localStorage.getItem(GUARDRAIL_MINGAP_ENABLED_KEY) === 'true'
@@ -570,6 +578,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
   const [grMaxEntryMode, setGrMaxEntryMode] = useState<'percentage' | 'value'>(loadGuardRailMaxEntryMode)
   const [grMaxEntryPctInput, setGrMaxEntryPctInput] = useState(() => String(loadGuardRailMaxEntryPct()))
   const [grMaxEntryValueInput, setGrMaxEntryValueInput] = useState(() => String(loadGuardRailMaxEntryValue()))
+  const [grAveragingEnabled, setGrAveragingEnabled] = useState(loadGuardRailAveragingEnabled)
+  const [grAveragingMode, setGrAveragingMode] = useState<'block' | 'cap'>(loadGuardRailAveragingMode)
   const [grMinGapEnabled, setGrMinGapEnabled] = useState(loadGuardRailMinGapEnabled)
   const [grMinGapMinutesInput, setGrMinGapMinutesInput] = useState(() => String(loadGuardRailMinGapMinutes()))
   const [grTimingEnabled, setGrTimingEnabled] = useState(loadGuardRailTimingEnabled)
@@ -777,6 +787,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       if (s.guardrail_maxentry_mode !== undefined) setGrMaxEntryMode(s.guardrail_maxentry_mode)
       if (s.guardrail_maxentry_pct !== undefined) setGrMaxEntryPctInput(String(s.guardrail_maxentry_pct))
       if (s.guardrail_maxentry_value !== undefined) setGrMaxEntryValueInput(String(s.guardrail_maxentry_value))
+      if (s.guardrail_averaging_enabled !== undefined) setGrAveragingEnabled(s.guardrail_averaging_enabled === true)
+      if (s.guardrail_averaging_mode !== undefined) setGrAveragingMode(s.guardrail_averaging_mode === 'cap' ? 'cap' : 'block')
       if (s.guardrail_mingap_enabled !== undefined) setGrMinGapEnabled(s.guardrail_mingap_enabled)
       if (s.guardrail_mingap_minutes !== undefined) setGrMinGapMinutesInput(String(s.guardrail_mingap_minutes))
       if (s.guardrail_timing_enabled !== undefined) setGrTimingEnabled(s.guardrail_timing_enabled)
@@ -788,6 +800,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, s.guardrail_maxentry_mode ?? '')
       localStorage.setItem(GUARDRAIL_MAXENTRY_PCT_KEY, String(s.guardrail_maxentry_pct ?? ''))
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(s.guardrail_maxentry_value ?? ''))
+      localStorage.setItem(GUARDRAIL_AVERAGING_ENABLED_KEY, String(s.guardrail_averaging_enabled === true))
+      localStorage.setItem(GUARDRAIL_AVERAGING_MODE_KEY, s.guardrail_averaging_mode === 'cap' ? 'cap' : 'block')
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(s.guardrail_mingap_enabled ?? ''))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(s.guardrail_mingap_minutes ?? ''))
       localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(s.guardrail_timing_enabled ?? ''))
@@ -1090,6 +1104,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
         guardrail_maxentry_mode: grMaxEntryMode,
         guardrail_maxentry_pct: isNaN(maxEntryPct) ? 12 : maxEntryPct,
         guardrail_maxentry_value: isNaN(maxEntryValue) ? 0 : maxEntryValue,
+        guardrail_averaging_enabled: grAveragingEnabled,
+        guardrail_averaging_mode: grAveragingMode,
         guardrail_mingap_enabled: grMinGapEnabled,
         guardrail_mingap_minutes: minGapMinutes,
         guardrail_timing_enabled: grTimingEnabled,
@@ -1116,6 +1132,8 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
       localStorage.setItem(GUARDRAIL_MAXENTRY_MODE_KEY, grMaxEntryMode)
       localStorage.setItem(GUARDRAIL_MAXENTRY_PCT_KEY, String(isNaN(maxEntryPct) ? 12 : maxEntryPct))
       localStorage.setItem(GUARDRAIL_MAXENTRY_VALUE_KEY, String(isNaN(maxEntryValue) ? 0 : maxEntryValue))
+      localStorage.setItem(GUARDRAIL_AVERAGING_ENABLED_KEY, String(grAveragingEnabled))
+      localStorage.setItem(GUARDRAIL_AVERAGING_MODE_KEY, grAveragingMode)
       localStorage.setItem(GUARDRAIL_MINGAP_ENABLED_KEY, String(grMinGapEnabled))
       localStorage.setItem(GUARDRAIL_MINGAP_MINUTES_KEY, String(minGapMinutes))
       localStorage.setItem(GUARDRAIL_TIMING_ENABLED_KEY, String(grTimingEnabled))
@@ -2754,6 +2772,33 @@ export default function SettingsModal({ date, isAdmin, isRealTradingUser, sessio
                       style={{ width: 70, background: '#0d1117', border: '1px solid #30363d', borderRadius: 4, color: '#e6edf3', padding: '4px 8px', fontSize: 12 }}
                     />
                     <span style={{ fontSize: 12, color: '#8b949e' }}>min</span>
+                  </div>
+                </div>
+
+                {/* BAN AVERAGING guardrail */}
+                <div style={{ borderTop: '1px solid #21262d', paddingTop: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: '#79c0ff', fontWeight: 600, flex: 1 }}>BAN AVERAGING</div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={grAveragingEnabled} onChange={e => setGrAveragingEnabled(e.target.checked)} style={{ cursor: 'pointer' }} data-testid="guardrail-averaging-enabled" />
+                      <span style={{ fontSize: 11, color: '#8b949e' }}>Enabled</span>
+                    </label>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#8b949e', marginBottom: 10 }}>
+                    When enabled, every new session starts with BAN Averaging on for each CE and PE chart (the one chart of an equity session). Adding to a
+                    position that is in loss is then refused or trimmed, as chosen below. Adds in profit, entries on a flat book and exits are never touched.
+                    When disabled, a new session starts with it off and you switch it on per chart from the Guards menu beside Maximize. With a position open on a
+                    chart it cannot be switched off or change mode; with no position you can still turn it off on that chart.
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label style={{ fontSize: 12, color: '#e6edf3', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="radio" name="averagingMode" checked={grAveragingMode === 'block'} onChange={() => setGrAveragingMode('block')} style={{ cursor: 'pointer' }} data-testid="guardrail-averaging-mode-block" />
+                      Refuse adds while in loss
+                    </label>
+                    <label style={{ fontSize: 12, color: '#e6edf3', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="radio" name="averagingMode" checked={grAveragingMode === 'cap'} onChange={() => setGrAveragingMode('cap')} style={{ cursor: 'pointer' }} data-testid="guardrail-averaging-mode-cap" />
+                      Trim adds in loss to the first entry size
+                    </label>
                   </div>
                 </div>
 

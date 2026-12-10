@@ -107,6 +107,10 @@ def initialize_guardrails(session: "SimulationSession", user_id: str) -> None:
     session.guardrail_timing_interval_min = int(settings.get("guardrail_timing_interval_min", 3))
     session.guardrail_timing_window_secs = _clean_window_secs(settings.get("guardrail_timing_window_secs", TIMING_WINDOW_SECS))
     session.guardrail_timing_exit_edits_enabled = bool(settings.get("guardrail_timing_exit_edits_enabled", False))
+    session.guardrail_averaging_enabled = bool(settings.get("guardrail_averaging_enabled", False))
+    mode = settings.get("guardrail_averaging_mode", "block")
+    session.guardrail_averaging_mode = mode if mode in AVERAGING_MODES else "block"
+    seed_chart_averaging(session)
     session.guardrail_block_until_bar = 0
     session.guardrail_ban_active = False
     session.guardrail_consecutive_losses = 0
@@ -905,6 +909,24 @@ def on_block_rect_bar_paused(session: "SimulationSession") -> None:
 
 CHART_KEYS = ("CE", "PE", "UL")
 AVERAGING_MODES = ("block", "cap")
+
+
+def seed_chart_averaging(session: "SimulationSession") -> None:
+    """The BAN Averaging setting (Phase 28 Sprint 38): at create, start it on for every chart that can hold a position, in the chosen
+    mode: CE and PE of an options session, the one chart of an equity session. Off leaves the charts as they are (the user switches
+    each on from its Guards dropdown). A resume restores the session's own saved state afterwards, so this is not re-applied there."""
+    if getattr(session, "guardrail_averaging_enabled", False) is not True:
+        return
+    mode = getattr(session, "guardrail_averaging_mode", "block")
+    if mode not in AVERAGING_MODES:
+        return
+    keys = ("CE", "PE") if getattr(session, "instrument_type", "equity") == "options" else ("UL",)
+    state = getattr(session, "chart_averaging", None)
+    if not isinstance(state, dict):
+        state = {}
+        session.chart_averaging = state
+    for key in keys:
+        state.setdefault(key, {"mode": mode})
 
 
 class GuardrailConflict(ValueError):

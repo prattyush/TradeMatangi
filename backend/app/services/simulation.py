@@ -321,6 +321,8 @@ class SimulationSession:
     guardrail_timing_enabled: bool = False     # manual orders only N s before to N s after a bar close (N = 10 to 30)
     guardrail_timing_interval_min: int = 3
     guardrail_timing_window_secs: int = 10     # seconds either side of the bar close
+    guardrail_averaging_enabled: bool = False   # the setting at create: BAN Averaging started on for every CE / PE chart (Phase 28 S38)
+    guardrail_averaging_mode: str = "block"
     guardrail_timing_exit_edits_enabled: bool = False  # outside the window, pending exit orders may still be edited (never a new position)
     guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
     # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
@@ -604,6 +606,9 @@ def create_session(
     _upsert_session_to_db(session, strict=session_type == "real")
     from app.services.guardrail_service import initialize_guardrails
     initialize_guardrails(session, user_id)
+    if getattr(session, "chart_averaging", None):
+        # The BAN Averaging setting started charts on after the first save above: save again so a resume before any other write keeps them.
+        _upsert_session_to_db(session, strict=session_type == "real")
     return session
 
 

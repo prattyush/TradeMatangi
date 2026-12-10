@@ -914,6 +914,8 @@ export interface GuardRailSettings {
   guardrail_timing_interval_min?: 3 | 5
   guardrail_timing_window_secs?: 10 | 15 | 20 | 25 | 30
   guardrail_timing_exit_edits_enabled?: boolean
+  guardrail_averaging_enabled?: boolean // BAN Averaging starts on for every CE / PE chart of a new session
+  guardrail_averaging_mode?: "block" | "cap"
   guardrail_labels_sim?: boolean
   guardrail_labels_stepwise?: boolean
   guardrail_labels_paper?: boolean
