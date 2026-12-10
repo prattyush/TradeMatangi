@@ -576,18 +576,21 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       }
     } catch { /* ignore — proceed with empty defaults */ }
 
+    const expectedCategory = fields.expected_category ?? existingExpected.expected_category
+    const expectedStrategy = fields.expected_strategy ?? existingExpected.expected_strategy
     await api.saveLabels([{
       session_id: sim.sessionId,
       round_trip_index: rtIndex,
       // An Expected entered in the exit popup (Phase 28 Sprint 17) replaces the blank one saved at entry.
-      expected_category: fields.expected_category ?? existingExpected.expected_category,
-      expected_strategy: fields.expected_strategy ?? existingExpected.expected_strategy,
+      expected_category: expectedCategory,
+      expected_strategy: expectedStrategy,
       actual_category: fields.actual_category,
       actual_strategy: fields.actual_strategy,
       entry_tag: fields.entry_tag ?? existingExpected.entry_tag,
       exit_tag: fields.exit_tag,
     }])
-    sim.recordSavedExit(sim.sessionId, rtIndex, right)
+    // The pending exit row goes only when the Expected pattern is there too; with just the Actual it stays until the Expected is entered.
+    sim.recordSavedExit(sim.sessionId, rtIndex, right, Boolean(expectedCategory || expectedStrategy))
   }, [sim.sessionId, sim.recordSavedExit])
 
   // ── Pane state ──────────────────────────────────────────────────────────────

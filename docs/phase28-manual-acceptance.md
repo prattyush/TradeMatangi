@@ -310,3 +310,11 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] Every card on Stats (Overview, Entries, Exits, Sizing, Behavior and Habits) has a small ▾ button at the right of its title. Click it: the card shrinks to its title row (the text-only "Beyond the final P&L" card too); click ▸ and it opens again with its table and controls.
 - [ ] Every card is open when you first open Stats. A card you minimized stays minimized when you move to another Stats tab and back; after reloading the page it is open again.
 - [ ] Nothing else changed: sorting a table, picking a row, the trades list and Load more still work.
+
+## Z. Pending exit stays until Expected and Actual are both entered (Sprint 36; website and Windows app; live trading screens, dev only)
+
+- [ ] Trade in Replay or Paper without labelling the entry. Close it. The **Pending exit** row appears. Open it, enter only the **Actual** pattern and Save: the row **stays** in Pending exit.
+- [ ] Open the row again: the Actual is already filled in; open the **Expected** tab, enter the Expected pattern and Save: the row goes.
+- [ ] A trade labelled with an Expected at entry: one Save of the Actual clears the row, as before.
+- [ ] A trade with only the Expected saved (Actual blank) also stays until the Actual is entered.
+- [ ] Same on the Windows app (after a rebuild): the row stays after the Actual alone, and goes after both.

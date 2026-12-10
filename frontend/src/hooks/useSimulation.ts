@@ -1,4 +1,5 @@
 import { emptyIndexState, legOf, openIndex, seedFromTrades, stepLeg, closedRoundTripPnl, type IndexState } from './roundTripIndexer'
+import { afterSavedExit } from '../../../shared/analysis/labeling/pendingExit'
 import { isBrokerSnapshot } from '../brokerSnapshot'
 import { mergeOpenOrders } from '../services/brokerOrderState'
 import { contractPosition, unrealizedPnl, advancePositionClock, mergeConfirmedTrade, PositionSnapshot, ContractPosition } from '../services/positionAccounting'
@@ -1157,12 +1158,12 @@ export function useSimulation() {
     })
   }, [])
 
-  const recordSavedExit = useCallback((sessionId: string, rtIndex: number, right: string | null) => {
+  // `expectedSaved` false (an exit saved on a trade that never got an Expected pattern) keeps the pending row, so it stays on the
+  // panel until both the Expected and the Actual strategy are entered.
+  const recordSavedExit = useCallback((sessionId: string, rtIndex: number, right: string | null, expectedSaved = true) => {
     const key = `${sessionId}#${rtIndex}#${right ?? 'EQ'}`
     setState(s => {
-      const filteredPending = s.pendingExitLabels.filter(
-        p => !(p.round_trip_index === rtIndex && (p.right ?? 'EQ') === (right ?? 'EQ')),
-      )
+      const filteredPending = afterSavedExit(s.pendingExitLabels, rtIndex, right, expectedSaved)
       const nextExitKeys = s.savedExitRtKeys.includes(key)
         ? s.savedExitRtKeys
         : [...s.savedExitRtKeys, key]
