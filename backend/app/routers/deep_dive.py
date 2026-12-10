@@ -55,6 +55,7 @@ class SetupIn(SetupRef):
     annotations: Optional[list[AnnotationItem]] = None
     outcome: Optional[Literal["success", "failed"]] = None
     strength: Optional[Literal["ideal", "average", "poor"]] = None  # only with a success; grading a day makes it a success
+    risk_ratio: Optional[float] = None  # 1 : x, 0.25 to 2.5 in steps of 0.25; only a success has one (a failure has none)
     notes: Optional[str] = None
 
 

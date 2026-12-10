@@ -27,7 +27,7 @@ export default function DayStrip({ setups, index, onSelect }: Props) {
     {setups.map((setup, position) => <button key={setupId(setup)} role="tab" aria-selected={position === index} tabIndex={position === index ? 0 : -1}
       ref={element => { chips.current[position] = element }}
       className={`dd-chip ${setup.complete ? 'complete' : 'incomplete'} ${setup.side}`} onClick={() => onSelect(position)}
-      title={setup.complete ? 'All tags marked' : `${setup.missing.length} tag${setup.missing.length === 1 ? '' : 's'} not marked`}>
+      title={setup.complete ? 'All tags marked' : [setup.missing.length ? `${setup.missing.length} tag${setup.missing.length === 1 ? '' : 's'} not marked` : '', setup.missing_risk_ratio ? 'Risk : Reward not chosen' : ''].filter(Boolean).join(' · ')}>
       {formatDay(setup.date).replace(/ \d{4}$/, '')} <b>{setupTag(setup, setups)}</b>
     </button>)}
   </div>

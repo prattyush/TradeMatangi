@@ -159,3 +159,13 @@
 .dd-view-state.unmarked { background: #1f2937; color: #9ca3af; }
 .dd-view-freq li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .dd-view-notes { margin: 0; white-space: pre-wrap; font-size: 13px; }
+
+/* Risk : Reward: the dropdown under Outcome, and the section of figures and bars on the Results screen. */
+.dd-rr { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; }
+.dd-rr span { color: #8b949e; }
+.dd-rr-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.dd-rr-tiles > div { display: flex; flex-direction: column; min-width: 96px; padding: 6px 10px; border: 1px solid #21262d; border-radius: 6px; background: #0d1117; font-size: 12px; }
+.dd-rr-tiles strong { font-size: 14px; color: #e6edf3; font-variant-numeric: tabular-nums; }
+.dd-rr-bars li.empty { opacity: 0.45; }
+.dd-rr.unmarked select { border-color: #b45309; }
+.dd-rr-open { color: #fde68a; }

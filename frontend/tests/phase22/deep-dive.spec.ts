@@ -173,6 +173,23 @@ for (const renderer of ["lightweight", "kline"] as const) {
     await page.waitForFunction(() => document.querySelector(".dd-save")?.textContent?.includes("Saved"));
     const saved = (await store(page)).setups.find((x: any) => x.annotations.length);
     expect([saved.outcome, saved.strength]).toEqual(["success", "ideal"]);
+    // Risk : Reward: only a success has one (a failure has none and the box is off); a failure or a cleared day drops the choice.
+    const ratio = page.getByLabel("Risk : Reward of this setup");
+    await expect(ratio).toBeEnabled();
+    await expect(page.locator(".dd-rr.unmarked")).toHaveCount(1); // a success without a ratio is open work, like an unmarked tag
+    await expect(page.locator(".dd-gapsbox")).toContainText("Risk : Reward open");
+    await ratio.selectOption("1.5");
+    await expect(page.locator(".dd-rr.unmarked")).toHaveCount(0);
+    await page.waitForFunction(() => document.querySelector(".dd-save")?.textContent?.includes("Saved"));
+    expect((await store(page)).setups.find((x: any) => x.annotations.length).risk_ratio).toBe(1.5);
+    await page.getByRole("button", { name: "Failed", exact: true }).click();
+    await expect(ratio).toBeDisabled();
+    await expect(ratio).toHaveValue("");
+    await page.getByRole("button", { name: "Ideal", exact: true }).click();
+    await expect(ratio).toHaveValue(""); // back to a success: the earlier choice went with the failure
+    await ratio.selectOption("1.5");
+    await page.waitForFunction(() => document.querySelector(".dd-save")?.textContent?.includes("Saved"));
+    expect((await store(page)).setups.find((x: any) => x.annotations.length).risk_ratio).toBe(1.5);
     await page.getByRole("button", { name: "Next day" }).click();
     await expect(page.locator(".dd-chartbox").nth(1)).toContainText(/PE 24500/); // the Sell day shows its PE
 
@@ -204,6 +221,10 @@ for (const renderer of ["lightweight", "kline"] as const) {
     await page.getByRole("tab", { name: "3 · Results" }).click();
     await page.getByText("How often each tag was valid").waitFor();
     await expect(page.getByText(/Ideal 1 · Average 0 · Poor 0/)).toBeVisible();
+    const section = page.getByRole("region", { name: "Risk : Reward" });
+    await expect(section).toContainText("n=1 success");
+    await expect(section.locator(".dd-rr-tiles")).toContainText("1 : 1.5"); // median, mean, most common, highest and lowest of one success
+    await expect(page.locator(".dd-days-table tbody td", { hasText: "1 : 1.5" })).toHaveCount(1);
     const rows = page.locator(".dd-days-table tbody tr");
     await expect(rows.locator("td.dd-clock:nth-child(4)").filter({ hasText: markClock })).toHaveCount(1); // Entry
     expect((await rows.locator("td.dd-clock:nth-child(5)").allInnerTexts()).filter((t) => t !== "—")).toEqual([]); // no Exit marked

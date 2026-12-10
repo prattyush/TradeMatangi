@@ -391,7 +391,7 @@ def test_api_walkthrough(client):
     assert tag.status_code == 200, tag.text
     qid = tag.json()["tag_id"]
     setup = {**REF, "symbol": "NIFTY", "date": D1, "side": "buy"}
-    put = client.put("/api/deep-dive/setup", json={**setup, "outcome": "success", "annotations": [annotation()]})
+    put = client.put("/api/deep-dive/setup", json={**setup, "outcome": "success", "risk_ratio": 1.0, "annotations": [annotation()]})
     assert put.status_code == 200, put.text
     assert put.json()["outcome"] == "success" and put.json()["annotations"][0]["category"] == CAT
     marked = client.put("/api/deep-dive/setup/tag-values", json={**setup, "tag_values": {qid: True}})
@@ -662,3 +662,88 @@ def test_holidays_route_lists_builtin_and_operator_added_days(client, monkeypatc
     days = client.get("/api/deep-dive/holidays").json()["holidays"]
     assert "2026-11-24" in days and "2031-03-04" in days  # a built-in one and an added one
     assert days == sorted(days)
+
+
+# ── Risk : Reward (Phase 28 Sprint 37) ───────────────────────────────────────
+
+def rr_row(outcome, ratio=None, side="buy"):
+    return {**setup_row(side=side, outcome=outcome), "risk_ratio": None if outcome == "failed" else ratio}
+
+
+def test_risk_ratio_is_kept_with_a_success_and_cleared_with_anything_else(database):
+    assert mark(D1)["risk_ratio"] is None
+    assert mark(D1, outcome="success", strength="ideal", risk_ratio=1.5)["risk_ratio"] == 1.5
+    assert mark(D1, notes="x")["risk_ratio"] == 1.5  # unsent fields stay
+    assert svc.get_dive(USER, CAT, STRAT)["setups"][0]["risk_ratio"] == 1.5
+    failed = mark(D1, outcome="failed")
+    assert (failed["outcome"], failed["risk_ratio"]) == ("failed", None)  # a failure has no ratio
+    assert mark(D1, outcome="success", strength="poor")["risk_ratio"] is None  # the earlier choice went with the failure
+    mark(D1, risk_ratio=0.25)
+    assert mark(D1, outcome=None)["risk_ratio"] is None
+    mark(D1, outcome="success", risk_ratio=2.5)
+    assert mark(D1, risk_ratio=None)["risk_ratio"] is None
+
+
+@pytest.mark.parametrize("value", [0, 0.1, 0.3, 2.75, 3, -1])
+def test_only_the_listed_risk_ratios_are_accepted(database, value):
+    with pytest.raises(ValueError, match="Risk : Reward"):
+        mark(D1, outcome="success", risk_ratio=value)
+
+
+def test_a_failure_and_a_ratio_cannot_be_sent_together(database):
+    with pytest.raises(ValueError, match="no Risk : Reward"):
+        mark(D1, outcome="failed", risk_ratio=1)
+    with pytest.raises(ValueError):
+        mark(D1, outcome=None, risk_ratio=1)
+
+
+def test_risk_ratio_over_the_api_and_a_success_without_one_is_a_gap(database):
+    app.dependency_overrides[get_request_user_id] = lambda: USER
+    try:
+        client = TestClient(app)
+        body = {"category": CAT, "strategy": STRAT, "symbol": "NIFTY", "date": D1, "side": "buy", "outcome": "success", "risk_ratio": 1.25}
+        assert client.put("/api/deep-dive/setup", json=body).json()["risk_ratio"] == 1.25
+        assert client.put("/api/deep-dive/setup", json={**body, "risk_ratio": 3}).status_code == 400
+        mark(D2, outcome="success")
+        gaps = {s["date"]: (s["missing_risk_ratio"], s["complete"]) for s in svc.annotate_gaps(svc.get_dive(USER, CAT, STRAT)["setups"], [])}
+        assert gaps == {D1: (False, True), D2: (True, False)}  # no ratio: the day is not complete, like an unmarked tag
+        dive = svc.get_dive(USER, CAT, STRAT)
+        assert (dive["incomplete_days"], dive["risk_ratio_open"]) == (1, 1)
+        mark(D2, risk_ratio=0.75)
+        assert svc.get_dive(USER, CAT, STRAT)["incomplete_days"] == 0
+    finally:
+        app.dependency_overrides.pop(get_request_user_id, None)
+
+
+def test_risk_ratio_aggregates_cover_the_successes_and_count_the_failures_beside_them():
+    days = [rr_row("success", 1.0), rr_row("success", 1.5), rr_row("success", 1.5), rr_row("success", 0.5),
+            rr_row("failed"), rr_row("failed"), rr_row("success", None), setup_row()]
+    block = svc.compute_stats(days, [])["risk_ratio"]
+    # n is the successes that have a ratio; the success with none is `missing`; failures are counted, not averaged in.
+    assert (block["n"], block["failed"], block["missing"], block["few_days"]) == (4, 2, 1, True)
+    assert (block["median"], block["mean"]) == (1.25, 1.12)  # 4.5 / 4 = 1.125, ties to even
+    assert (block["mode"], block["mode_pct"]) == (1.5, 50.0)
+    assert (block["highest"], block["lowest"]) == (1.5, 0.5)
+    assert block["expected_r"] == 0.42  # (4.5 - 2) / 6 decided setups
+    assert block["break_even"] == 0.5  # two losses are paid back by four wins averaging 0.5
+    by_value = {row["value"]: row for row in block["distribution"]}
+    assert len(block["distribution"]) == 10 and 0 not in by_value
+    assert by_value[1.5]["count"] == 2 and by_value[1.5]["pct"] == 50.0
+    assert by_value[1.0]["at_least_pct"] == 75.0 and by_value[0.25]["at_least_pct"] == 100.0 and by_value[2.5]["at_least_pct"] == 0.0
+
+
+def test_risk_ratio_ties_go_to_the_larger_value_and_empty_cases_are_none():
+    tie = svc.compute_stats([rr_row("success", 0.5), rr_row("success", 2.0)], [])["risk_ratio"]
+    assert tie["mode"] == 2.0 and tie["median"] == 1.25
+    none = svc.compute_stats([setup_row()], [])["risk_ratio"]
+    assert none["n"] == 0 and none["median"] is None and none["mode"] is None and none["expected_r"] is None and none["break_even"] is None
+    failed = svc.compute_stats([rr_row("failed")], [])["risk_ratio"]
+    assert (failed["n"], failed["failed"], failed["median"], failed["expected_r"], failed["break_even"]) == (0, 1, None, -1.0, None)
+
+
+def test_risk_ratio_by_side(database):
+    mark(D1, "buy", outcome="success", risk_ratio=1)
+    mark(D1, "sell", outcome="failed")
+    assert svc.stats(USER, CAT, STRAT, "buy")["risk_ratio"]["n"] == 1
+    overall = svc.stats(USER, CAT, STRAT)["risk_ratio"]
+    assert (overall["n"], overall["failed"], overall["median"], overall["expected_r"]) == (1, 1, 1.0, 0.0)

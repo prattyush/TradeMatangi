@@ -114,7 +114,7 @@ function ComparePane({ id, dives, initial, maximized, hidden, onToggle }: PanePr
       </AnalysisIntervalScope>
     </ChartFrame>}
     {dive && setup && <p className="pl-muted dd-compare-note">
-      {setup.outcome === 'failed' ? 'Failed' : setup.outcome === 'success' ? `Success${setup.strength ? ` (${setup.strength})` : ''}` : 'No outcome marked'}
+      {setup.outcome === 'failed' ? 'Failed' : setup.outcome === 'success' ? `Success${setup.strength ? ` (${setup.strength})` : ''}${setup.risk_ratio != null ? ` · 1 : ${setup.risk_ratio}` : ''}` : 'No outcome marked'}
       {shownLeg !== 'underlying' && strikes.state === 'ready' ? ` · strike ${strikes.source === 'saved' ? 'saved with the day' : 'picked for a look (Max Price at 09:30, premium at most 75)'}` : ''}
       {setup.notes ? ` · ${setup.notes}` : ''}
     </p>}

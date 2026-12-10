@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnalysisIntervalScope } from '../../analysis/environment'
 import {
-  activeTags, computeStats, filterSetups, formatDay, formatPct, keepPosition, nLabel, NO_VIEW_FILTERS, optionRight, outcomeText, positionLabel, setupId,
+  activeTags, computeStats, filterSetups, formatDay, formatPct, keepPosition, nLabel, NO_VIEW_FILTERS, optionRight, outcomeText, positionLabel, riskRatioLabel, riskRatioLine, setupId,
   setupNo, setupTimings, sideLabel, stepIndex, strengthLine, strikeLabel, successLine, tagState, thinNote, viewFiltersActive, viewSymbols, VIEW_OUTCOMES,
   type ViewFilters, type ViewOutcome, type ViewTagValue,
 } from '../model'
@@ -128,7 +128,8 @@ export default function DeepDiveView({ dive }: { dive: Dive }) {
       <aside className="dd-day-side dd-view-side">
         <div className="dd-outcome">
           <h4>{label} · {setup.symbol} · {formatDay(setup.date)}</h4>
-          <p className="dd-view-outcome">{setup.outcome === 'failed' ? <span className="dd-bad">Failed</span> : setup.outcome === 'success' ? <span className="dd-ok">{outcomeText(setup)}</span> : <span className="pl-muted">No outcome marked</span>}</p>
+          <p className="dd-view-outcome">{setup.outcome === 'failed' ? <span className="dd-bad">Failed</span> : setup.outcome === 'success' ? <span className="dd-ok">{outcomeText(setup)}</span> : <span className="pl-muted">No outcome marked</span>}
+            {setup.outcome === 'success' && setup.risk_ratio != null ? <span className="pl-muted"> · {riskRatioLabel(setup.risk_ratio)}</span> : null}</p>
           <p className="pl-muted dd-times" aria-label="Entry and exit times from the marks">
             {times.entry || times.exit ? <>Entry {times.entry ? times.entry.clock : '—'} · Exit {times.exit ? times.exit.clock : '—'}</> : 'No Entry or Exit mark.'}
           </p>
@@ -155,6 +156,7 @@ export default function DeepDiveView({ dive }: { dive: Dive }) {
             })}
           </ul>}
           <p className="pl-muted dd-stats-success">{successLine(stats)}{strengthLine(stats) ? ` · ${strengthLine(stats)}` : ''}</p>
+          {riskRatioLine(stats) && <p className="pl-muted dd-stats-success" title="Risk : Reward chosen on the successes">{riskRatioLine(stats)}</p>}
         </div>
         {setup.notes && <div className="pl-notes"><h4>Notes</h4><p className="dd-view-notes">{setup.notes}</p></div>}
       </aside>

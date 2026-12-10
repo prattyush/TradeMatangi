@@ -107,7 +107,7 @@ export default function InDepth({ dive, setDive, onGoMark, focus }: Props) {
     {failure && <p className="pl-error" role="alert">{failure}</p>}
     <DayStrip setups={setups} index={position} onSelect={go} />
     <details className="dd-gapsbox" open={dive.incomplete_days > 0}>
-      <summary>Needs marking: {dive.incomplete_days} {dive.incomplete_days === 1 ? 'day' : 'days'}{dive.unmarked_total ? ` · ${dive.unmarked_total} tag marks open` : ''}</summary>
+      <summary>Needs marking: {dive.incomplete_days} {dive.incomplete_days === 1 ? 'day' : 'days'}{dive.unmarked_total ? ` · ${dive.unmarked_total} tag marks open` : ''}{dive.risk_ratio_open ? ` · ${dive.risk_ratio_open} Risk : Reward open` : ''}</summary>
       <GapsPanel setups={setups} tags={dive.tags} onJump={go} />
     </details>
     <DayWorkspace key={setupId(setup)} setup={setup} setups={setups} tags={dive.tags}

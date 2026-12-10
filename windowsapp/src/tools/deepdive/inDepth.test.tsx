@@ -140,7 +140,7 @@ describe('panels', () => {
     expect(html).toContain('8 Oct 2026 · Buy')
     expect(html).toContain('2 tags')
     const done = renderToStaticMarkup(<GapsPanel setups={[state.setups[0]]} tags={tags} onJump={() => undefined} />)
-    expect(done).toContain('Every tag is marked on every day.')
+    expect(done).toContain('Every tag and Risk : Reward is marked on every day.')
   })
 
   const panel = (index: number, canEdit = true) => renderToStaticMarkup(<TagPanel tags={tags} setups={state.setups} setup={state.setups[index]} canEdit={canEdit}
