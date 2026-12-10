@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { friendlyError } from './errors'
-import { activeTags, computeStats, formatDay, formatPct, nLabel, setupId, setupNo, SIDE_MEANING, sideLabel, outcomeText, setupTimings, sortTagStats, strengthLine, successLine, tagDots, thinNote } from '../model'
+import { activeTags, computeStats, formatDay, formatPct, nLabel, setupId, setupNo, SIDE_MEANING, sideLabel, outcomeText, riskRatioLabel, setupTimings, sortTagStats, strengthLine, successLine, tagDots, thinNote } from '../model'
 import type { Dive, DiveSetup, Side } from '../types'
 import { useDeepDiveHost } from './host'
 import GroupView from './GroupView'
+import RiskRewardSection from './RiskRewardSection'
 
 interface Props {
   dive: Dive
@@ -85,6 +86,8 @@ export default function Results({ dive, onOpenDay }: Props) {
       {thinNote(stats.with_outcome) && stats.with_outcome > 0 && <span className="dd-thin">{thinNote(stats.with_outcome)}</span>}
     </div>
 
+    <RiskRewardSection stats={stats.risk_ratio} />
+
     {grouped && <>
       <h4>Two tags together</h4>
       <GroupView days={dive.setups} tags={activeTags(dive.tags)} onOpenDay={day => onOpenDay(day as DiveSetup)} />
@@ -103,7 +106,7 @@ export default function Results({ dive, onOpenDay }: Props) {
 
     <h4>Days</h4>
     <table className="dd-table dd-days-table">
-      <thead><tr><th>Date</th><th>Setup</th><th>Outcome</th><th>Entry</th><th>Exit</th><th>Tags</th><th>Marks</th><th>Notes</th><th /></tr></thead>
+      <thead><tr><th>Date</th><th>Setup</th><th>Outcome</th><th>Entry</th><th>Exit</th><th title="Risk : Reward of the setup (only a success has one)">R:R</th><th>Tags</th><th>Marks</th><th>Notes</th><th /></tr></thead>
       <tbody>{days.map(day => <tr key={dayId(day)}>
         <td><button className="dd-day-link" onClick={() => onOpenDay(day)} title="Open this day in the in-depth step">{formatDay(day.date)}</button></td>
         <td><span className={`dd-side-tag ${day.side}`}>{sideName(day)}</span> <span className="pl-muted">{day.symbol}</span></td>
@@ -111,6 +114,7 @@ export default function Results({ dive, onOpenDay }: Props) {
         {(() => { const times = setupTimings(day.annotations); return <>
           <td className="dd-clock" title={times.entry ? `${times.entry.instrument} mark, IST` : 'No Entry mark on the charts'}>{times.entry?.clock ?? <span className="pl-muted">—</span>}</td>
           <td className="dd-clock" title={times.exit ? `${times.exit.instrument} mark, IST` : 'No Exit mark on the charts'}>{times.exit?.clock ?? <span className="pl-muted">—</span>}</td></> })()}
+        <td>{day.outcome === 'success' && day.risk_ratio != null ? riskRatioLabel(day.risk_ratio) : <span className="pl-muted" title={day.outcome === 'success' ? 'Not chosen yet' : day.outcome === 'failed' ? 'A failed setup has no Risk : Reward' : undefined}>—</span>}</td>
         <td><span className="dd-dots">{tagDots(day, dive.tags).map(dot => <span key={dot.tag_id} className={`dd-dot ${dot.state}`} title={`${dot.name}: ${dot.state === 'valid' ? 'valid' : dot.state === 'not_valid' ? 'not valid' : 'not marked'}`} />)}</span></td>
         <td>{day.annotations.length || <span className="pl-muted">—</span>}</td>
         <td className="dd-notes-cell" title={day.notes}>{day.notes}</td>

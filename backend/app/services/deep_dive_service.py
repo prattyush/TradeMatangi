@@ -35,6 +35,10 @@ TAGS_TABLE = "DeepDiveTags"
 SIDES = ("buy", "sell")
 OUTCOMES = ("success", "failed")
 STRENGTHS = ("ideal", "average", "poor")  # how good a successful setup was; a failed day has no grade
+# Risk : Reward of a successful setup, 1 : x. Kept in quarter units (1 to 10 = 1:0.25 to 1:2.5) so every sum and
+# median is exact integer arithmetic; a failed setup has no ratio (it is counted beside the ratios, never as one).
+RISK_RATIO_QUARTERS = tuple(range(1, 11))
+RISK_RATIOS = tuple(q / 4 for q in RISK_RATIO_QUARTERS)
 STRIKE_MODES = ("max_price", "otm", "manual")
 MAX_NAME_LENGTH = 60
 MAX_TAG_LENGTH = 140
@@ -351,6 +355,21 @@ def _row_setup_no(row: dict) -> int:
     return int(tail[0]) if tail and tail[0].isdigit() else 1
 
 
+def _risk_ratio_of(row: dict) -> Optional[float]:
+    quarters = row.get("risk_quarters")
+    if row.get("outcome") != "success" or quarters is None or int(quarters) not in RISK_RATIO_QUARTERS:
+        return None
+    return int(quarters) / 4
+
+
+def _risk_quarters(value) -> int:
+    """The quarter units of a chosen ratio; only 0.25 steps from 0.25 to 2.5 are accepted."""
+    quarters = round(float(value) * 4)
+    if abs(float(value) * 4 - quarters) > 1e-9 or quarters not in RISK_RATIO_QUARTERS:
+        raise ValueError("Risk : Reward must be 1 : 0.25 to 1 : 2.5 in steps of 0.25")
+    return quarters
+
+
 def _serialize_setup(row: dict) -> dict:
     raw = row.get("annotations", "[]")
     return {
@@ -368,6 +387,8 @@ def _serialize_setup(row: dict) -> dict:
         "outcome": row.get("outcome") or None,
         # A grade only belongs to a success; a row written any other way never shows a stray one.
         "strength": (row.get("strength") or None) if row.get("outcome") == "success" else None,
+        # 1:x of a success; a failure or an undecided day has none.
+        "risk_ratio": _risk_ratio_of(row),
         "timings": entry_exit_times(json.loads(raw) if isinstance(raw, str) else (raw or [])),
         "tag_values": {qid: bool(value) for qid, value in (row.get("tag_values") or {}).items()},
         "notes": row.get("notes", ""),
@@ -506,6 +527,7 @@ def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: 
             raise ValueError("Outcome must be 'success' or 'failed'")
         if outcome != "success":
             removes.append("strength")  # a failed or cleared day has no grade
+            removes.append("risk_quarters")  # nor a Risk : Reward
     if fields.get("strength") is not None:
         strength = fields["strength"]
         if strength not in STRENGTHS:
@@ -518,6 +540,18 @@ def upsert_setup(user_id: str, category: str, strategy: str, symbol: str, date: 
             removes.remove("strength")
     elif "strength" in fields and "strength" not in removes:
         removes.append("strength")
+    if "risk_ratio" in fields:
+        ratio = fields["risk_ratio"]
+        if ratio is None:
+            if "risk_quarters" not in removes:
+                removes.append("risk_quarters")
+        else:
+            if fields.get("outcome") == "failed":
+                raise ValueError("A failed setup has no Risk : Reward")
+            quarters = _risk_quarters(ratio)
+            if "risk_quarters" in removes:  # the same request cleared the outcome: the ratio goes with it
+                raise ValueError("Only a successful setup has a Risk : Reward")
+            sets["risk_quarters"] = quarters
     if "notes" in fields:
         notes = fields["notes"] or ""
         if len(notes) > MAX_NOTES_LENGTH:
@@ -664,8 +698,55 @@ def annotate_gaps(setups: list[dict], tags: list[dict]) -> list[dict]:
     result = []
     for setup in setups:
         missing = unmarked_tags(setup, tags)
-        result.append({**setup, "missing": missing, "complete": not missing})
+        # A success with no Risk : Reward is open work like an unmarked tag: the day is not complete.
+        no_ratio = setup["outcome"] == "success" and setup.get("risk_ratio") is None
+        result.append({**setup, "missing": missing, "missing_risk_ratio": no_ratio, "complete": not missing and not no_ratio})
     return result
+
+
+def _half_even(numerator: int, denominator: int) -> int:
+    """numerator / denominator rounded to an integer, ties to even, sign-symmetric (the client does the same)."""
+    sign = -1 if numerator < 0 else 1
+    quotient, remainder = divmod(abs(numerator), denominator)
+    if 2 * remainder > denominator or (2 * remainder == denominator and quotient % 2 == 1):
+        quotient += 1
+    return sign * quotient
+
+
+def risk_ratio_stats(days: list[dict]) -> dict:
+    """Aggregates of the Risk : Reward chosen on the successes of the given setups.
+
+    Only a success has a ratio; a failed setup has none and is counted beside them (``failed``), not as a zero, so the
+    median and mean describe the setups that worked. ``missing`` are successes with no ratio yet. The expected result per
+    setup and the break-even ratio bring the failures back in. Everything is worked in quarter units and rounded to two
+    decimals ties-to-even, so the client's copy agrees exactly.
+    """
+    successes = [s for s in days if s["outcome"] == "success"]
+    chosen = sorted(round(s["risk_ratio"] * 4) for s in successes if s.get("risk_ratio") is not None)
+    failed = sum(1 for s in days if s["outcome"] == "failed")
+    n = len(chosen)
+
+    def hundredths(numerator: int, denominator: int) -> float:
+        return _half_even(numerator, denominator) / 100
+
+    counts = {q: chosen.count(q) for q in RISK_RATIO_QUARTERS}
+    pct = lambda count: round(100 * count / n, 1) if n else None  # noqa: E731
+    top = max(counts, key=lambda q: (counts[q], q)) if n else None
+    decided = n + failed  # the setups that either have a ratio or failed
+    return {
+        "n": n, "failed": failed, "missing": len(successes) - n, "few_days": n < FEW_DAYS,
+        "median": hundredths(25 * (chosen[(n - 1) // 2] + chosen[n // 2]), 2) if n else None,
+        "mean": hundredths(25 * sum(chosen), n) if n else None,
+        "mode": None if top is None else top / 4, "mode_pct": None if top is None else pct(counts[top]),
+        "highest": chosen[-1] / 4 if n else None, "lowest": chosen[0] / 4 if n else None,
+        # A win pays its ratio and a loss costs 1 (the whole risk): the expected result per setup, in R.
+        "expected_r": hundredths(25 * sum(chosen) - 100 * failed, decided) if decided else None,
+        # The average ratio the successes would need for the failures to be paid back (average win x wins = losses).
+        "break_even": hundredths(100 * failed, n) if n else None,
+        "distribution": [{"value": q / 4, "count": counts[q], "pct": pct(counts[q]),
+                          "at_least_pct": pct(sum(c for k, c in counts.items() if k >= q))}
+                         for q in RISK_RATIO_QUARTERS],
+    }
 
 
 def compute_stats(setups: list[dict], tags: list[dict], side: Optional[str] = None) -> dict:
@@ -703,6 +784,7 @@ def compute_stats(setups: list[dict], tags: list[dict], side: Optional[str] = No
         "outcome_few_days": len(with_outcome) < FEW_DAYS,
         # How the successful days were graded; ``ungraded`` are successes marked before grading existed or not graded yet.
         "strength": {**graded, "ungraded": success - sum(graded.values())},
+        "risk_ratio": risk_ratio_stats(days),
     }
 
 
@@ -719,6 +801,7 @@ def get_dive(user_id: str, category: str, strategy: str, owner_id: Optional[str]
         "setups": setups, "tags": tags,
         "incomplete_days": sum(1 for s in setups if not s["complete"]),
         "unmarked_total": sum(len(s["missing"]) for s in setups),
+        "risk_ratio_open": sum(1 for s in setups if s["missing_risk_ratio"]),
     }
 
 

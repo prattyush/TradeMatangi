@@ -318,3 +318,13 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] A trade labelled with an Expected at entry: one Save of the Actual clears the row, as before.
 - [ ] A trade with only the Expected saved (Actual blank) also stays until the Actual is entered.
 - [ ] Same on the Windows app (after a rebuild): the row stays after the Actual alone, and goes after both.
+
+## AA. Deep Dive: Risk : Reward (Sprint 37; website, webapp and Windows app; analysis only)
+
+- [ ] In the in-depth step, under **Outcome**, there is a **Risk : Reward** dropdown with 1 : 0.25 to 1 : 2.5. It is off until you pick an outcome. After Ideal, Average, Poor (or an older Success) it is on and shows an amber "not chosen on this day".
+- [ ] A success with no ratio makes the day **incomplete** like an unmarked tag: its chip in the day strip is amber, "Needs marking" counts it and lists "Risk : Reward" beside the tags, and the "next unmarked" jump goes to it. Choosing a ratio clears all of those.
+- [ ] Press **Failed**: the dropdown is off and reads "n/a (failed)"; a ratio chosen earlier is gone. Going back to a success starts with none chosen.
+- [ ] Results > **Risk : Reward**: median, mean, most common (with its %), highest, lowest, expected per setup and break-even ratio, and a bar per value with "at least". Hand-count a few days: the figures cover the successes that have a ratio; the heading says how many failed and how many are not marked yet.
+- [ ] Switching All / Buy / Sell changes the figures. The days table has an **R:R** column.
+- [ ] The View (read only) shows the day's ratio and the summary line; the live label popups (Replay, Paper) show the same line under the success line.
+- [ ] A shared deep dive shows everything but the dropdown cannot be changed.

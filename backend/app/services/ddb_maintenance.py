@@ -525,12 +525,14 @@ def sim_wallet_days(client, user, kind="sim"):
     return sorted(days)
 
 
-def fresh_wallet_days(client, user, start, all_rows, selected, kind="sim"):
-    """Wallets a fresh restart removes: the user's Replay (or Stepwise) wallets after ``start`` on days that keep no session on that
-    ledger once ``selected`` are deleted. The wallet on ``start`` itself (where the new capital is set) is kept."""
+def fresh_wallet_days(client, user, start, all_rows, selected, kind="sim", end=None):
+    """Wallets a fresh restart removes: the user's Replay (or Stepwise) wallets after ``start`` and up to ``end`` (the script's --to;
+    later days are left alone) on days that keep no session on that ledger once ``selected`` are deleted. The wallet on ``start``
+    itself (where the new capital is set) is kept."""
     gone = {native(r)["session_id"] for r in selected}
     kept_days = {native(r)["date"] for r in all_rows if native(r)["session_id"] not in gone
                  and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in ("sim", "stepwise")
                  and ledger_kind(session_ledger(r)) == kind}
-    return sorted(day for day in sim_wallet_days(client, user, kind) if day > start and day not in kept_days)
+    return sorted(day for day in sim_wallet_days(client, user, kind)
+                  if day > start and (end is None or day <= end) and day not in kept_days)
 

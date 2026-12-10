@@ -155,7 +155,7 @@ class TestRestartRepairsTheChain:
 
 
 class TestFreshWallets:
-    """--fresh-wallets: delete the sessions from a date and remove the later Replay / Stepwise wallets so they are seeded again."""
+    """--fresh-wallets: delete the sessions from a date and remove the later Replay / Stepwise wallets, up to --to, so they are seeded again."""
 
     def account(self, db):
         session(db, "a", date="2026-06-09")
@@ -170,24 +170,37 @@ class TestFreshWallets:
         ledger(db, "2026-07-16", 14000, 14000)
         put(db, "WalletLedgers", user_id=USER, ledger_id="paper:2026-06-20", date="2026-06-20", initial_balance=Decimal(1), current_balance=Decimal(2))
 
-    def test_later_wallets_without_sessions_go_the_start_day_and_kept_days_stay(self, db, tmp_path):
+    def test_wallets_after_to_are_left_alone(self, db, tmp_path):
         self.account(db)
         run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="reset 2")
         days = balances(db)
-        assert set(days) == {"2026-05-06", "2026-06-01", "2026-07-15"}  # 07-16 has no session either, so it goes too
+        # 07-15 (a session kept) and 07-16 (none) are after --to 06-30: neither removed nor re-chained
+        assert set(days) == {"2026-05-06", "2026-06-01", "2026-07-15", "2026-07-16"}
         assert days["2026-06-01"] == (10000, 10000)  # the start day keeps its capital
-        # the day that still has a session is re-chained from the start day, and its own trade profit (+1,000) is kept
-        assert days["2026-07-15"] == (10000, 11000)
+        assert days["2026-07-15"] == (13000, 14000) and days["2026-07-16"] == (14000, 14000)
         assert m.get(db, "WalletLedgers", db.describe_table(TableName="WalletLedgers")["Table"], {"user_id": {"S": USER}, "ledger_id": {"S": "paper:2026-06-20"}})
         assert exists_session(db, "keep") and not exists_session(db, "a")
+
+    def test_a_short_range_does_not_list_or_remove_wallets_beyond_to(self, db, tmp_path, capsys):
+        # The owner's case: --from 06-01 --to 06-10 must not reach the wallets of 06-20 or July.
+        self.account(db)
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-10", "--fresh-wallets", answer="", stopped=False)
+        out = capsys.readouterr().out
+        assert "2 Replay wallet(s) after 2026-06-01 up to 2026-06-10 will be removed" in out
+        assert "2026-06-09, 2026-06-10" in out and "2026-06-20" not in out.split("will be removed")[1].split("\n")[1]
+        run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-10", "--fresh-wallets", answer="reset 1")
+        days = balances(db)
+        assert "2026-06-09" not in days and "2026-06-10" not in days
+        assert days["2026-06-20"] == (12000, 13000) and days["2026-07-15"] == (13000, 14000) and days["2026-07-16"] == (14000, 14000)
 
     def test_it_lists_the_wallets_before_asking(self, db, tmp_path, capsys):
         self.account(db)
         run(db, tmp_path, "--type", "sim", "--type", "stepwise", "--from", "2026-06-01", "--to", "2026-06-30", "--fresh-wallets", answer="", stopped=False)
         out = capsys.readouterr().out
-        assert "4 Replay wallet(s) after 2026-06-01 will be removed" in out
-        assert "2026-06-09, 2026-06-10, 2026-06-20, 2026-07-16" in out
-        assert len(balances(db)) == 7 and "2026-07-15" not in out.split("will be removed")[1].split("\n")[1]
+        assert "3 Replay wallet(s) after 2026-06-01 up to 2026-06-30 will be removed" in out
+        assert "2026-06-09, 2026-06-10, 2026-06-20" in out
+        listed = out.split("will be removed")[1].split("\n")[1]
+        assert len(balances(db)) == 7 and "2026-07-15" not in listed and "2026-07-16" not in listed
 
     def test_restore_brings_the_wallets_back(self, db, tmp_path):
         self.account(db)
@@ -234,7 +247,7 @@ class TestFreshWallets:
         self.leftovers(db)
         run(db, tmp_path, "--type", "sim", "--from", "2026-06-01", "--to", "2026-12-31", "--fresh-wallets", answer="", stopped=False)
         out = capsys.readouterr().out
-        assert "3 Replay wallet(s) after 2026-06-01 will be removed" in out and "Read-only listing" in out
+        assert "3 Replay wallet(s) after 2026-06-01 up to 2026-12-31 will be removed" in out and "Read-only listing" in out
         assert len(balances(db)) == 4
 
     def test_a_wrong_confirmation_changes_nothing(self, db, tmp_path):

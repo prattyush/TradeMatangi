@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { toggleAnnotation } from '../marking'
-import { formatDay, optionRight, setupId, setupNo, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
+import { formatDay, optionRight, RISK_RATIOS, riskRatioLabel, setupId, setupNo, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
 import type { DeepDiveTag, DiveSetup, SetupFields, Strength, TagValue } from '../types'
 import DayIntervalBridge from './DayIntervalBridge'
 import { useDeepDiveHost } from './host'
@@ -53,10 +53,12 @@ export default function DayWorkspace(props: Props) {
   const clear = () => change({ annotations: [] }, { annotations: [] })
   // One choice per day: Ideal, Average or Poor (each a success) or Failed; the same choice again clears it. The server drops a grade with a failure.
   const choose = (choice: Strength | 'failed' | 'success') => {
-    if (choice === 'failed') return setup.outcome === 'failed' ? change({ outcome: null, strength: null }, { outcome: null }) : change({ outcome: 'failed', strength: null }, { outcome: 'failed' })
-    if (choice === 'success' || setup.strength === choice) return change({ outcome: null, strength: null }, { outcome: null }) // an old, ungraded success is cleared by its own button
-    change({ outcome: 'success', strength: choice }, { outcome: 'success', strength: choice })
+    // A failure and a cleared day have no ratio, so the server drops the stored Risk : Reward with either (the screen does too).
+    if (choice === 'failed') return setup.outcome === 'failed' ? change({ outcome: null, strength: null, risk_ratio: null }, { outcome: null }) : change({ outcome: 'failed', strength: null, risk_ratio: null }, { outcome: 'failed' })
+    if (choice === 'success' || setup.strength === choice) return change({ outcome: null, strength: null, risk_ratio: null }, { outcome: null }) // an old, ungraded success is cleared by its own button
+    change({ outcome: 'success', strength: choice, ...(setup.outcome === 'success' ? {} : { risk_ratio: null }) }, { outcome: 'success', strength: choice })
   }
+  const chooseRatio = (value: string) => { const ratio = value === '' ? null : Number(value); change({ risk_ratio: ratio }, { risk_ratio: ratio }) }
   const times = setupTimings(setup.annotations)
   const strikeText = strikes.state === 'ready' ? `${right} ${strikeForSide(setup.side, strikes)}` : ''
 
@@ -114,6 +116,15 @@ export default function DayWorkspace(props: Props) {
           {setup.outcome === 'success' && !setup.strength && <button aria-pressed disabled={!canEdit} className="dd-success" title="Marked a success before grades existed: pick Ideal, Average or Poor, or click to clear" onClick={() => choose('success')}>Success (not graded)</button>}
           <button aria-pressed={setup.outcome === 'failed'} disabled={!canEdit} className="dd-failed" onClick={() => choose('failed')}>Failed</button>
         </div>
+        <label className={`dd-rr${setup.outcome === 'success' && setup.risk_ratio == null ? ' unmarked' : ''}`} title={setup.outcome === 'failed' ? 'A failed setup has no Risk : Reward; it is counted as a failure in the figures' : setup.outcome === 'success' ? 'Risk : Reward this setup gave' : 'Pick an outcome first'}>
+          <span>Risk : Reward</span>
+          <select aria-label="Risk : Reward of this setup" disabled={!canEdit || setup.outcome !== 'success'}
+            value={setup.outcome === 'success' && setup.risk_ratio != null ? String(setup.risk_ratio) : ''} onChange={e => chooseRatio(e.target.value)}>
+            <option value="">{setup.outcome === 'success' ? '— not set —' : setup.outcome === 'failed' ? 'n/a (failed)' : 'pick an outcome first'}</option>
+            {RISK_RATIOS.map(ratio => <option key={ratio} value={String(ratio)}>{riskRatioLabel(ratio)}</option>)}
+          </select>
+          {setup.outcome === 'success' && setup.risk_ratio == null && <span className="dd-rr-open" role="status">not chosen on this day</span>}
+        </label>
         <p className="pl-muted dd-times" aria-label="Entry and exit times from the marks">
           {times.entry || times.exit
             ? <>Entry {times.entry ? times.entry.clock : '—'} · Exit {times.exit ? times.exit.clock : '—'} <span title="From the Entry and Exit marks on the charts (the start of the candle, IST)">(from the marks)</span></>
