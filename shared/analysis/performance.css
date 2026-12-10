@@ -155,6 +155,25 @@
   gap: 12px;
   margin-bottom: 14px;
 }
+.pa-collapsible.pa-collapsed .pa-card-title {
+  margin-bottom: 0;
+}
+.pa-collapse {
+  flex: none;
+  align-self: start;
+  min-width: 28px;
+  background: transparent;
+  border: 1px solid #28354d;
+  border-radius: 6px;
+  color: #94a3b8;
+  cursor: pointer;
+  line-height: 1;
+  padding: 4px 8px;
+}
+.pa-collapse:hover {
+  color: #e2e8f0;
+  border-color: #475a7a;
+}
 .pa-table-wrap {
   overflow: auto;
 }

@@ -399,3 +399,56 @@ def test_broker_snapshot_writer_keeps_numeric_analytics_after_json_serialization
     assert result['analytics']['margin_rate']==Decimal('0.2')
     assert result['analytics']['capital']==Decimal('10000')
     assert result['analytics']['action_id']=='00001'
+
+
+def _addition_rows(cycles):
+    return {
+        g["key"]: g
+        for g in report(cycles)["behavior"]
+        if g["dimension"] == "addition_context"
+    }
+
+
+def test_single_position_trades_are_their_own_addition_context_group():
+    single = build_cycles(
+        SESSION,
+        [
+            fill(1, "BUY", 40, 100, analytics={"entry_method": "MARKET"}),
+            fill(2, "SELL", 40, 110),
+        ],
+    )
+    rows = _addition_rows(single)
+    assert set(rows) == {"single position (no addition)"}
+    assert rows["single position (no addition)"]["count"] == 1
+    assert rows["single position (no addition)"]["net_pnl"] == 400
+
+
+def test_a_trade_with_an_addition_is_not_a_single_position_even_without_a_bar_interval():
+    # No strategy_interval_seconds on either entry: the addition used to go untagged.
+    added = build_cycles(
+        SESSION,
+        [
+            fill(1, "BUY", 40, 100, analytics={"entry_method": "MARKET"}),
+            fill(2, "BUY", 40, 90, analytics={"entry_method": "MARKET"}),
+            fill(3, "SELL", 80, 120),
+        ],
+    )
+    rows = _addition_rows(added)
+    assert "single position (no addition)" not in rows
+    assert rows["adding while losing"]["count"] == 1
+
+
+def test_single_and_added_trades_split_between_the_groups():
+    cycles = build_cycles(
+        SESSION,
+        [
+            fill(1, "BUY", 40, 100, analytics={"entry_method": "MARKET"}),
+            fill(2, "SELL", 40, 90),
+            fill(3, "BUY", 40, 100, analytics={"entry_method": "MARKET"}),
+            fill(4, "BUY", 40, 110, analytics={"entry_method": "MARKET"}),
+            fill(5, "SELL", 80, 120),
+        ],
+    )
+    rows = _addition_rows(cycles)
+    assert rows["single position (no addition)"]["net_pnl"] == -400
+    assert rows["adding while profitable/flat"]["count"] == 1

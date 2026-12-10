@@ -302,3 +302,11 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] The Analysis navigation has a **Review** button beside Summary: the same theme chips, Any / All switch (kept after restarting the app), filters, List and Deck as the website.
 - [ ] A theme added in the Windows app shows on the website and the other way round (the same database).
 - [ ] Nothing else in the Windows Analysis changed: Sessions, Stats, Summary and the Notes tab still work.
+
+## Y. Stats: single position in Addition context, and Minimize (Sprint 35; website, webapp, Windows app and phone; analysis only)
+
+- [ ] Stats > Behavior > **addition context** has a row **single position (no addition)** besides "adding while losing" and "adding while profitable/flat". Its Closed N is the number of closed trades that had one entry only; click the row and the trades listed below are those trades.
+- [ ] A trade you averaged into is in an addition row and not in the single-position row. The three rows together cover every closed trade, except that a trade that added both while losing and while profitable is in both addition rows.
+- [ ] Every card on Stats (Overview, Entries, Exits, Sizing, Behavior and Habits) has a small ▾ button at the right of its title. Click it: the card shrinks to its title row (the text-only "Beyond the final P&L" card too); click ▸ and it opens again with its table and controls.
+- [ ] Every card is open when you first open Stats. A card you minimized stays minimized when you move to another Stats tab and back; after reloading the page it is open again.
+- [ ] Nothing else changed: sorting a table, picking a row, the trades list and Load more still work.
