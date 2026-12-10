@@ -117,16 +117,22 @@ export default function PendingLabelPanel({
   // in-memory entry keys); on any failure the Expected tab is simply not offered and the popup works as before.
   const [expectedMissing, setExpectedMissing] = useState(false)
   const [openedBy, setOpenedBy] = useState<string | undefined>(undefined)
+  // The Actual pattern already saved for the trade (an exit saved before its Expected was entered), so reopening does not ask for it again.
+  const [savedActual, setSavedActual] = useState<{ cat: string; strat: string; tag: string } | undefined>(undefined)
   const exitPopupIndex = openPopup?.mode === 'exit' ? openPopup.rtIndex : null
   useEffect(() => {
     setExpectedMissing(false)
     setOpenedBy(undefined)
+    setSavedActual(undefined)
     if (exitPopupIndex === null) return
     let alive = true
     api.getLabels(sessionId).then(labels => {
       if (!alive) return
       const existing = labels.find(l => l.round_trip_index === exitPopupIndex)
       setExpectedMissing(!(existing?.expected_category || existing?.expected_strategy))
+      if (existing?.actual_category || existing?.actual_strategy) {
+        setSavedActual({ cat: existing.actual_category ?? '', strat: existing.actual_strategy ?? '', tag: existing.exit_tag || 'AS_PER_PATTERN' })
+      }
     }, () => undefined)
     api.getRoundTrips(sessionId).then(trips => {
       if (alive) setOpenedBy(trips.find(trip => trip.index === exitPopupIndex)?.entry_trades[0]?.side)
@@ -307,6 +313,7 @@ export default function PendingLabelPanel({
           entryTags={entryTags}
           exitTags={exitTags}
           expectedMissing={openPopup.mode === 'exit' && expectedMissing}
+          savedActual={openPopup.mode === 'exit' ? savedActual : undefined}
           openedBy={openedBy}
           saving={savingKey === rtKey(sessionId, openPopup.rtIndex, openPopup.right)}
           onClose={() => setOpenPopup(null)}
@@ -335,6 +342,7 @@ function LabelPopup({
   entryTags,
   exitTags,
   expectedMissing,
+  savedActual,
   openedBy,
   saving,
   onClose,
@@ -359,6 +367,8 @@ function LabelPopup({
   exitTags: string[]
   /** Exit popup of a trade with no Expected saved: offer the Expected tab too. */
   expectedMissing: boolean
+  /** The Actual already saved for this trade, put in the form once it has been read (only while the form is still empty). */
+  savedActual?: { cat: string; strat: string; tag: string }
   /** The side that opened the trade (for the Deep Dive percentages of the Expected tab). */
   openedBy?: string
   saving: boolean
@@ -379,6 +389,13 @@ function LabelPopup({
   const [expStrat, setExpStrat] = useState('')
   const [expTag, setExpTag] = useState('AS_PER_PATTERN')
   const [expBehaviors, setExpBehaviors] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    if (!savedActual) return
+    setCat(current => current || savedActual.cat)
+    setStrat(current => current || savedActual.strat)
+    setTag(current => (current && current !== 'AS_PER_PATTERN' ? current : savedActual.tag))
+  }, [savedActual])
 
   const isEntry = mode === 'entry'
   const showTabs = !isEntry && expectedMissing

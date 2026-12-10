@@ -1,4 +1,5 @@
 import { createDesktopBehaviorApi } from './behaviorApi'
+import { needsExitLabel } from './pendingLabels'
 import type { TargetSize } from '../../shared/charts/targetSize'
 import { DEFAULT_MAX_LOSS_PCT, DEFAULT_MAX_WIN_PCT, pnlMilestone } from '../../shared/pnlMilestone'
 import { useRiskSwitch } from '../../shared/useRiskSwitch'
@@ -337,7 +338,8 @@ export function DesktopLabelPanel({ hideAmounts = false, state, metadata, metada
   const existing = (roundTrip: DesktopRoundTrip) => state.labels.find(label => label.round_trip_index === roundTrip.index)
   const title = (roundTrip: DesktopRoundTrip) => `${roundTrip.right ?? 'EQ'}${roundTrip.strike ? ` ${roundTrip.strike}` : ''}`
   const openRows = state.open.filter(roundTrip => { const label = existing(roundTrip); return !(label?.expected_category || label?.expected_strategy) })
-  const closedRows = state.completed.filter(roundTrip => { const label = existing(roundTrip); return !(label?.actual_category || label?.actual_strategy) })
+  // A closed trade stays here until both its Actual and its Expected strategy are entered (an Actual alone, saved on a trade that was never labelled while it ran, does not clear it).
+  const closedRows = state.completed.filter(roundTrip => needsExitLabel(existing(roundTrip)))
   if (!openRows.length && !closedRows.length && !popup) return null
   const openPopup = (mode: 'entry' | 'exit', roundTrip: DesktopRoundTrip) => { if (metadataStatus !== 'ready') onReloadMetadata(); setPopup({ mode, roundTrip }) }
   return <section className="desktop-label-panel"><div className="desktop-label-heading"><span>Strategy</span><span className="desktop-label-icon">🏷</span></div>
