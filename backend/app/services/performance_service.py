@@ -605,6 +605,10 @@ def behavior_groups(cycles):
         entries = sorted(c["entries"], key=lambda e: e["timestamp"])
         gaps = []
         for prev, entry in zip(entries, entries[1:]):
+            # Tagged before the interval checks: every addition is classed, so the groups below and
+            # "single position" cover each cycle once whether or not the bar interval was captured.
+            if entry.get("addition_context"):
+                tags.append(("addition_context", entry["addition_context"]))
             interval = int(entry["analytics"].get("strategy_interval_seconds") or 0)
             prev_interval = int(prev["analytics"].get("strategy_interval_seconds") or 0)
             if not interval or interval != prev_interval:
@@ -624,8 +628,6 @@ def behavior_groups(cycles):
                 )
             )
             gaps.append(key)
-            if entry.get("addition_context"):
-                tags.append(("addition_context", entry["addition_context"]))
             tags.append(
                 (
                     "addition_size",
@@ -641,6 +643,9 @@ def behavior_groups(cycles):
                 )
             )
         tags += [("entry_spacing", g) for g in set(gaps)]
+        if len(entries) == 1:
+            # No second position was added: the trade ran on its single entry.
+            tags.append(("addition_context", "single position (no addition)"))
         book = (
             c.get("user_id"),
             c["mode"],

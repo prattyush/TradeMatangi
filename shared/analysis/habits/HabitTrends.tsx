@@ -4,6 +4,7 @@ import { SERIES_METRICS, bucketKey, bucketLabels, daySeries, rollingMean, tradin
 import type { HabitsOverview, StatMode, Unit } from './habitStats'
 import MultiLineChart from './MultiLineChart'
 import type { LedgerTrade } from './types'
+import CollapsibleCard from '../CollapsibleCard'
 
 const PALETTE = ['#8b9dff', '#36c9a0', '#fbbf24', '#fb7185', '#38bdf8', '#c084fc', '#f97316', '#a3e635']
 const ROLLING_DAYS = 5
@@ -54,13 +55,8 @@ export default function HabitTrends({ trades, overview, unit, mode, axis = 'date
   const unitNote = results ? (unit === 'pct' ? ' (% of capital)' : ' (₹)') : ''
 
   return (
-    <section className="pa-card hb-trends">
-      <div className="pa-card-title">
-        <div>
-          <h3>Habits across {noun}s</h3>
-          <p>{(noun === 'day' ? SERIES_METRICS[metric].help : SERIES_METRICS[metric].help.replace('per day', 'per session').replace('that day', 'that session'))}. {noun === 'day' ? 'Days' : 'Sessions'} without the habit {SERIES_METRICS[metric].empty === 'gap' ? 'are gaps.' : 'show 0.'}</p>
-        </div>
-      </div>
+    <CollapsibleCard className="hb-trends" memoryKey="habits across days" title={<>Habits across {noun}s</>}
+      note={<p>{(noun === 'day' ? SERIES_METRICS[metric].help : SERIES_METRICS[metric].help.replace('per day', 'per session').replace('that day', 'that session'))}. {noun === 'day' ? 'Days' : 'Sessions'} without the habit {SERIES_METRICS[metric].empty === 'gap' ? 'are gaps.' : 'show 0.'}</p>}>
       <div className="hb-controls">
         <label className="hb-field">Metric
           <select value={metric} onChange={event => { setMetric(event.target.value as SeriesMetric); setDay(null) }}>
@@ -112,6 +108,6 @@ export default function HabitTrends({ trades, overview, unit, mode, axis = 'date
           )}
         </div>
       )}
-    </section>
+    </CollapsibleCard>
   )
 }

@@ -411,6 +411,8 @@ adding workers alone duplicates feeds and loses access to in-memory sessions.
 
 **Guess accuracy breakdown (2026-12-02).** `performance_service.guess_rows` gives every `guessing.by_expected` / `by_actual` row a `breakdown` from `guess_breakdown`: the row's compared trades grouped by the other side's setup (`key`, `pair` = "expected → actual", `right`, `count`, `net_pnl`, `mean`, `win_pct`, `share_of_wrong`), wrong groups by net ascending (costliest first) and the right group last. No new route or read; the report already carries `guessing`. Tests: `tests/test_pattern_names.py`.
 
+**Addition context (Phase 28 Sprint 35).** `performance_service.behavior_groups` tags `addition_context` with "adding while losing" / "adding while profitable/flat" for every added entry (before the bar-interval check, so an addition without a recorded interval is classed too) and "single position (no addition)" for a cycle with exactly one entry. Tests: `tests/test_phase20_performance.py`.
+
 ## Practice wallets (Replay, Stepwise, Paper)
 
 Each has its own dated ledger in `WalletLedgers`: Replay `sim:<date>`, Stepwise `stepwise:<date>` (Phase 28 Sprint 7), Paper `paper:<date>`. `practice_wallets.kind_for(date, mode)` picks the kind from the mode; a session keeps the `wallet_ledger_id` saved on it (a Stepwise session saved before the split has none and uses `sim:<date>`). A new day is seeded once from the latest earlier ledger of the same kind, else ₹1,50,000.

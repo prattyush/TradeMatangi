@@ -11,6 +11,7 @@ import { fmtSigned } from './format'
 import type { AxisMode } from './habitSeries'
 import { summarize, worstFirst, type StatMode, type Unit } from './habitStats'
 import type { HabitLedger } from './types'
+import CollapsibleCard from '../CollapsibleCard'
 import './habits.css'
 
 interface Props {
@@ -78,14 +79,9 @@ export default function HabitsView({ filters, refresh, onOpenTrade }: Props) {
 
   return (
     <div className="hb">
-      <section className="pa-card">
-        <div className="pa-card-title">
-          <div>
-            <h3>Habits</h3>
-            <p>Which of your own behaviors cost you, and which pay — from the trades you marked, in the period and filters above.</p>
-          </div>
-          <button type="button" className="hb-manage" onClick={() => setManaging(true)}>Manage questions</button>
-        </div>
+      <CollapsibleCard title="Habits"
+        note={<p>Which of your own behaviors cost you, and which pay — from the trades you marked, in the period and filters above.</p>}
+        actions={<button type="button" className="hb-manage" onClick={() => setManaging(true)}>Manage questions</button>}>
         <div className="hb-controls">
           <Segmented label="Habit type" value={kind} onChange={setKind} options={[['all', 'All'], ['entry', 'Entry'], ['exit', 'Exit'], ['system', 'System']]} />
           <Segmented label="Average" value={mode} onChange={setMode} options={[['mean', 'Mean'], ['median', 'Median']]} />
@@ -94,7 +90,7 @@ export default function HabitsView({ filters, refresh, onOpenTrade }: Props) {
           {section === 'Scorecard' && <Segmented label="Columns" value={columns} onChange={setColumns} options={[['results', 'Results'], ['size', 'Size & timing']]} />}
           <label className="hb-check"><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived</label>
         </div>
-      </section>
+      </CollapsibleCard>
 
       {loading && !ledger && <p role="status">Reading your habits…</p>}
       {error && (
@@ -143,25 +139,18 @@ export default function HabitsView({ filters, refresh, onOpenTrade }: Props) {
               {section === 'Deep dive' && <HabitDeepDive trades={ledger.trades} overview={overview} unit={unit} mode={mode} habitId={deepHabit ?? ordered[0]?.question_id ?? null} onSelectHabit={setDeepHabit} onOpenTrade={onOpenTrade} />}
               {section === 'Scorecard' && (
                 <>
-                <section className="pa-card">
-                  <div className="pa-card-title">
-                    <div><h3>Which habit costs or earns the most</h3><p>Losses to the left, profits to the right, ◆ the net. Most destructive first.</p></div>
-                  </div>
+                <CollapsibleCard title="Which habit costs or earns the most"
+                  note={<p>Losses to the left, profits to the right, ◆ the net. Most destructive first.</p>}>
                   <DivergingBars habits={ordered} unit={unit} mode={mode} />
-                </section>
-                <section className="pa-card">
-                  <div className="pa-card-title">
-                    <div>
-                      <h3>Scorecard</h3>
-                      <p>
-                        Click a heading to sort · across {overview.scope.trades} closed trades, net {unit === 'pct' ? fmtSigned(overview.scope.net_pct, 'pct') : fmtSigned(overview.scope.net_pnl, 'money')}
-                      </p>
-                    </div>
-                  </div>
+                </CollapsibleCard>
+                <CollapsibleCard title="Scorecard"
+                  note={<p>
+                    Click a heading to sort · across {overview.scope.trades} closed trades, net {unit === 'pct' ? fmtSigned(overview.scope.net_pct, 'pct') : fmtSigned(overview.scope.net_pnl, 'money')}
+                  </p>}>
                   <HabitScorecard habits={overview.habits} columns={columns} unit={unit} mode={mode} onOpenHabit={id => { setDeepHabit(id); setSection('Deep dive') }} />
                   {overview.habits.some(h => h.verdict === 'low_sample') && <p className="pa-footnote">Habits with fewer than 10 trades are marked “Low sample”: too few to judge.</p>}
                   {overview.idle.length > 0 && <p className="pa-footnote">Not marked on any trade in this period: {overview.idle.map(q => q.text).join(' · ')}</p>}
-                </section>
+                </CollapsibleCard>
                 <details className="pa-card hb-help">
                   <summary>How these numbers are calculated</summary>
                   <ul>

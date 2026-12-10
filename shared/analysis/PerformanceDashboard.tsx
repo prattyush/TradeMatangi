@@ -20,6 +20,7 @@ import {
   type PerformanceFilters,
   type PerformanceReport,
 } from "./performance";
+import CollapsibleCard from "./CollapsibleCard";
 import "./performance.css";
 
 interface Props {
@@ -80,14 +81,12 @@ function ComparisonTable({
     "expectancy",
   );
   return (
-    <section className="pa-card">
-      <div className="pa-card-title">
-        <div>
-          <h3>{title}</h3>
-          <p>
-            Net outcomes after allocated fees · click a row to inspect trades
-          </p>
-        </div>
+    <CollapsibleCard
+      title={title}
+      note={
+        <p>Net outcomes after allocated fees · click a row to inspect trades</p>
+      }
+      actions={
         <select
           aria-label={`Sort ${title}`}
           value={sort}
@@ -97,7 +96,8 @@ function ComparisonTable({
           <option value="count">Sample size</option>
           <option value="net_pnl">Net P&amp;L</option>
         </select>
-      </div>
+      }
+    >
       <div className="pa-table-wrap">
         <table>
           <thead>
@@ -164,7 +164,7 @@ function ComparisonTable({
         *Unique completed cycles containing this method. Cycles can appear in
         several groups; these contextual results are not additive.
       </p>
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -243,16 +243,16 @@ export function GuessAccuracy({
   const rows = side === "expected" ? guessing.by_expected : guessing.by_actual;
   const dimension = `label:${side}_guess`;
   return (
-    <section className="pa-card">
-      <div className="pa-card-title">
-        <div>
-          <h3>Guess accuracy</h3>
-          <p>
-            A right guess is a trade whose expected and actual setup (category
-            and strategy) are the same. Worst first · click a setup to see what
-            it really was, or Right or Wrong to inspect those trades
-          </p>
-        </div>
+    <CollapsibleCard
+      title="Guess accuracy"
+      note={
+        <p>
+          A right guess is a trade whose expected and actual setup (category
+          and strategy) are the same. Worst first · click a setup to see what
+          it really was, or Right or Wrong to inspect those trades
+        </p>
+      }
+      actions={
         <select
           aria-label="Group guess accuracy by"
           value={side}
@@ -261,7 +261,8 @@ export function GuessAccuracy({
           <option value="expected">By expected setup</option>
           <option value="actual">By actual setup</option>
         </select>
-      </div>
+      }
+    >
       <div className="pa-table-wrap">
         <table>
           <thead>
@@ -344,7 +345,7 @@ export function GuessAccuracy({
           No trades with both an expected and an actual setup in this selection.
         </p>
       )}
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -361,12 +362,15 @@ function Curve({
   const xy = (i: number, pnl: number) =>
     `${30 + ((i + 1) / Math.max(1, points.length)) * 930},${190 - ((pnl - low) / (high - low)) * 155}`;
   return (
-    <section className="pa-card">
-      <h3>How results accumulated</h3>
-      <p>
-        Cumulative closed-cycle net P&amp;L · realized-P&amp;L drawdown excludes
-        open equity risk
-      </p>
+    <CollapsibleCard
+      title="How results accumulated"
+      note={
+        <p>
+          Cumulative closed-cycle net P&amp;L · realized-P&amp;L drawdown
+          excludes open equity risk
+        </p>
+      }
+    >
       <svg
         className="pa-curve"
         viewBox="0 0 1000 225"
@@ -417,7 +421,7 @@ function Curve({
           {money(points[points.length - 1]?.pnl ?? 0)}
         </text>
       </svg>
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -643,23 +647,23 @@ export default function PerformanceDashboard(props: Props) {
       ...(value ? { start_date: "", end_date: "" } : {}),
     }));
   const tradesPanel = (
-    <section className="pa-card">
-      <div className="pa-card-title">
-        <div>
-          <h3>
-            {focus
-              ? `Trades behind “${label(focus.key)}”`
-              : "Trace the individual trades"}
-          </h3>
-          <p>
-            {cycles.length} of {total} cycles loaded · quantities are
-            contracts/shares
-          </p>
-        </div>
-        {focus && (
-          <button onClick={() => setFocus(null)}>Clear selection</button>
-        )}
-      </div>
+    <CollapsibleCard
+      memoryKey="the trades list"
+      title={
+        focus
+          ? `Trades behind “${label(focus.key)}”`
+          : "Trace the individual trades"
+      }
+      note={
+        <p>
+          {cycles.length} of {total} cycles loaded · quantities are
+          contracts/shares
+        </p>
+      }
+      actions={
+        focus && <button onClick={() => setFocus(null)}>Clear selection</button>
+      }
+    >
       <div className="pa-table-wrap">
         <table>
           <thead>
@@ -727,7 +731,7 @@ export default function PerformanceDashboard(props: Props) {
           {loading ? "Loading…" : "Load more cycles"}
         </button>
       )}
-    </section>
+    </CollapsibleCard>
   );
 
   if (tradingStyle === "swing" && environment.active === false) return null;
@@ -1147,9 +1151,10 @@ export default function PerformanceDashboard(props: Props) {
               <>
                 <Curve report={report} select={(id) => select(id, "cycle")} />
                 <div className="pa-columns">
-                  <section className="pa-card">
-                    <h3>Daily rhythm</h3>
-                    <p>Completed-cycle outcomes by market date</p>
+                  <CollapsibleCard
+                    title="Daily rhythm"
+                    note={<p>Completed-cycle outcomes by market date</p>}
+                  >
                     <div className="pa-calendar">
                       {report.daily.map((d) => (
                         <button
@@ -1164,12 +1169,15 @@ export default function PerformanceDashboard(props: Props) {
                         </button>
                       ))}
                     </div>
-                  </section>
-                  <section className="pa-card">
-                    <h3>Outcome distribution</h3>
-                    <p>
-                      Each bar is a completed trade cycle; click to inspect.
-                    </p>
+                  </CollapsibleCard>
+                  <CollapsibleCard
+                    title="Outcome distribution"
+                    note={
+                      <p>
+                        Each bar is a completed trade cycle; click to inspect.
+                      </p>
+                    }
+                  >
                     <div className="pa-distribution">
                       {report.distributions.map((d) => (
                         <button
@@ -1184,7 +1192,7 @@ export default function PerformanceDashboard(props: Props) {
                         />
                       ))}
                     </div>
-                  </section>
+                  </CollapsibleCard>
                 </div>
                 {tradesPanel}
                 {report.comparisons.accounts && (
@@ -1211,12 +1219,15 @@ export default function PerformanceDashboard(props: Props) {
                   dimension="entry_method"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Entry → exit combinations</h3>
-                  <p>
-                    Attributed matched-portion outcomes; select a combination to
-                    inspect its entry cohort.
-                  </p>
+                <CollapsibleCard
+                  title="Entry → exit combinations"
+                  note={
+                    <p>
+                      Attributed matched-portion outcomes; select a combination
+                      to inspect its entry cohort.
+                    </p>
+                  }
+                >
                   <div className="pa-heatmap">
                     {report.matrix.map((r) => (
                       <button
@@ -1234,7 +1245,7 @@ export default function PerformanceDashboard(props: Props) {
                       </button>
                     ))}
                   </div>
-                </section>
+                </CollapsibleCard>
                 <ComparisonTable
                   rows={report.comparisons.entry_tag}
                   title="Your existing entry tags"
@@ -1280,20 +1291,23 @@ export default function PerformanceDashboard(props: Props) {
                   dimension="requested_size"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Beyond the final P&amp;L</h3>
-                  <p>
-                    Open a cycle below and select “Analyze price path” for
-                    sampled MFE (best movement), MAE (worst movement), profit
-                    giveback and initial-risk multiples. Missing observations
-                    stay unavailable.
-                  </p>
+                <CollapsibleCard
+                  title="Beyond the final P&L"
+                  note={
+                    <p>
+                      Open a cycle below and select “Analyze price path” for
+                      sampled MFE (best movement), MAE (worst movement), profit
+                      giveback and initial-risk multiples. Missing observations
+                      stay unavailable.
+                    </p>
+                  }
+                >
                   <p className="pa-footnote">
                     A target and a stoploss occur in different conditions.
                     Compare within an entry method, mode and setup; a higher
                     mean alone does not establish a better exit.
                   </p>
-                </section>
+                </CollapsibleCard>
                 <ComparisonTable
                   rows={report.comparisons.exit_tag}
                   title="Your existing exit tags"
@@ -1316,13 +1330,16 @@ export default function PerformanceDashboard(props: Props) {
                   dimension="requested_pct"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Size versus outcome</h3>
-                  <p>
-                    Effective capital allocation % at fill versus attributed
-                    entry-position net P&amp;L. Points from open cycles retain
-                    partial realized outcomes.
-                  </p>
+                <CollapsibleCard
+                  title="Size versus outcome"
+                  note={
+                    <p>
+                      Effective capital allocation % at fill versus attributed
+                      entry-position net P&amp;L. Points from open cycles retain
+                      partial realized outcomes.
+                    </p>
+                  }
+                >
                   <svg
                     viewBox="0 0 1000 230"
                     className="pa-curve"
@@ -1406,14 +1423,13 @@ export default function PerformanceDashboard(props: Props) {
                     allocation uses captured margin; it is separate from
                     notional value.
                   </p>
-                </section>
+                </CollapsibleCard>
               </>
             )}
             {view === "Behavior" && (
               <>
                 <DayPathBehavior paths={report.day_paths??[]} onSelect={identity=>void showDetail(identity)}/>
-                <section className="pa-card">
-                  <h3>Patterns worth reviewing</h3>
+                <CollapsibleCard title="Patterns worth reviewing">
                   {report.insights.length ? (
                     report.insights.map((i, n) => (
                       <button
@@ -1430,7 +1446,7 @@ export default function PerformanceDashboard(props: Props) {
                       groups below; small samples are not conclusions.
                     </p>
                   )}
-                </section>
+                </CollapsibleCard>
                 {[...new Set(report.behavior.map((r) => r.dimension))].map(
                   (d) => (
                     <ComparisonTable
