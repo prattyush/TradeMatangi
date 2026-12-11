@@ -19,6 +19,8 @@ import { createDayScoreSource } from '../../shared/analysis/dayScore/source'
 import { createDaySummarySource } from '../../shared/analysis/summary/source'
 import SummaryView from '../../shared/analysis/summary/SummaryView'
 import { createReviewSource } from '../../shared/analysis/review/source'
+import { createPlaybookSource } from '../../shared/playbook/source'
+import DesktopPlaybook from './DesktopPlaybook'
 import ReviewView from '../../shared/analysis/review/ReviewView'
 import ExecutionInspector from './ExecutionInspector'
 import { createAnalysisPracticeApi } from './analysisApi'
@@ -26,7 +28,7 @@ import type { ComponentType } from 'react'
 import type { DiveChartProps } from '../../shared/deepdive/ui/host'
 import '../../shared/analysis/kline/desktopAnalysis.css'
 
-export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, onClose, onUnauthorized, historicalDays=2,initialPortfolioId,onNavigationReady }:  { onNavigationReady?:(guard:(()=>boolean)|null)=>void;initialPortfolioId?:string; viewSelector?: ReactNode; historicalDays?:number; onUnauthorized?:()=>void; baseUrl: string; token: string; active: boolean; onClose: () => void }) {
+export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, onClose, onUnauthorized, historicalDays=2,initialPortfolioId,onNavigationReady,mode='analysis',onDrill }:  { /** `playbook`: the Playbook main tab (the same Analysis environment, only the Playbook screen). */ mode?:'analysis'|'playbook'; onDrill?:(category:string,strategy:string)=>void;onNavigationReady?:(guard:(()=>boolean)|null)=>void;initialPortfolioId?:string; viewSelector?: ReactNode; historicalDays?:number; onUnauthorized?:()=>void; baseUrl: string; token: string; active: boolean; onClose: () => void }) {
   const adapter = useMemo(() => {
     const native: AnalysisRequest | undefined = '__TAURI_INTERNALS__' in window
       ? <T,>(path: string, method: string, body?: unknown) => invoke<T>('desktop_analysis_request', { baseUrl, path, method, body: body ?? {} }) : undefined
@@ -63,6 +65,8 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
   const daySummary = useMemo(() => createDaySummarySource(notesRequest), [notesRequest])
   // Trade Review themes (Phase 28): editing on the day cards and the Review view, over the same transport (GET and POST routes under review/).
   const review = useMemo(() => createReviewSource(notesRequest), [notesRequest])
+  // The Playbook (Phase 28): owner-only routes under playbook/, over the same transport.
+  const playbook = useMemo(() => createPlaybookSource(notesRequest), [notesRequest])
   const drawingRequest=useCallback(async<T,>(path:string,method:'GET'|'POST'|'PUT'|'PATCH'|'DELETE',body:Record<string,unknown>={})=>{if('__TAURI_INTERNALS__' in window)return invoke<T>('desktop_drawing_request',{baseUrl,path,method,body});const response=await fetch(`${baseUrl.replace(/\/$/,'')}/api/desktop/v1/${path}`,{method,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body)});if(!response.ok)throw new Error('Swing analytics could not read this portfolio');return response.json() as Promise<T>},[baseUrl,token])
   // Same catalogue kind/exchange the Day tiles use, so Analysis drawings share their instrument key.
   const catalogue=useRef<Promise<Array<{symbol:string;exchange:string;chart_type?:string}>>|null>(null)
@@ -141,7 +145,7 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
     return { api: createAnalysisPracticeApi(analysisRequest(baseUrl, token, native, onUnauthorized)), Chart: DesktopAnalysisChart as unknown as ComponentType<DiveChartProps>, historicalDays }
   }, [baseUrl, token, onUnauthorized, historicalDays])
   const environment: AnalysisEnvironment = useMemo(() => ({
-    practice, swingRequest, drawingRequest, resolveSymbolInstrument, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, chartPicking: true, api: adapter.api, performance: adapter.performance, desktop: true, active, dataRevision, historicalDays, labelView, pnlDisplayMode, onLabelViewChange,
+    practice, swingRequest, drawingRequest, resolveSymbolInstrument, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, playbook, chartPicking: true, api: adapter.api, performance: adapter.performance, desktop: true, active, dataRevision, historicalDays, labelView, pnlDisplayMode, onLabelViewChange,
     onDataChanged: () => setDataRevision(n => n + 1),
     onLabelSavingChange: saving => { labelSaving.current = saving; if(!saving)setNavigationMessage('') },
     charts: { SwingChart:swingRenderer,AnalysisChartPanel: AnalysisPanels, LabelCharts: AnalysisPanels, AnalysisChart: DesktopAnalysisChart, OptionsChart: DesktopAnalysisChart, SnapshotChart: DesktopAnalysisChart, SnapshotOptionsChart: DesktopAnalysisChart, TradesChart: ComparisonChart, PatternChart: ComparisonChart },
@@ -149,7 +153,7 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
     onDirtyChange: value => { dirty.current = value },
     confirmDiscard: () => { if(labelSaving.current){setNavigationMessage('Labels are saving. Wait for the result before changing sessions.');return false}; if (!dirty.current || window.confirm('Discard unsaved labels?')) { dirty.current = false; return true }; return false },
     onSelectionContextChange: () => setTrade(null),
-  }), [adapter, practice, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, active, dataRevision,historicalDays,labelView,pnlDisplayMode,onLabelViewChange,swingRequest,swingRenderer,drawingRequest,resolveSymbolInstrument])
+  }), [adapter, practice, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, playbook, active, dataRevision,historicalDays,labelView,pnlDisplayMode,onLabelViewChange,swingRequest,swingRenderer,drawingRequest,resolveSymbolInstrument])
   const navigationReady = useRef(onNavigationReady);
   navigationReady.current = onNavigationReady;
   const guard = useRef(environment.confirmDiscard);
@@ -158,6 +162,11 @@ export default function DesktopAnalysis({ viewSelector, baseUrl, token, active, 
     navigationReady.current?.(() => guard.current?.() !== false);
     return () => navigationReady.current?.(null);
   }, []);
+  if (mode === 'playbook') return <AnalysisProvider value={environment}><div className="desktop-analysis" hidden={!active}>
+    <nav className="analysis-navigation" aria-label="Playbook">{viewSelector}<strong>Playbook</strong></nav>
+    {navigationMessage && <p className="analysis-navigation-message" role="status">{navigationMessage}</p>}
+    <div className="analysis-summary"><DesktopPlaybook baseUrl={baseUrl} token={token} onUnauthorized={onUnauthorized ?? (() => undefined)} active={active} onDrill={onDrill} /></div>
+  </div></AnalysisProvider>
   return <AnalysisProvider value={environment}><div className="desktop-analysis" hidden={!active}>
     <nav className="analysis-navigation" aria-label="Analysis views">{viewSelector}{view === 'Sessions' && <button type="button" className="analysis-list-toggle" aria-expanded={!navigatorCollapsed} aria-controls="analysis-session-navigator" title={navigatorToggleLabel(navigatorCollapsed)} aria-label={navigatorToggleLabel(navigatorCollapsed)} onClick={() => setNavigatorCollapsed(!navigatorCollapsed, true)}>☰</button>}<button aria-pressed={view === 'Sessions'} onClick={() => {if(environment.confirmDiscard?.()!==false)setView('Sessions')}}>Sessions</button><button aria-pressed={view === 'Stats'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setStatsVisited(true); setView('Stats') }}>Stats</button><button aria-pressed={view === 'Summary'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setSummaryVisited(true); setView('Summary') }}>Summary</button><button aria-pressed={view === 'Review'} onClick={() => { if(environment.confirmDiscard?.()===false)return;setReviewVisited(true); setView('Review') }}>Review</button>{!viewSelector && <button onClick={()=>{if(environment.confirmDiscard?.()!==false)onClose()}}>Return to Workspace</button>}{view === 'Sessions' && navigatorCollapsed && selectedDay && <span className="analysis-selected-day" title="The day open now">{selectedDay}</span>}</nav>
     {navigationMessage && <p className="analysis-navigation-message" role="status">{navigationMessage}</p>}

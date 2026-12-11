@@ -413,3 +413,9 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] **Missed** lists Deep Dive examples that worked on a day you took no trade of the strategy (any session); a day you did trade on is not listed; clicking one opens that day in the Deep Dive's view and Close returns.
 - [ ] **Improve:** the same list in What If (change an exit and see the P&L; nothing is saved unless you save a what-if as before). **What costs you most** lists the risk habits and wrong guesses with P&L, costliest first; clicking one limits the stepper to those trades and the chip above it clears that.
 - [ ] **Drill this** opens the Pattern Library on Practice with the strategy chosen; Start practice begins a replay as before.
+
+### Playbook on the Windows app (Sprint 47; needs the rebuilt Windows app)
+- [ ] The view selector at the top lists **Playbook** between Analysis and Swing; choosing it shows the Quiver (a card per strategy with the Ready / Developing ring, sparkline and last practised). Switching to another view and back keeps where you were.
+- [ ] Open a strategy: **Define** (four notes that save by themselves, the marked examples with their charts and marks on the KLine chart), **Measure** and **Improve** behave as on the website (section above), including the trade stepper (Previous / Next trade, Page Up / Page Down) opening the Walkthrough and What If on each trade's own day.
+- [ ] **Missed** opens the day in the Deep Dive view; **Drill this** switches to Tools with the Pattern Library on Practice and the strategy already chosen; Start practice replays as before.
+- [ ] Adding or removing a strategy, and saving a note, survive closing and reopening the app.
