@@ -610,3 +610,10 @@ Plan: `~/.claude/plans/` (session plan); these are Phase 28 sprints, not a new p
 - **Drill this:** switches to Tools, opens the Pattern Library on **Practice** with the strategy already chosen (`PracticeHost.drill`, passed from `App.tsx` through `ToolsView` and `PatternLibrary` to `useDesktopPracticeHost`); the start still goes through the workspace as before.
 - **Allowlists:** none new; the Playbook routes were added to the three allowlists in Sprint 43 (`routers/desktop_analysis.py`, `analysisApi.ts`, Rust `valid_analysis_path`).
 - Tests: `windowsapp/src/playbookDesktop.test.tsx` (3: Drill this hand-off and the screen on the desktop environment); desktop and website typechecks clean. Acceptance: section AD (Windows). The phone Playbook (Sprint 48) stays deferred until the owner has used the website and desktop one.
+
+### Risk Reward and Playbook: what is left (2026-12-11, after Sprint 47)
+Built and merged to `dev`: Risk Reward S39 to S42 (#1009 to #1012), Playbook S43 to S47 (#1013 to #1017). Left, in `docs/todo.md` items 14 to 18 (to pick up with the next major change):
+- **Owner:** the replay, paper, real try of the S39 stoploss-log hooks before promotion to `preprod`; acceptance sections AC and AD; the Windows rebuild and a new phone APK.
+- **Not built:** the first-stop line (and its moves) drawn on the Walkthrough chart (S42 left it for the Playbook, S46 did not need the chart change and did not do it); a run-date heat calendar and a planned-R distribution; a Where-to-add ordering by planned R:R; **Sprint 48, the phone Playbook** (optional; new screens reusing `shared/playbook`).
+- **Limits:** see `docs/todo.md` item 18 (broker-app stop edits, trades from before S39, what the Missed list matches on).
+
