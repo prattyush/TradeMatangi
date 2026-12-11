@@ -358,3 +358,11 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] A trade you added to (two entries) uses the FIRST entry's price and stop; `size_multiple` is above 1.
 - [ ] A losing trade stopped out at the stop shows `rr_worst` close to -1 and no breach; one that exited well beyond the stop shows `breach` and the flag `beyond_stop`.
 - [ ] A trade from before Sprint 39 with no Use as SL has `has_stop: false` (nothing guessed).
+
+### Stats > Risk (Sprint 41; website, webapp, Windows app and phone)
+- [ ] Stats has a **Risk** tab between Behavior and Habits. With trades that used Use as SL it shows "Trades with a stop" (for example 9 / 12), the average, best and worst-profitable exit R:R, Realized R, and R:R against the widest stop, each with a median.
+- [ ] **What did the winners pay for the risk?** adds up to the measured trades; a trade you know exited at about twice its risk is in "2R and more".
+- [ ] **Stop discipline** lists the four habits with their counts and P&L. A trade where you moved the stop away shows under "Stop moved further away" and in "Stop moved away vs left alone".
+- [ ] **Exits beyond the stop** lists a loss that was bigger than its stop with the loss in R; Open shows that trade.
+- [ ] **Trades not measured** explains the older trades with no recorded stop. Changing the Run on / session type / date filters changes every card.
+- [ ] On the phone (after a new APK) the Risk tab fits the strip and the cards scroll.

@@ -7,6 +7,7 @@ import { useAnalysisError } from "./environment";
 import { useAnalysisEnvironment } from "./environment";
 import { AnalysisChart, OptionsChart } from "./TradeAnalysis";
 import HabitsView from "./habits/HabitsView";
+import RiskView from "./RiskView";
 import { labelDimensionValue, patternName } from "./patternName";
 import type { AnalysisTrade } from "./api";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +37,7 @@ interface Props {
   defaultInstrumentType: string;
   defaultSessionType: string;
 }
-type View = "Overview" | "Entries" | "Exits" | "Sizing" | "Behavior" | "Habits";
+type View = "Overview" | "Entries" | "Exits" | "Sizing" | "Behavior" | "Risk" | "Habits";
 const money = (n: number | null | undefined) =>
   n == null
     ? "—"
@@ -1039,7 +1040,7 @@ export default function PerformanceDashboard(props: Props) {
         </button>
       </div>
       <nav className="pa-tabs" aria-label="Performance sections">
-        {(["Overview", "Entries", "Exits", "Sizing", "Behavior", "Habits"] as View[]).map(
+        {(["Overview", "Entries", "Exits", "Sizing", "Behavior", "Risk", "Habits"] as View[]).map(
           (t) => (
             <button
               key={t}
@@ -1472,6 +1473,7 @@ export default function PerformanceDashboard(props: Props) {
                 />
               </>
             )}
+            {view === "Risk" && <RiskView risk={report.risk} onOpenTrade={(identity) => void showDetail(identity)} />}
             {view !== "Overview" && tradesPanel}
           </>
         )}
