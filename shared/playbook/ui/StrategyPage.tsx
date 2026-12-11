@@ -3,8 +3,10 @@ import { useAnalysisEnvironment, useAnalysisError } from '../../analysis/environ
 import type { Dive } from '../../deepdive/types'
 import DeepDiveView from '../../deepdive/ui/DeepDiveView'
 import { DeepDiveHostProvider, type DeepDiveHost } from '../../deepdive/ui/host'
-import { NOTE_CARDS, exampleCount, pct, r2, readinessText, type NoteCard } from '../model'
-import type { NoteField, Notes, PlaybookCard, StrategyDetail } from '../types'
+import { DEFAULT_STEP_FILTER, NOTE_CARDS, exampleCount, pct, r2, readinessText, type NoteCard, type StepFilter } from '../model'
+import type { NoteField, Notes, PlaybookCard, PlaybookFilters, StrategyDetail } from '../types'
+import Improve from './Improve'
+import Measure from './Measure'
 import { ReadinessRing } from './Quiver'
 
 type Step = 'Define' | 'Measure' | 'Improve'
@@ -95,29 +97,45 @@ function DiveSummary({ detail }: { detail: StrategyDetail }) {
 
 /**
  * The strategy page. Define is the researched ideal: your four notes, each beside the Deep Dive examples it is about, and the Deep Dive's
- * own read-only view (marks on the charts, tags, outcome) opened on those examples. Measure and Improve (what you actually did, trade
- * by trade across days) come next.
+ * own read-only view (marks on the charts, tags, outcome) opened on those examples. Measure and Improve (what you actually did) walk
+ * through your trades one after another across days, in the Walkthrough and in What If.
  */
-export default function StrategyPage({ card, deepDiveHost, onBack, today }: { card: PlaybookCard; deepDiveHost?: DeepDiveHost; onBack: () => void; today: string }) {
+export default function StrategyPage({ card, deepDiveHost, onBack, today, historicalDays = 2, onDrill }: {
+  card: PlaybookCard; deepDiveHost?: DeepDiveHost; onBack: () => void; today: string
+  /** Days of history the Walkthrough and What If charts show before the day. */
+  historicalDays?: number
+  /** Starts a Strategy Practice run on this strategy (the host leaves for its Pattern Library). */
+  onDrill?: (category: string, strategy: string) => void
+}) {
   const source = useAnalysisEnvironment().playbook!
   const [step, setStep] = useState<Step>('Define')
   const [detail, setDetail] = useState<StrategyDetail | null>(null)
   const [dive, setDive] = useState<Dive | null>(null)
   const [notes, setNotes] = useState<Notes | null>(null)
   const [error, setError] = useState('')
+  const [filters, setFilters] = useState<PlaybookFilters>({})
+  const [stepFilter, setStepFilter] = useState<StepFilter>(DEFAULT_STEP_FILTER)
+  const [loading, setLoading] = useState(false)
   const [shown, setShown] = useState<{ field: NoteField; outcome: NoteCard['outcome']; n: number } | null>(null)
   useAnalysisError(error, 'Playbook')
 
+  // The notes load once; changing the filters of Measure and Improve reads the trades again and never touches what you are typing.
   useEffect(() => {
     let live = true
-    source.strategy(card.category, card.strategy).then(d => {
+    setLoading(true)
+    source.strategy(card.category, card.strategy, filters).then(d => {
       if (!live) return
       setDetail(d)
-      setNotes({ notes_enter: d.entry?.notes_enter ?? '', notes_thesis_failed: d.entry?.notes_thesis_failed ?? '', notes_add: d.entry?.notes_add ?? '', notes_trim: d.entry?.notes_trim ?? '' })
-    }, e => { if (live) setError(e instanceof Error ? e.message : 'The strategy could not be read') })
+      setNotes(prev => prev ?? { notes_enter: d.entry?.notes_enter ?? '', notes_thesis_failed: d.entry?.notes_thesis_failed ?? '', notes_add: d.entry?.notes_add ?? '', notes_trim: d.entry?.notes_trim ?? '' })
+    }, e => { if (live) setError(e instanceof Error ? e.message : 'The strategy could not be read') }).finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [source, card.category, card.strategy, filters])
+
+  useEffect(() => {
+    let live = true
     deepDiveHost?.api.getDive({ category: card.category, strategy: card.strategy }).then(d => { if (live) setDive(d) }, () => { /* the summary above still shows */ })
     return () => { live = false }
-  }, [source, deepDiveHost, card.category, card.strategy])
+  }, [deepDiveHost, card.category, card.strategy])
 
   const save = useCallback(async (field: NoteField, text: string) => {
     await source.saveNotes(card.category, card.strategy, { [field]: text })
@@ -167,9 +185,14 @@ export default function StrategyPage({ card, deepDiveHost, onBack, today }: { ca
           {deepDiveHost && dive && dive.setups.length === 0 && <p className="pb-empty">No days are marked in this Deep Dive yet. Mark days in the Pattern Library's Deep Dive and they appear here.</p>}
         </div>
       )}
-      {step !== 'Define' && <p className="pb-empty" data-testid="pb-coming">{step === 'Measure'
-        ? 'Measure: your trades with this strategy, trade by trade across days, with the expected-against-actual breakdown and the R:R figures, comes in the next sprint.'
-        : 'Improve: What If for each trade and the habits that cost you, comes after Measure.'}</p>}
+      {step === 'Measure' && detail && (
+        <Measure detail={detail} filters={filters} onFilters={setFilters} stepFilter={stepFilter} onStepFilter={setStepFilter} historicalDays={historicalDays}
+          deepDiveHost={deepDiveHost} dive={dive} today={today} onShowDefine={() => setStep('Define')} loading={loading} />
+      )}
+      {step === 'Improve' && detail && (
+        <Improve detail={detail} filters={filters} onFilters={setFilters} stepFilter={stepFilter} onStepFilter={setStepFilter} historicalDays={historicalDays}
+          onShowDefine={() => setStep('Define')} onDrill={onDrill ? () => onDrill(card.category, card.strategy) : undefined} loading={loading} />
+      )}
     </div>
   )
 }

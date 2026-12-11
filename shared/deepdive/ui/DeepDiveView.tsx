@@ -25,10 +25,14 @@ const isTyping = (target: EventTarget | null) => target instanceof HTMLElement &
  * strategy, its outcome, entry and exit times and notes. Filters narrow what Previous and Next walk through (side, symbol, outcome,
  * and one tag's value); the percentages always stay those of the whole strategy. Nothing here can change or save anything.
  */
-export default function DeepDiveView({ dive, initialFilters }: { dive: Dive; /** Where the filters start (the Playbook opens it on one kind of example); the user can change them. */ initialFilters?: Partial<ViewFilters> }) {
+export default function DeepDiveView({ dive, initialFilters, initialFocus }: { dive: Dive; /** The example to open on (a day, symbol and side); the Playbook's Missed list opens the day you did not trade. */ initialFocus?: { date: string; symbol: string; side: Side; setup_no?: number }; /** Where the filters start (the Playbook opens it on one kind of example); the user can change them. */ initialFilters?: Partial<ViewFilters> }) {
   const { settings, Chart } = useDeepDiveHost()
   const [filters, setFilters] = useState<ViewFilters>({ ...NO_VIEW_FILTERS, ...initialFilters })
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(() => {
+    if (!initialFocus) return 0
+    const at = filterSetups(dive.setups, { ...NO_VIEW_FILTERS, ...initialFilters }).findIndex(s => s.date === initialFocus.date && s.symbol === initialFocus.symbol && s.side === initialFocus.side && (initialFocus.setup_no == null || (s.setup_no ?? 1) === initialFocus.setup_no))
+    return Math.max(at, 0)
+  })
   const [statsSide, setStatsSide] = useState<Side | 'all'>('all')
   const tags = useMemo(() => activeTags(dive.tags), [dive.tags])
   const list = useMemo(() => filterSetups(dive.setups, filters), [dive.setups, filters])

@@ -18,12 +18,14 @@ const noop = () => undefined
  * entries, exits, how each exit happened, peak capital, and the day's P&L before and after it. `cycles` are the day's
  * cycles (from the session details), `capitals` the session capital per session.
  */
-export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals }: {
+export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals, focusIndex }: {
   symbol: string
   date: string
   sessionIds: string[]
   allTrades: AnalysisTrade[]
   historicalDays: number
+  /** Opens on the round trip with this index (the Playbook steps through one strategy's trades across days); the user can still move within the day. */
+  focusIndex?: number
   cycles: PerformanceCycle[]
   capitals: Map<string, number>
 }) {
@@ -53,6 +55,11 @@ export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, sessionKey, retry])
 
+  useEffect(() => {
+    if (focusIndex == null) return
+    const at = trips.findIndex(trip => trip.index === focusIndex)
+    if (at >= 0) setIndex(at)
+  }, [focusIndex, trips])
   const current = trips[index]
   const { getMarkerText, focusTime, chartTrades } = useRoundTripView(trips, current, allTrades, showAllMarkers)
   const story = useMemo(() => buildWalkthrough(trips, cycles, capitals), [trips, cycles, capitals])

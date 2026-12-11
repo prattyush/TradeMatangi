@@ -11,7 +11,7 @@ export interface RiskChip {
 export const rr = (value: number | null | undefined): string => (value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(2)}R`)
 const pts = (value: number | null | undefined): string => (value == null ? '—' : value.toFixed(2))
 
-const FLAG_CHIPS: Record<RiskFlag, { text: string; title: string }> = {
+export const FLAG_CHIPS: Record<RiskFlag, { text: string; title: string }> = {
   small_win_big_risk: { text: 'Small win, big risk', title: 'The average exit paid under 0.5R for the risk taken.' },
   widened: { text: 'Stop widened', title: 'The stop was moved further from the entry after it was set.' },
   averaged_early_exit: { text: 'Added, small exit', title: 'Several entries, then a small exit.' },

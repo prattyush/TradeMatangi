@@ -114,6 +114,15 @@ for (const renderer of ["lightweight", "kline"] as const) {
     expect(errors).toEqual([]);
   });
 
+  test(`Practice on the website (${renderer}): Drill this from the Playbook opens the Practice tab with the strategy already chosen`, async ({ page }) => {
+    const errors = watch(page);
+    await open(page, "&drill=1");
+    await expect(page.locator(".pr-strategies li button")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Start practice" })).toBeEnabled();
+    expect(await page.evaluate(() => (window as any).drillUsed)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test(`Practice on the website (${renderer}): Replay or Stepwise per run, remembered`, async ({ page }) => {
     const errors = watch(page);
     await open(page);

@@ -16,7 +16,7 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
  * The Playbook: the strategies the trader has researched, each with how ready it is, how it is going and when it was last practised.
  * Home is the Quiver (a card per strategy); a card opens the strategy page.
  */
-export default function PlaybookScreen({ onClose, deepDiveHost }: { onClose?: () => void; /** What the Deep Dive's own view needs from the host (charts, strikes). Without it the strategy page has no example charts. */ deepDiveHost?: DeepDiveHost }) {
+export default function PlaybookScreen({ onClose, deepDiveHost, historicalDays, onDrill }: { onClose?: () => void; historicalDays?: number; /** Starts a Strategy Practice run of a strategy (the host opens its Pattern Library's Practice tab). */ onDrill?: (category: string, strategy: string) => void; /** What the Deep Dive's own view needs from the host (charts, strikes). Without it the strategy page has no example charts. */ deepDiveHost?: DeepDiveHost }) {
   const environment = useAnalysisEnvironment()
   const source = environment.playbook
   const account = environment.accountKey ?? 'local'
@@ -54,7 +54,7 @@ export default function PlaybookScreen({ onClose, deepDiveHost }: { onClose?: ()
   const cards = overview?.entries ?? []
   const strip = topStrip(cards, today)
 
-  if (open) return <StrategyPage card={open} today={today} deepDiveHost={deepDiveHost} onBack={() => { setOpen(null); void load() }} />
+  if (open) return <StrategyPage card={open} today={today} deepDiveHost={deepDiveHost} historicalDays={historicalDays} onDrill={onDrill} onBack={() => { setOpen(null); void load() }} />
 
   return (
     <div className="pb-screen" data-testid="playbook">

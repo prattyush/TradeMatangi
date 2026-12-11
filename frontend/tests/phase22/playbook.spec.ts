@@ -132,10 +132,121 @@ test("Show examples opens the marked examples on that kind of example", async ({
   await expect(page.getByLabel("Outcome")).toHaveValue("ideal");
 });
 
-test("Measure and Improve say what is coming and Define comes back", async ({ page }) => {
+// ── Measure and Improve (Phase 28 Sprint 46) ─────────────────────────────────────────────────────────────────────────────
+const openMeasure = async (page: any) => {
   await openOpeningRange(page);
   await page.getByRole("tab", { name: "Measure" }).click();
-  await expect(page.getByTestId("pb-coming")).toContainText("Measure");
+  await expect(page.getByTestId("pb-measure")).toBeVisible();
+};
+
+test("Measure shows the scoreboard, expected against actual, the stop panel, run dates and the missed examples", async ({ page }) => {
+  const errors = watch(page);
+  await openMeasure(page);
+  const score = page.getByTestId("pb-score");
+  await expect(score).toContainText("75%");
+  await expect(score).toContainText("-10");
+  await expect(score).toContainText("3 with a stop");
+  const buckets = page.getByTestId("pb-buckets");
+  await expect(buckets.getByTestId("pb-bucket-misjudged")).toContainText("-800");
+  await expect(buckets.getByTestId("pb-bucket-misjudged")).toContainText("Where the thesis failed");
+  await expect(buckets.getByTestId("pb-bucket-unexpected")).toContainText("When to enter");
+  await expect(page.getByTestId("pb-risk")).toContainText("3 of 4 closed trades have a recorded stop");
+  await expect(page.getByTestId("pb-risk")).toContainText("Widened stops: 1 trade,");
+  await expect(page.getByTestId("pb-by-run-date").locator("tbody tr")).toHaveCount(3);
+  await expect(page.getByTestId("pb-curve")).toContainText("3 trades with a recorded stop");
+  await expect(page.getByTestId("pb-missed")).toContainText("NIFTY");
+  expect(errors).toEqual([]);
+});
+
+test("the stepper walks the strategy's trades across days, newest first, leaving out the unlabelled", async ({ page }) => {
+  const errors = watch(page);
+  await openMeasure(page);
+  const title = page.getByTestId("pb-step-title");
+  await expect(title).toContainText("Trade 1 of 3");
+  await expect(page.getByTestId("pb-step-banner")).toHaveCount(0); // matched
+  await page.getByRole("button", { name: "Next trade of this strategy" }).click();
+  await expect(title).toContainText("Trade 2 of 3");
+  await expect(page.getByTestId("pb-step-banner")).toContainText("you expected Trend · Pullback to VWAP");
+  await page.getByRole("button", { name: "Next trade of this strategy" }).click();
+  await expect(title).toContainText("Trade 3 of 3");
+  await expect(page.getByTestId("pb-step-banner")).toContainText("it was Reversal · Double bottom");
+  await expect(page.getByRole("button", { name: "Next trade of this strategy" })).toBeDisabled();
+  // Page Up goes back; the two trades of one session read that session once.
+  await page.keyboard.press("PageUp");
+  await expect(title).toContainText("Trade 2 of 3");
+  const reads = await page.evaluate(() => (window as any).sessionReads);
+  expect(reads.filter((id: string) => id === "s2").length).toBe(1);
+  expect(new Set(reads)).toEqual(new Set(["s1", "s2"]));
+  expect(errors).toEqual([]);
+});
+
+test("choosing a kind of trade in the matrix, or a chip, changes what the stepper walks through", async ({ page }) => {
+  await openMeasure(page);
+  await page.getByTestId("pb-bucket-misjudged").getByRole("button", { name: "Misjudged" }).click();
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 1");
+  await expect(page.getByTestId("pb-step-banner")).toContainText("it was Reversal · Double bottom");
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Not fully labelled/ }).click();
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 2");
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Matched/ }).click();
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Misjudged/ }).click(); // off
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Not fully labelled/ }).click(); // off
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 1");
+  // The newest market day first puts a different trade first.
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Misjudged/ }).click();
+  await page.getByLabel("Order").selectOption("market_date");
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 2");
+});
+
+test("the filters read the trades again by run date, session type, practice and side", async ({ page }) => {
+  await openMeasure(page);
+  await page.getByRole("button", { name: "Paper", exact: true }).click();
+  await page.getByLabel("Run from").fill("2026-01-01");
+  await page.getByLabel("Side").selectOption("buy");
+  await page.getByLabel("Include practice runs").uncheck();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).requests as string[])).filter((r) => r.startsWith("GET /api/playbook/strategy")).pop())
+    .toContain("include_practice=false");
+  const last = (await page.evaluate(() => (window as any).requests as string[])).filter((r) => r.startsWith("GET /api/playbook/strategy")).pop()!;
+  expect(last).toContain("session_types=paper");
+  expect(last).toContain("created_from=2026-01-01");
+  expect(last).toContain("side=buy");
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(page.getByTestId("pb-filters").getByRole("button", { name: "Clear" })).toHaveCount(0);
+});
+
+test("a missed example opens that day in the Deep Dive's own view", async ({ page }) => {
+  await openMeasure(page);
+  await page.getByTestId("pb-missed").getByRole("button", { name: /NIFTY · Buy/ }).click();
+  const view = page.getByTestId("pb-missed-view");
+  await expect(view).toContainText("The example you did not trade");
+  await expect(view.getByText(/3 \/ 4 ·/)).toBeVisible(); // the third marked day, opened directly
+  await view.getByRole("button", { name: "Close" }).click();
+  await expect(view).toHaveCount(0);
+});
+
+test("Improve lists what costs the most, opens those trades in What If, and Drill this asks the host", async ({ page }) => {
+  const errors = watch(page);
+  await openOpeningRange(page);
+  await page.getByRole("tab", { name: "Improve" }).click();
+  const leaks = page.getByTestId("pb-leaks");
+  await expect(leaks.locator("tbody tr").first()).toContainText("-800");
+  await expect(leaks.getByTestId("pb-leak-widened")).toContainText("-800");
+  await expect(leaks.getByTestId("pb-leak-small_win_big_risk")).toContainText("+200");
+  await leaks.getByTestId("pb-leak-small_win_big_risk").getByRole("button").click();
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 1");
+  await expect(page.getByTestId("pb-step-filters")).toContainText("Small win, big risk");
+  await page.getByTestId("pb-step-filters").getByRole("button", { name: /Small win, big risk/ }).click();
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 4");
+  await page.getByRole("button", { name: "Drill this" }).click();
+  expect(await page.evaluate(() => (window as any).drilled)).toEqual({ category: "Breakout", strategy: "Opening range" });
+  expect(errors).toEqual([]);
+});
+
+test("Measure and Improve with no trades say so, and Define comes back", async ({ page }) => {
+  await page.goto("/tests/phase22/playbook.html", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("pb-card").filter({ hasText: "Double bottom" }).getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByRole("tab", { name: "Measure" }).click();
+  await expect(page.getByTestId("pb-stepper-empty")).toContainText("No trades match");
+  await expect(page.getByTestId("pb-missed-none")).toBeVisible();
   await page.getByRole("tab", { name: "Define" }).click();
   await expect(page.getByTestId("pb-define")).toBeVisible();
 });

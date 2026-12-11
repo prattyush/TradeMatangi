@@ -198,6 +198,7 @@ const practiceHost = params.get("practice") === "1" ? {
   startPractice: async (plan: any, options: { mode: string; speed: number }) => { w.practiceStarts.push({ plan, speed: options.speed, mode: options.mode }); if (params.get("startfail")) throw new Error(params.get("startfail") === "running" ? "A session is running on this screen. Stop it before you start a practice run." : "Could not load that day's data"); },
   blockedReason: params.get("blocked") === "1" ? "A session is running. Stop it before you start a practice run." : null,
   reviewSessionId: params.get("review"), onReviewOpened: () => { w.reviewOpened = true; },
+  drill: params.get("drill") === "1" ? { category: "Breakout", strategy: "Opening range" } : null, onDrillUsed: () => { w.drillUsed = true; },
 } : undefined;
 // The frame App.tsx puts around the Pattern Library page: the window height, a 38px header, and a clipped body. The page must fit the body,
 // not the window, or its bottom (a chart's time axis) is cut off: a test without this header cannot see that.

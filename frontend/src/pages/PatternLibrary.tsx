@@ -526,9 +526,10 @@ function galleryGridStyle(columns: number): CSSProperties {
 // ── Main component ────────────────────────────────────────────────────────────
 
 function PatternLibraryPage({ practice }: { practice?: WebsitePracticeProps } = {}) {
-  const [mode, setMode] = useState<'create' | 'view' | 'deepdive' | 'compare' | 'traded' | 'practice'>(practice?.reviewSessionId ? 'practice' : 'create')
+  const [mode, setMode] = useState<'create' | 'view' | 'deepdive' | 'compare' | 'traded' | 'practice'>(practice?.reviewSessionId || practice?.drill ? 'practice' : 'create')
   // A finished practice run asked to be reviewed (the trading screen's Review button): open the Practice tab.
   useEffect(() => { if (practice?.reviewSessionId) setMode('practice') }, [practice?.reviewSessionId])
+  useEffect(() => { if (practice?.drill) setMode('practice') }, [practice?.drill])
   // The Deep Dive puts its own header controls in this page's header row (a portal into the slot below), so the charts get the height.
   const [deepDiveSlot, setDeepDiveSlot] = useState<HTMLElement | null>(null)
 

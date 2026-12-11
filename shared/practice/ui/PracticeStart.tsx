@@ -33,6 +33,14 @@ export default function PracticeStart() {
   }, [host.api])
   useEffect(() => { void load() }, [load])
 
+  // Drill this (from the Playbook): the strategy is already chosen when the list is there.
+  useEffect(() => {
+    if (!host.drill || !strategies) return
+    const key = `${host.drill.category}::${host.drill.strategy}`
+    if (strategies.some(s => `${s.category}::${s.strategy}` === key)) setChosen(key)
+    host.onDrillUsed?.()
+  }, [host.drill, strategies])
+
   const strategy = useMemo(() => strategies?.find(s => `${s.category}::${s.strategy}` === chosen) ?? null, [strategies, chosen])
   const toggle = (grade: Grade) => setGrades(current => { const next = new Set(current); if (next.has(grade)) next.delete(grade); else next.add(grade); return next })
   const absent = strategy ? negativeDays(strategy, symbol) : 0

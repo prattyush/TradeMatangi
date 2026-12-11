@@ -27,12 +27,14 @@ interface Status { text: string; kind: 'ok' | 'bad' | '' }
  * against what-if, and that trade's fills (price and quantity to change, price also by clicking the chart). A what-if can be
  * saved under a name for the day, loaded again later, reverted, deleted, and compared across days. Nothing here touches a trade.
  */
-export default function TradeWhatIf({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals, sessionTypes, readOnly = false, compact = false, onPickingChange }: {
+export default function TradeWhatIf({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals, sessionTypes, readOnly = false, compact = false, onPickingChange, focusIndex }: {
   symbol: string
   date: string
   sessionIds: string[]
   allTrades: AnalysisTrade[]
   historicalDays: number
+  /** Opens on the round trip with this index (the Playbook steps through one strategy's trades across days); the user can still move within the day. */
+  focusIndex?: number
   cycles: PerformanceCycle[]
   capitals: Map<string, number>
   sessionTypes: Map<string, string>
@@ -74,6 +76,11 @@ export default function TradeWhatIf({ symbol, date, sessionIds, allTrades, histo
   const brokerage = useMemo(() => dayBrokerage(whatIfTrips), [whatIfTrips])
   const [edits, setEdits] = useState<DayEdits>(new Map())
   const evaluation = useMemo(() => evaluateDay(whatIfTrips, edits, capitals, brokerage), [whatIfTrips, edits, capitals, brokerage])
+  useEffect(() => {
+    if (focusIndex == null) return
+    const at = trips.findIndex(trip => trip.index === focusIndex)
+    if (at >= 0) setIndex(at)
+  }, [focusIndex, trips])
   const current = trips[index]
   const currentKey = current ? tripKey(current) : ''
   const result = evaluation.results.get(currentKey)

@@ -39,6 +39,32 @@ const diveSetups = [setup(weekdays[0], { outcome: "success", strength: "ideal" }
 const diveStats = { days: 4, setups: 4, success: 3, failed: 1, with_outcome: 4, success_pct: 75, strength: { ideal: 1, average: 1, poor: 1, ungraded: 0 },
   risk_ratio: { median: 1.5, mean: 1.4, expected_r: 0.4, break_even: 0.33 }, tags: [{ tag_id: "t1", name: "Second leg", valid: 3, not_valid: 1, marked: 4, pct: 75 }] };
 w.noteSaves = [] as any[];
+// What the owner traded with the strategy: five trades on three sessions (s2 has two), one of each kind of guess.
+const tr = (id: string, session: string, idx: number, date: string, run: string, bucket: string, pnl: number, r: number | null, flags: string[], entry: number, extra: any = {}) => ({
+  cycle_id: id, session_id: session, round_trip_index: idx, date, run_date: run, mode: "sim", practice: false, symbol: "NIFTY", right: null, direction: "LONG", state: "closed",
+  entry_time: entry, exit_time: entry + 600, net_pnl: pnl, pnl_pct: pnl / 1000, matched_as: bucket === "matched" ? "both" : bucket === "misjudged" ? "expected" : "actual", side: "buy", bucket,
+  expected: bucket === "unexpected" ? { category: "Trend", strategy: "Pullback to VWAP" } : { category: "Breakout", strategy: "Opening range" },
+  actual: bucket === "misjudged" ? { category: "Reversal", strategy: "Double bottom" } : bucket === "unlabelled" ? { category: null, strategy: null } : { category: "Breakout", strategy: "Opening range" },
+  r, risk: r === null ? { has_stop: false } : { has_stop: true, realized_r: r, flags }, ...extra });
+const tradeRows = [
+  tr("c1", "s1", 1, weekdays[0], ago(1), "matched", 500, 1.2, [], 3000),
+  tr("c2", "s2", 1, weekdays[1], ago(3), "misjudged", -800, -1.5, ["widened", "beyond_stop"], 1000),
+  tr("c3", "s2", 2, weekdays[1], ago(3), "unexpected", 200, 0.5, ["small_win_big_risk"], 2000),
+  tr("c4", "s3", 1, weekdays[3], ago(5), "unlabelled", 90, null, [], 1000),
+];
+const bucketStats = { matched: { trades: 1, wins: 1, win_pct: 100, net_pnl: 500, mean_r: 1.2, r_measured: 1 }, misjudged: { trades: 1, wins: 0, win_pct: 0, net_pnl: -800, mean_r: -1.5, r_measured: 1 },
+  unexpected: { trades: 1, wins: 1, win_pct: 100, net_pnl: 200, mean_r: 0.5, r_measured: 1 }, unlabelled: { trades: 1, wins: 1, win_pct: 100, net_pnl: 90, mean_r: null, r_measured: 0 } };
+const riskBlock = { closed: 4, measured: 3, unmeasured: 1, unmeasured_reasons: { no_stop: 1 }, rr_avg: { mean: 0.6, median: 0.5 }, rr_best: { mean: 1.1, median: 1 }, rr_worst_profit: { mean: 0.3, median: 0.3 },
+  rr_avg_widest: { mean: 0.4, median: 0.4 }, realized_r: { mean: 0.07, median: 0.5 }, buckets: [], flags: [], widened: { widened: { count: 1, win_pct: 0, net_pnl: -800 }, not_widened: { count: 2, win_pct: 100, net_pnl: 700 } }, beyond_stop: [] };
+const when = (date: string, minutes: number) => Date.parse(date + "T03:45:00Z") / 1000 + minutes * 60;
+const sessionOf = (id: string, date: string) => ({ session_id: id, user_id: "owner", symbol: "NIFTY", date, start_time: "09:15:00", instrument_type: "equity", session_type: "sim", strike: null, expiry: null,
+  session_capital: 100000, net_pnl: 0, pnl_pct: 0, total_commission: 0, trade_count: 2, round_trip_count: 2, buy_count: 1, sell_count: 1, cycles: [],
+  trades: [{ trade_id: id + "-b", session_id: id, user_id: "owner", symbol: "NIFTY", side: "BUY", quantity: 50, price: 24500, timestamp: when(date, 30), instrument_type: "equity", right: null, strike: null, expiry: null, commission: 0 },
+    { trade_id: id + "-s", session_id: id, user_id: "owner", symbol: "NIFTY", side: "SELL", quantity: 50, price: 24520, timestamp: when(date, 60), instrument_type: "equity", right: null, strike: null, expiry: null, commission: 0 }] });
+const sessionDates: Record<string, string> = { s1: weekdays[0], s2: weekdays[1], s3: weekdays[3] };
+w.sessionReads = [] as string[];
+const tripsOf = (id: string) => (id === "s2" ? [1, 2] : [1]).map((index) => ({ index, state: "closed", right: null, pnl: 100, entry_trades: [{ trade_id: id + "-b" + index, side: "BUY", quantity: 50, price: 24500, timestamp: when(sessionDates[id], 30 * index) }],
+  exit_trades: [{ trade_id: id + "-s" + index, side: "SELL", quantity: 50, price: 24520, timestamp: when(sessionDates[id], 30 * index + 20) }] }));
 const savedNotes: Record<string, string> = { notes_enter: "Opening range break with volume", notes_thesis_failed: "", notes_add: "", notes_trim: "" };
 const original = window.fetch.bind(window);
 window.fetch = async (input: any, options: any = {}) => {
@@ -68,8 +94,15 @@ window.fetch = async (input: any, options: any = {}) => {
     return json({ category: e.category, strategy: e.strategy, entry: { ...e, ...(opening ? savedNotes : {}) }, in_playbook: true, readiness: e.readiness,
       deep_dive: opening ? { all: diveStats, buy: diveStats, sell: diveStats, setups: diveSetups.map(({ date, symbol, side, outcome, strength }) => ({ date, symbol, side, outcome, strength })), tags: diveStats.tags }
         : { all: { success: 0, failed: 0, with_outcome: 0, success_pct: null, strength: { ideal: 0, average: 0, poor: 0, ungraded: 0 }, tags: [] }, buy: {}, sell: {}, setups: [], tags: [] },
-      trades: { headline: e.trades, rows: [], buckets: {}, by_run_date: [], missed: [] }, report: null, risk: {}, filters: {} });
+      trades: opening ? { headline: { ...e.trades, trades: 4, wins: 3, win_pct: 75, net_pnl: -10, mean_r: 0.07, r_measured: 3 }, rows: tradeRows, buckets: bucketStats,
+        by_run_date: [{ run_date: ago(5), trades: 1, wins: 1, net_pnl: 90, mean_r: null, modes: ["sim"] }, { run_date: ago(3), trades: 2, wins: 1, net_pnl: -600, mean_r: -0.5, modes: ["sim"] }, { run_date: ago(1), trades: 1, wins: 1, net_pnl: 500, mean_r: 1.2, modes: ["sim"] }],
+        missed: [{ date: weekdays[2], symbol: "NIFTY", side: "buy", setup_no: 1, outcome: "success", strength: "ideal", risk_ratio: 1.5 }] }
+        : { headline: e.trades, rows: [], buckets: {}, by_run_date: [], missed: [] }, report: null, risk: opening ? riskBlock : {}, filters: {} });
   }
+  const sessionRead = url.pathname.match(/^\/api\/analysis\/sessions\/([^/]+)$/);
+  if (sessionRead) { w.sessionReads.push(sessionRead[1]); return json(sessionOf(sessionRead[1], sessionDates[sessionRead[1]])); }
+  if (url.pathname === "/api/whatif") return json({ scenarios: [] });
+  if (url.pathname === "/api/analysis/round-trips") return json(tripsOf(url.searchParams.get("session_id")!));
   if (url.pathname === "/api/playbook/notes" && method === "POST") {
     const body = JSON.parse(options.body); w.noteSaves.push(body);
     if (params.get("notefail") === "1") return json({ detail: "Could not save" }, 500);
@@ -94,5 +127,5 @@ window.fetch = async (input: any, options: any = {}) => {
 createRoot(document.getElementById("test-root")!).render(
   <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
     {params.get("icon") === "1" && <div style={{ padding: 10, display: "flex", gap: 8, background: "#161b22" }}>{(["analysis", "patterns", "structures", "playbook"] as const).map((i) => <NavIconButton key={i} icon={i} label={i} onClick={() => undefined} />)}</div>}
-    <div style={{ flex: 1, minHeight: 0 }}><Playbook onClose={() => { w.closed = true; }} /></div>
+    <div style={{ flex: 1, minHeight: 0 }}><Playbook onClose={() => { w.closed = true; }} onDrill={(category: string, strategy: string) => { w.drilled = { category, strategy }; }} /></div>
   </div>);
