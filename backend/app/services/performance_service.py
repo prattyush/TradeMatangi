@@ -140,6 +140,7 @@ def build_cycles(session, executions):
                     broker_account_id=row.get("broker_account_id") or session.get("broker_account_id"),
                     date=session.get("date", ""),
                     created_at=int(number(session.get("created_at"))),
+                    practice=bool(session.get("practice")),
                     trading_style=session.get("trading_style", "intraday"),
                     portfolio_id=session.get("portfolio_id"),
                     book_id=session.get("broker_projection_id")

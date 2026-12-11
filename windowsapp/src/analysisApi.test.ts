@@ -19,6 +19,13 @@ describe('desktop analysis transport', () => {
     expect(validAnalysisPath('day-notes/todos/status', 'POST')).toBe(true)
     for (const [path, method] of [['day-notes', 'DELETE'], ['day-notes', 'PUT'], ['day-notes/todos/status', 'GET'], ['day-notes/todos/status', 'DELETE'], ['day-notes/todos', 'PUT']]) expect(validAnalysisPath(path, method)).toBe(false)
     for (const path of ['day-notes/', 'day-notes/extra', 'day-notes/todos/x', 'day-notes/../labels', 'day-notes%2Ftodos', 'daynotes']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
+    // Phase 28: the Playbook, exact paths (GET the Quiver and a strategy, POST add and notes, DELETE removes), never PUT.
+    expect(validAnalysisPath('playbook?include_practice=true', 'GET')).toBe(true)
+    expect(validAnalysisPath('playbook/strategy?category=A&strategy=B&session_types=real,paper', 'GET')).toBe(true)
+    for (const path of ['playbook', 'playbook/notes']) { expect(validAnalysisPath(path, 'POST')).toBe(true); expect(validAnalysisPath(path, 'PUT')).toBe(false) }
+    expect(validAnalysisPath('playbook?category=A&strategy=B', 'DELETE')).toBe(true)
+    for (const [path, method] of [['playbook/notes', 'GET'], ['playbook/notes', 'DELETE'], ['playbook/strategy', 'POST'], ['playbook/strategy', 'DELETE'], ['playbook', 'PUT']]) expect(validAnalysisPath(path, method)).toBe(false)
+    for (const path of ['playbook/', 'playbook/extra', 'playbook/strategy/x', 'playbook/../labels', 'playbook%2Fnotes', 'playbooks', 'playbook/notes/x']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
     // Phase 27: the day score is read only (a single day and a range).
     for (const path of ['day-score?date=2026-11-19&mode=paper', 'day-scores?mode=sim', 'day-scores?start=2026-11-01&end=2026-11-30&compute=true', 'day-score', 'day-scores']) {
       expect(validAnalysisPath(path, 'GET')).toBe(true)

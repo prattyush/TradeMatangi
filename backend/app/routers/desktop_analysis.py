@@ -11,7 +11,7 @@ from typing import get_type_hints
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.routing import APIRoute
 from app.dependencies import get_desktop_user_id
-from app.routers import analysis, behavior, data, deep_dive, labels, pattern_logger, performance, snapshots, video_links, whatif, day_notes, day_score, day_summary, review
+from app.routers import analysis, behavior, data, deep_dive, labels, pattern_logger, performance, snapshots, video_links, whatif, day_notes, day_score, day_summary, review, playbook
 from app.services import analysis_service, performance_service
 from app.services.history_workers import desktop_history_scope, run_history
 
@@ -99,6 +99,7 @@ allowed = [
     (review.router, {"/api/review/themes": {"GET", "POST"}, "/api/review/themes/rename": {"POST"}, "/api/review/themes/archive": {"POST"},
                      "/api/review/themes/restore": {"POST"}, "/api/review/day": {"POST"}, "/api/review/trades": {"POST"},
                      "/api/review/card": {"GET"}, "/api/review/cards": {"GET"}, "/api/review/items": {"GET"}, "/api/review/days": {"GET"}}),
+    (playbook.router, {"/api/playbook": {"GET", "POST", "DELETE"}, "/api/playbook/strategy": {"GET"}, "/api/playbook/notes": {"POST"}}),
     # Phase 26 Deep Dive: the frequency percentages for the label forms, and Strategy Practice's review and run list for the Analysis
     # screens: read-only routes (the Deep Dive itself and starting a practice run are on the patterns transport).
     (deep_dive.router, {"/api/deep-dive/stats/all": {"GET"}, "/api/deep-dive/practice/evaluate": {"GET"}, "/api/deep-dive/practice/runs": {"GET"}}),
