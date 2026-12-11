@@ -16,6 +16,9 @@ interface ToolsViewProps {
   /** A practice run to review: opens the Pattern Library on its review. */
   practiceReviewId?: string | null
   onPracticeReviewOpened?: () => void
+  /** The Playbook's Drill this: opens the Pattern Library on Practice with this strategy chosen. */
+  practiceDrill?: { category: string; strategy: string } | null
+  onPracticeDrillUsed?: () => void
 }
 
 const LIST_HIDDEN_KEY = 'tm.tools.listHidden'
@@ -31,9 +34,9 @@ const TOOLS = [{ id: 'video', label: 'Trading Video Maker' }, { id: 'patterns', 
 type ToolId = (typeof TOOLS)[number]['id']
 
 /** Desktop "Tools" view: a list of tools on the left, the chosen tool on the right. */
-export default function ToolsView({ viewSelector, baseUrl, token, onUnauthorized, active, onStartPractice, practiceReviewId = null, onPracticeReviewOpened }: ToolsViewProps) {
-  const [tool, setTool] = useState<ToolId>(practiceReviewId ? 'patterns' : 'video')
-  useEffect(() => { if (practiceReviewId) setTool('patterns') }, [practiceReviewId])
+export default function ToolsView({ viewSelector, baseUrl, token, onUnauthorized, active, onStartPractice, practiceReviewId = null, onPracticeReviewOpened, practiceDrill = null, onPracticeDrillUsed }: ToolsViewProps) {
+  const [tool, setTool] = useState<ToolId>(practiceReviewId || practiceDrill ? 'patterns' : 'video')
+  useEffect(() => { if (practiceReviewId || practiceDrill) setTool('patterns') }, [practiceReviewId, practiceDrill])
   const [listHidden, setListHidden] = useState(readToolsListHidden)
   const toggleList = () => setListHidden(current => { saveToolsListHidden(!current); return !current })
   const current = TOOLS.find(item => item.id === tool)
@@ -48,7 +51,7 @@ export default function ToolsView({ viewSelector, baseUrl, token, onUnauthorized
       </aside>
       <section className="tools-content">
         {tool === 'video' && <VideoMaker baseUrl={baseUrl} token={token} onUnauthorized={onUnauthorized} />}
-        {tool === 'patterns' && <PatternLibrary baseUrl={baseUrl} token={token} onUnauthorized={onUnauthorized} active={active} onStartPractice={onStartPractice} practiceReviewId={practiceReviewId} onPracticeReviewOpened={onPracticeReviewOpened} />}
+        {tool === 'patterns' && <PatternLibrary baseUrl={baseUrl} token={token} onUnauthorized={onUnauthorized} active={active} onStartPractice={onStartPractice} practiceReviewId={practiceReviewId} onPracticeReviewOpened={onPracticeReviewOpened} practiceDrill={practiceDrill} onPracticeDrillUsed={onPracticeDrillUsed} />}
         {tool === 'structures' && <ChartStructures baseUrl={baseUrl} token={token} onUnauthorized={onUnauthorized} active={active} />}
       </section>
     </div>

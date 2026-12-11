@@ -614,11 +614,14 @@ export default function App() {
   const [messageHistory, setMessageHistory] = useState<HistoryRequest | null>(null)
   useEffect(() => startPerformanceDiagnostics(), [])
   const assignedId = new URLSearchParams(window.location.search).get('screen_id')
-  const [mainTab, setMainTab] = useState<'Workspace' | 'Analysis' | 'Swing' | 'Tools'>('Workspace')
+  const [mainTab, setMainTab] = useState<'Workspace' | 'Analysis' | 'Playbook' | 'Swing' | 'Tools'>('Workspace')
   const [analysisPortfolio,setAnalysisPortfolio]=useState<string|undefined>()
   useEffect(()=>{if(assignedId||!('__TAURI_INTERNALS__' in window))return;let cancelled=false;const listener=listen<{portfolioId:string}>('desktop-swing-analysis',event=>{if(!cancelled&&[...navigationGuards.current.values()].every(guard=>guard())){setAnalysisPortfolio(event.payload.portfolioId);setAnalysisVisited(true);setMainTab('Analysis')}});return()=>{cancelled=true;void listener.then(stop=>stop())}},[])
   const [analysisVisited, setAnalysisVisited] = useState(false)
   const [toolsVisited, setToolsVisited] = useState(false)
+  const [playbookVisited, setPlaybookVisited] = useState(false)
+  // The Playbook's Drill this: opens Tools > Pattern Library > Practice with the strategy chosen.
+  const [practiceDrill, setPracticeDrill] = useState<{ category: string; strategy: string } | null>(null)
   // Strategy Practice: a launch waits here until the visible screen has started (or refused) it; the Tools view's Start awaits it.
   const [practiceRequest, setPracticeRequest] = useState<{ launch: PracticeLaunch; screenId: string; resolve: () => void; reject: (error: Error) => void } | null>(null)
   const [practiceReviewId, setPracticeReviewId] = useState<string | null>(null)
@@ -917,15 +920,15 @@ export default function App() {
     }
   };
   const viewSelector = <>{!assignedId && connection !== 'authentication_required' ? <select
-    className="desktop-view-select" aria-label="Desktop view" title="Switch between Workspace, Analysis, Swing and Tools"
+    className="desktop-view-select" aria-label="Desktop view" title="Switch between Workspace, Analysis, Playbook, Swing and Tools"
     value={mainTab} onChange={event => {
       if(!mayNavigate())return;
-      const view=event.target.value as 'Workspace'|'Analysis'|'Swing'|'Tools'
-      const change=()=>{if(view==='Analysis'){setAnalysisPortfolio(undefined);setAnalysisVisited(true)}if(view==='Tools')setToolsVisited(true);setMainTab(view)}
+      const view=event.target.value as 'Workspace'|'Analysis'|'Playbook'|'Swing'|'Tools'
+      const change=()=>{if(view==='Analysis'){setAnalysisPortfolio(undefined);setAnalysisVisited(true)}if(view==='Tools')setToolsVisited(true);if(view==='Playbook')setPlaybookVisited(true);setMainTab(view)}
       if(mainTab==='Swing'&&view!=='Swing')void bounded(Promise.resolve(saveHandlers.current.get('swing-primary')?.()),SAVE_TIMEOUT_MS).then(change).catch(cause=>setSwingWindowError(String(cause)))
       else change()
     }}
-  ><option value="Workspace">Workspace</option><option value="Analysis">Analysis</option><option value="Swing">Swing</option><option value="Tools">Tools</option></select> : null}{!assignedId && gamesAvailable ? <ToolbarActionButton icon="Games" onClick={() => void invoke('open_games_window').catch(error => setCloseError(`Games: ${String(error)}`))}>Games</ToolbarActionButton> : null}<NotificationIcon onOpenHistory={() => setMessageHistory({})} /></>
+  ><option value="Workspace">Workspace</option><option value="Analysis">Analysis</option><option value="Playbook">Playbook</option><option value="Swing">Swing</option><option value="Tools">Tools</option></select> : null}{!assignedId && gamesAvailable ? <ToolbarActionButton icon="Games" onClick={() => void invoke('open_games_window').catch(error => setCloseError(`Games: ${String(error)}`))}>Games</ToolbarActionButton> : null}<NotificationIcon onOpenHistory={() => setMessageHistory({})} /></>
   if(windowClosing)return null;
   return <div>
     <div className="desktop-messages"><NotificationCenter source="Desktop" request={messageHistory} onRequestChange={setMessageHistory} showLauncher={connection === 'authentication_required' || loadFailed} /></div>
@@ -941,7 +944,8 @@ export default function App() {
     {assignedId && assigned?.saved?.workspace_kind==='swing' && connection!=='connected' && <main><p>{connection==='authentication_required'?'Sign in in the main window to reconnect this portfolio.':'Waiting for the backend connection. The portfolio stays attached to its saved book.'}</p><button onClick={()=>void invoke('focus_main_window')}>Main window</button></main>}
     {assignedId && assigned?.saved?.workspace_kind==='swing' && connection==='connected' && (pinnedSwingPortfolio(assigned)?<><SwingWindow brokerRequest={swingBrokerRequest} registerNavigationGuard={registerNavigationGuard} onCloseWindow={closeWindow} key={`${serverUrl}:${assignedId}`} navigationControls={<><strong>{assigned.name}</strong><button onClick={()=>void invoke('focus_main_window')}>Main window</button><NotificationIcon onOpenHistory={() => setMessageHistory({})} /></>} request={swingRequest} subscribe={swingSubscribe} loadSymbols={swingSymbols} Renderer={swingChart} portfolioId={pinnedSwingPortfolio(assigned)!} workspaceId={assignedId} registerSave={registerSave} onAnalyse={id=>void emitTo('main','desktop-swing-analysis',{portfolioId:id})} onDetach={()=>{}}/></>:<p role="alert">This linked window has no portfolio identity. Reopen it from the main window.</p>)}
     {!assignedId && analysisVisited && connection !== 'authentication_required' && <Suspense fallback={<p role="status">Loading Analysis…</p>}><DesktopAnalysis onNavigationReady={guard=>registerNavigationGuard("analysis",guard)} initialPortfolioId={analysisPortfolio} viewSelector={viewSelector} key={`${serverUrl}:${browserToken}`} baseUrl={serverUrl} token={browserToken} onUnauthorized={analysisUnauthorized} historicalDays={analysisContextDays} active={mainTab === 'Analysis'} onClose={() => setMainTab('Workspace')} /></Suspense>}
-    {!assignedId && toolsVisited && connection !== 'authentication_required' && <Suspense fallback={<p role="status">Loading Tools…</p>}><ToolsView key={`${serverUrl}:${browserToken}`} viewSelector={viewSelector} baseUrl={serverUrl} token={browserToken} onUnauthorized={analysisUnauthorized} active={mainTab === 'Tools'} onStartPractice={launchPractice} practiceReviewId={practiceReviewId} onPracticeReviewOpened={() => setPracticeReviewId(null)} /></Suspense>}
+    {!assignedId && playbookVisited && connection !== 'authentication_required' && <Suspense fallback={<p role="status">Loading Playbook…</p>}><DesktopAnalysis mode="playbook" onNavigationReady={guard=>registerNavigationGuard("playbook",guard)} viewSelector={viewSelector} key={`playbook:${serverUrl}:${browserToken}`} baseUrl={serverUrl} token={browserToken} onUnauthorized={analysisUnauthorized} historicalDays={analysisContextDays} active={mainTab === 'Playbook'} onClose={() => setMainTab('Workspace')} onDrill={(category, strategy) => { if (!mayNavigate()) return; setPracticeDrill({ category, strategy }); setToolsVisited(true); setMainTab('Tools') }} /></Suspense>}
+    {!assignedId && toolsVisited && connection !== 'authentication_required' && <Suspense fallback={<p role="status">Loading Tools…</p>}><ToolsView key={`${serverUrl}:${browserToken}`} viewSelector={viewSelector} baseUrl={serverUrl} token={browserToken} onUnauthorized={analysisUnauthorized} active={mainTab === 'Tools'} onStartPractice={launchPractice} practiceReviewId={practiceReviewId} onPracticeReviewOpened={() => setPracticeReviewId(null)} practiceDrill={practiceDrill} onPracticeDrillUsed={() => setPracticeDrill(null)} /></Suspense>}
   </div>
 }
 
