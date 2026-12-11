@@ -350,3 +350,11 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] Order speed: place, edit and cancel orders as fast as you can; nothing feels slower than before. Stop DynamoDB Local while trading: orders still work (the backend log shows "sl_log write failed" only).
 - [ ] Delete the session in Analysis: its `StopLossLog` rows go with it.
 - [ ] Paper, then Real (small position): the same rows. A stop you edit in the Kotak app itself is not logged (known limit).
+
+### R:R in the data (Sprint 40; screens come in Sprints 41 and 42)
+- [ ] `GET /api/analysis/performance` (the Stats call, e.g. in the browser network tab) has a `risk` block: `measured` counts the trades with a recorded stop and `unmeasured` the rest, with `unmeasured_reasons`.
+- [ ] `GET /api/labels/round-trips?session_id=...` for a Replay session where you used **Use as SL**: each round trip has `risk` with `first_sl`, `risk_pts`, `rr_avg`, `rr_best`, `rr_worst_profit`, `realized_r`. Check one by hand: risk = first entry price minus the stop; `rr_avg` = (average exit minus first entry) / risk.
+- [ ] A trade that widened its stop (moved it further away) shows `widen_factor` > 1, `widened_moves` 1 and the flag `widened`; moving it back toward the entry counts in `tightened_moves`.
+- [ ] A trade you added to (two entries) uses the FIRST entry's price and stop; `size_multiple` is above 1.
+- [ ] A losing trade stopped out at the stop shows `rr_worst` close to -1 and no breach; one that exited well beyond the stop shows `breach` and the flag `beyond_stop`.
+- [ ] A trade from before Sprint 39 with no Use as SL has `has_stop: false` (nothing guessed).

@@ -48,6 +48,7 @@ class RoundTripOut(BaseModel):
     pnl: float
     pnl_pct: float | None = None
     max_capital_pct: float | None = None
+    risk: dict | None = None   # Phase 28 S40: first stop, Plan R:R, Realized R, widening, flags (see risk_reward_service)
 
 
 class LabelIn(BaseModel):

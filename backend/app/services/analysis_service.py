@@ -181,6 +181,8 @@ def get_session_summary_with_trades(session_id: str) -> dict | None:
         cycles = (load_session_cycles(session, include_labels=False)
                   if session.get("session_type") == "real" or session.get("trading_style") == "swing"
                   else build_cycles(session, trades))
+        from app.services.risk_reward_service import attach_risk
+        attach_risk(session, cycles)
         summary = compute_session_summary(session, trades, cycles)
         if session.get("session_type") == "real":
             from app.services.real_analysis_fees import apply_rows

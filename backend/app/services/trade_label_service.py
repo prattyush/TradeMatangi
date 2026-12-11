@@ -198,12 +198,13 @@ def cycle_round_trips(cycles):
             # % of the session capital: result, and the most capital the trade had in use at any one time.
             pnl_pct=_round_or_none(cycle.get("pnl_pct")),
             max_capital_pct=_round_or_none(cycle.get("peak_capital_pct")),
+            risk=cycle.get("risk"),
         )
         (completed if cycle["state"] == "closed" else opened).append(trip)
     return completed, opened
 
 
-def compute_round_trip_state(trades: list[dict], session: dict | None = None):
+def compute_round_trip_state(trades: list[dict], session: dict | None = None, with_risk: bool = False):
     from app.services.performance_service import build_cycles
 
     valid = [t for t in trades if int(t.get("quantity", 0)) > 0]
@@ -212,7 +213,11 @@ def compute_round_trip_state(trades: list[dict], session: dict | None = None):
     session = session or dict(
         session_id=valid[0].get("session_id", ""), symbol=valid[0].get("symbol", "")
     )
-    return cycle_round_trips(build_cycles(session, valid))
+    cycles = build_cycles(session, valid)
+    if with_risk:
+        from app.services.risk_reward_service import attach_risk
+        attach_risk(session, cycles)
+    return cycle_round_trips(cycles)
 
 def _fifo_match_trades(trades: list[dict]) -> list[dict]:
     return compute_round_trip_state(trades)[0]
@@ -268,10 +273,12 @@ def compute_round_trips_for_session(session_id: str) -> list[dict]:
         if session.get("session_type") == "real":
             from app.services.performance_service import load_session_cycles
 
+            from app.services.risk_reward_service import attach_risk
+
             return cycle_round_trips(
-                load_session_cycles(session, include_labels=False)
+                attach_risk(session, load_session_cycles(session, include_labels=False))
             )[0]
-        return compute_round_trip_state(trades, session)[0]
+        return compute_round_trip_state(trades, session, with_risk=True)[0]
     except Exception as exc:
         logger.exception("Failed to compute round trips for session %s", session_id)
         raise RuntimeError("Round-trip history could not be read; retry later") from exc

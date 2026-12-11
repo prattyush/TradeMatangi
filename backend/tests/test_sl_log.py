@@ -165,6 +165,7 @@ def test_rows_are_stored_and_read_back_from_the_table(monkeypatch):
         monkeypatch.setattr("app.services.db.get_dynamodb_client", lambda: client)
         monkeypatch.setattr(log, "_ensured", False)
         monkeypatch.setattr(log, "_write_batch", _real_write)
+        monkeypatch.setattr(log, "events_for_session", _real_read)
         order = stop(95.0)
         svc.update_order(SESSION, order.order_id, DATE, trigger_price=90.0)
         assert log.flush(3.0)
@@ -175,6 +176,7 @@ def test_rows_are_stored_and_read_back_from_the_table(monkeypatch):
 
 
 _real_write = log._write_batch
+_real_read = log.events_for_session
 
 
 def test_a_strategy_moving_the_stop_is_logged(events):

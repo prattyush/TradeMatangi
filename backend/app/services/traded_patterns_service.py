@@ -113,6 +113,7 @@ def trade_item(label: dict, trip: dict, matched_as: str) -> Optional[dict]:
         "expected": {"category": label["expected_category"], "strategy": label["expected_strategy"]},
         "actual": {"category": label["actual_category"], "strategy": label["actual_strategy"]},
         "matched_as": matched_as,
+        "risk": trip.get("risk"),
     }
     if exits:
         exit_price, exit_quantity = _volume_weighted(exits)
