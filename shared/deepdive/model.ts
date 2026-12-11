@@ -211,7 +211,7 @@ export const positionLabel = (index: number, setups: readonly DayKey[], omitYear
 
 // ── The View: read-only browsing of the marked setups, with filters ─────────
 
-export type ViewOutcome = 'all' | 'success' | Strength | 'failed' | 'open'
+export type ViewOutcome = 'all' | 'success' | Strength | 'average_poor' | 'failed' | 'open'
 export type ViewTagValue = TagState
 
 export interface ViewFilters {
@@ -228,17 +228,18 @@ export const NO_VIEW_FILTERS: ViewFilters = { side: 'all', symbol: 'all', outcom
 
 export const VIEW_OUTCOMES: ReadonlyArray<{ value: ViewOutcome; label: string }> = [
   { value: 'all', label: 'Any outcome' }, { value: 'success', label: 'Success (any grade)' }, { value: 'ideal', label: 'Ideal' },
-  { value: 'average', label: 'Average' }, { value: 'poor', label: 'Poor' }, { value: 'failed', label: 'Failed' }, { value: 'open', label: 'No outcome marked' },
+  { value: 'average', label: 'Average' }, { value: 'poor', label: 'Poor' }, { value: 'average_poor', label: 'Average or poor' }, { value: 'failed', label: 'Failed' }, { value: 'open', label: 'No outcome marked' },
 ]
 
 export const viewFiltersActive = (filters: ViewFilters) =>
   filters.side !== 'all' || filters.symbol !== 'all' || filters.outcome !== 'all' || filters.tagId !== null
 
-function matchesOutcome(setup: Pick<DeepDiveSetup, 'outcome' | 'strength'>, outcome: ViewOutcome): boolean {
+export function matchesOutcome(setup: Pick<DeepDiveSetup, 'outcome' | 'strength'>, outcome: ViewOutcome): boolean {
   if (outcome === 'all') return true
   if (outcome === 'failed') return setup.outcome === 'failed'
   if (outcome === 'open') return !setup.outcome
   if (outcome === 'success') return setup.outcome === 'success'
+  if (outcome === 'average_poor') return setup.outcome === 'success' && (setup.strength === 'average' || setup.strength === 'poor')
   return setup.outcome === 'success' && setup.strength === outcome
 }
 

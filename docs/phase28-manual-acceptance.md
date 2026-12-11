@@ -394,3 +394,12 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] The strip shows Ready, Developing, how many were not practised this week and the weakest strategy. Sort changes the order and is remembered after a reload.
 - [ ] **Remove** asks first; the strategy leaves the Playbook, and adding it again brings back its notes. Your Deep Dive and labels are untouched.
 - [ ] Open shows the strategy's numbers with a Back button (the full page comes in the next sprint). Reload while on the Playbook with a session running returns to it.
+
+### Playbook: Define and expected against actual on the server (Sprint 45; website and webapp)
+- [ ] Open a strategy from the Quiver: the page shows the Ready / Developing ring, your trade numbers, and the steps Define, Measure and Improve.
+- [ ] **Define** shows how often the strategy worked, a bar of Ideal / Average / Poor, the planned Risk : Reward (with expected R and break-even) and how often each tag was valid, all matching its Deep Dive Results.
+- [ ] Four notes: **When to enter**, **Where the thesis failed**, **Where to add**, **Where to trim**. Type in one and stop: after about a second it says **Saved**; reload and open the strategy again: the text is there. Leaving the box saves at once. With the server stopped it says "Not saved: try again", keeps the text and **Retry saving** works.
+- [ ] Each note shows how many examples it is about (examples that worked, failed, ideal, average or poor) and **Show examples** opens the marked examples below on exactly those.
+- [ ] The marked examples are the Deep Dive's read-only view: charts with your marks, tag choices, outcome, entry and exit times; Previous / Next and the arrow keys step through them. Nothing there can be changed.
+- [ ] A strategy with no Deep Dive opens, with empty notes and no examples section.
+- [ ] Check with the API: `GET /api/playbook/strategy?category=…&strategy=…` has a `bucket` on each trade (matched, misjudged, unexpected or unlabelled), `trades.buckets` with counts and P&L, and `trades.missed` listing worked Deep Dive days you did not trade. (The screens for them come in the next sprint.)
