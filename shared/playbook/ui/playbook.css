@@ -129,3 +129,50 @@
 .pb-examples-body { margin-top: 10px; min-height: 640px; border: 1px solid #21262d; border-radius: 10px; padding: 8px; }
 
 @media (max-width: 900px) { .pb-dive { grid-template-columns: 1fr 1fr; } .pb-notes { grid-template-columns: 1fr; } }
+
+/* ── Measure and Improve (Phase 28 Sprint 46) ───────────────────────────────────────────────────── */
+.pb-measure, .pb-improve { display: flex; flex-direction: column; gap: 14px; }
+.pb-filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: #8b949e; }
+.pb-filter-group { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.pb-filter { display: inline-flex; align-items: center; gap: 5px; }
+.pb-filter input[type="date"], .pb-filter select { background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+.pb-chip { background: #161b22; border: 1px solid #30363d; color: #8b949e; border-radius: 12px; padding: 3px 11px; font-size: 12px; cursor: pointer; }
+.pb-chip:hover { border-color: #58a6ff; color: #e6edf3; }
+.pb-chip-on { background: #12243a; border-color: #388bfd; color: #e6edf3; }
+.pb-link-quiet { color: #58a6ff; font-size: 12px; }
+.pb-link-quiet:hover { color: #79c0ff; }
+.pb-score { display: grid; grid-template-columns: repeat(4, 140px) 1fr; gap: 10px; align-items: stretch; }
+.pb-curve { margin: 0; padding: 6px 10px; background: #0d1117; border: 1px solid #21262d; border-radius: 8px; }
+.pb-curve figcaption { font-size: 11px; margin-top: 2px; }
+.pb-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+.pb-panel { background: #12161d; border: 1px solid #21262d; border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.pb-panel h3 { margin: 0 0 8px; font-size: 14px; color: #f0f6fc; }
+.pb-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pb-table th, .pb-table td { text-align: right; padding: 4px 8px; border-bottom: 1px solid #1c2128; }
+.pb-table th:first-child, .pb-table td:first-child, .pb-table td:last-child { text-align: left; }
+.pb-table thead th { color: #6e7681; font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.pb-table tbody th { font-weight: 500; color: #e6edf3; }
+.pb-row-on { background: #12243a; }
+.pb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pb-risk .pb-nums { margin-bottom: 8px; }
+.pb-missed { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.pb-missed li { display: inline-flex; gap: 8px; align-items: center; }
+.pb-missed-view { margin-top: 10px; border-top: 1px solid #21262d; padding-top: 10px; }
+.pb-missed-view header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.pb-panel-wide { padding-bottom: 10px; }
+.pb-step-filters { margin: 4px 0 10px; }
+.pb-stepper { display: flex; flex-direction: column; gap: 8px; }
+.pb-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.pb-step-nav { display: inline-flex; gap: 6px; }
+.pb-step-title { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: #e6edf3; }
+.pb-step-keys { font-size: 11px; margin-left: auto; }
+.pb-step-body { min-height: 640px; display: flex; flex-direction: column; }
+.pb-bucket { font-size: 10px; font-weight: 700; border-radius: 10px; padding: 1px 8px; border: 1px solid; text-transform: uppercase; letter-spacing: .04em; }
+.pb-bucket-matched { color: #56d364; border-color: #2ea04366; }
+.pb-bucket-misjudged { color: #ff7b72; border-color: #da363366; }
+.pb-bucket-unexpected { color: #e3b341; border-color: #9e6a0366; }
+.pb-bucket-unlabelled { color: #8b949e; border-color: #30363d; }
+.pb-banner { margin: 0; padding: 6px 10px; border-radius: 6px; font-size: 12px; border: 1px solid #30363d; background: #161b22; color: #c9d1d9; }
+.pb-banner-misjudged { border-color: #da363366; background: #2a1517; }
+.pb-banner-unexpected { border-color: #9e6a0366; background: #2a2210; }
+@media (max-width: 1100px) { .pb-score { grid-template-columns: repeat(2, 1fr); } }

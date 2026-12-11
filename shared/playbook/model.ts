@@ -1,5 +1,5 @@
 import { matchesOutcome, type ViewOutcome } from '../deepdive/model'
-import type { Addable, Bucket, Drift, NoteField, PlaybookCard, Readiness } from './types'
+import type { Addable, Bucket, Drift, NoteField, PlaybookCard, Readiness, StrategyTrade } from './types'
 
 /** A strategy is Ready with this many examples that have an outcome ... */
 export const MIN_EXAMPLES = 20
@@ -151,3 +151,68 @@ export const BUCKET_TEXT: Record<Bucket, { label: string; help: string; feeds: s
   unlabelled: { label: 'Not fully labelled', help: 'The other side (expected or actual) has no strategy yet, so nothing can be said.', feeds: '' },
 }
 export const BUCKETS: readonly Bucket[] = ['matched', 'misjudged', 'unexpected', 'unlabelled']
+
+// ── The strategy's trades, trade by trade (Measure and Improve) ───────────────────────────────────
+
+export type StepOrder = 'run_date' | 'market_date'
+export const STEP_ORDER_LABELS: Record<StepOrder, string> = { run_date: 'Newest run first', market_date: 'Newest market day first' }
+/** The buckets the stepper opens on: a trade you did not label on both sides says too little to learn from. */
+export const DEFAULT_STEP_BUCKETS: readonly Bucket[] = ['matched', 'misjudged', 'unexpected']
+export interface StepFilter { buckets: readonly Bucket[]; flag: string | null; order: StepOrder }
+export const DEFAULT_STEP_FILTER: StepFilter = { buckets: DEFAULT_STEP_BUCKETS, flag: null, order: 'run_date' }
+
+/** The trades to step through: the chosen buckets (and one risk flag), in the chosen order. */
+export function stepList(rows: readonly StrategyTrade[], filter: StepFilter): StrategyTrade[] {
+  const key = (r: StrategyTrade) => (filter.order === 'run_date' ? `${r.run_date ?? ''}|${r.date}` : `${r.date}|${r.run_date ?? ''}`)
+  return rows
+    .filter(r => filter.buckets.includes(r.bucket) && (filter.flag === null || (r.risk?.flags ?? []).includes(filter.flag)))
+    .sort((a, b) => (key(a) === key(b) ? b.entry_time - a.entry_time : key(a) < key(b) ? 1 : -1))
+}
+
+/** Cumulative Realized R, oldest trade first; a trade with no recorded stop adds nothing and is not a point. */
+export function cumulativeR(rows: readonly StrategyTrade[]): number[] {
+  const ordered = [...rows].filter(r => r.state === 'closed' && r.r !== null).sort((a, b) => ((a.run_date ?? '') + a.entry_time.toString().padStart(12, '0')).localeCompare((b.run_date ?? '') + b.entry_time.toString().padStart(12, '0')))
+  let sum = 0
+  return ordered.map(r => { sum += r.r as number; return Math.round(sum * 100) / 100 })
+}
+
+export interface Leak { key: string; label: string; help: string; trades: number; net_pnl: number; mean_r: number | null; win_pct: number | null }
+
+const LEAK_NAMES: Record<string, { label: string; help: string }> = {
+  small_win_big_risk: { label: 'Small win, big risk', help: 'The average exit paid under 0.5R for the risk taken.' },
+  widened: { label: 'Stop widened', help: 'The stop was moved further from the entry after it was set.' },
+  averaged_early_exit: { label: 'Added, then a small exit', help: 'Several entries, then a small exit.' },
+  beyond_stop: { label: 'Loss beyond the stop', help: 'The loss was bigger than the stop that was set.' },
+  misjudged: { label: 'Expected this, it was another', help: 'The thesis was called wrong: see Where the thesis failed.' },
+  unexpected: { label: 'Was this, expected another', help: 'A setup you did not recognise: see When to enter.' },
+}
+
+/** What costs the most: each risk flag and each kind of wrong guess over the trades, the costliest (lowest P&L) first. Habits that cost nothing are left out. */
+export function leaks(rows: readonly StrategyTrade[]): Leak[] {
+  const closed = rows.filter(r => r.state === 'closed')
+  const groups: [string, StrategyTrade[]][] = [
+    ...Object.keys(LEAK_NAMES).filter(k => k !== 'misjudged' && k !== 'unexpected').map((k): [string, StrategyTrade[]] => [k, closed.filter(r => (r.risk?.flags ?? []).includes(k))]),
+    ['misjudged', closed.filter(r => r.bucket === 'misjudged')], ['unexpected', closed.filter(r => r.bucket === 'unexpected')],
+  ]
+  const mean = (values: number[]) => (values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100 : null)
+  return groups.filter(([, list]) => list.length > 0).map(([key, list]) => ({
+    key, ...LEAK_NAMES[key], trades: list.length, net_pnl: Math.round(list.reduce((a, r) => a + r.net_pnl, 0) * 100) / 100,
+    mean_r: mean(list.filter(r => r.r !== null).map(r => r.r as number)), win_pct: Math.round((100 * list.filter(r => r.net_pnl > 0).length) / list.length * 10) / 10,
+  })).sort((a, b) => a.net_pnl - b.net_pnl)
+}
+
+/** The sentence over a step: where it sits in the list, the day, the session, and what you expected against what it was. */
+export function stepTitle(row: StrategyTrade, position: number, total: number): string {
+  const mode = row.mode === 'sim' ? 'Replay' : row.mode === 'stepwise' ? 'Stepwise' : row.mode === 'paper' ? 'Paper' : 'Real'
+  return `Trade ${position + 1} of ${total} of this strategy · ${row.date} · ${mode}${row.practice ? ' (practice)' : ''} · ${row.direction === 'LONG' ? 'long' : 'short'}${row.right ? ` ${row.right}` : ''}`
+}
+
+const nameOf = (v: { category: string | null; strategy: string | null }) => (v.strategy ? `${v.category ? `${v.category} · ` : ''}${v.strategy}` : 'no strategy')
+
+/** What the banner says about a trade whose expected and actual strategies differ; empty for a matched trade. */
+export function bucketBanner(row: StrategyTrade): string {
+  if (row.bucket === 'misjudged') return `You expected this strategy, it was ${nameOf(row.actual)}.`
+  if (row.bucket === 'unexpected') return `It was this strategy, you expected ${nameOf(row.expected)}.`
+  if (row.bucket === 'unlabelled') return 'Expected or actual is not labelled yet, so this trade says little about the thesis.'
+  return ''
+}

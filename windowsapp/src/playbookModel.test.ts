@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BUCKET_TEXT, BUCKETS, DRIFT_GLYPH, NOTE_CARDS, exampleCount, daysSince, driftText, readiness, readinessText, sortAddable, sortCards, sparkPath, staleness, topStrip } from '../../shared/playbook/model'
+import { BUCKET_TEXT, BUCKETS, DEFAULT_STEP_FILTER, DRIFT_GLYPH, NOTE_CARDS, bucketBanner, cumulativeR, exampleCount, daysSince, driftText, leaks, readiness, readinessText, sortAddable, sortCards, sparkPath, staleness, stepList, stepTitle, topStrip } from '../../shared/playbook/model'
 import { createPlaybookSource, filterQuery } from '../../shared/playbook/source'
-import type { PlaybookCard, Readiness } from '../../shared/playbook/types'
+import type { PlaybookCard, Readiness, StrategyTrade } from '../../shared/playbook/types'
 
 // The same fixture as backend/tests/test_playbook.py: the badge here and the server's answer must agree figure for figure.
 const fixture: { with_outcome: number; failed: number; ready: boolean; needed_failed: number; more_examples: number; more_failed: number }[] =
@@ -146,5 +146,55 @@ describe('notes and the examples they are about', () => {
     for (const name of BUCKETS) expect(BUCKET_TEXT[name].label).toBeTruthy()
     expect(BUCKET_TEXT.misjudged.feeds).toBe('Where the thesis failed')
     expect(BUCKET_TEXT.unexpected.feeds).toBe('When to enter')
+  })
+})
+
+describe('the strategy trade stepper', () => {
+  const row = (id: string, over: Partial<StrategyTrade> = {}): StrategyTrade => ({
+    cycle_id: id, session_id: `s-${id}`, round_trip_index: 1, date: '2026-11-10', run_date: '2026-12-01', mode: 'sim', practice: false, symbol: 'NIFTY', right: null,
+    direction: 'LONG', state: 'closed', entry_time: 1000, exit_time: 2000, net_pnl: 100, pnl_pct: 1, matched_as: 'both', side: 'buy', bucket: 'matched',
+    expected: { category: 'Breakout', strategy: 'ORB' }, actual: { category: 'Breakout', strategy: 'ORB' }, r: 1, risk: null, ...over,
+  })
+  const rows = [
+    row('a', { date: '2026-11-10', run_date: '2026-12-01', entry_time: 1 }),
+    row('b', { date: '2026-11-12', run_date: '2026-12-01', entry_time: 2, bucket: 'misjudged', net_pnl: -300, r: -1.4, risk: { has_stop: true, flags: ['widened', 'beyond_stop'] } }),
+    row('c', { date: '2026-11-11', run_date: '2026-12-05', bucket: 'unexpected', net_pnl: 50, r: 0.4, risk: { has_stop: true, flags: ['small_win_big_risk'] } }),
+    row('d', { date: '2026-11-13', run_date: '2026-12-06', bucket: 'unlabelled', net_pnl: 10, r: null }),
+    row('e', { date: '2026-11-14', run_date: '2026-12-06', state: 'open', net_pnl: 0, r: null }),
+  ]
+
+  it('steps newest run first by default, and leaves out the unlabelled', () => {
+    expect(stepList(rows, DEFAULT_STEP_FILTER).map(r => r.cycle_id)).toEqual(['e', 'c', 'b', 'a'])
+  })
+
+  it('can order by the market day instead', () => {
+    expect(stepList(rows, { ...DEFAULT_STEP_FILTER, order: 'market_date' }).map(r => r.cycle_id)).toEqual(['e', 'b', 'c', 'a'])
+  })
+
+  it('filters by bucket and by one risk flag', () => {
+    expect(stepList(rows, { ...DEFAULT_STEP_FILTER, buckets: ['misjudged'] }).map(r => r.cycle_id)).toEqual(['b'])
+    expect(stepList(rows, { ...DEFAULT_STEP_FILTER, buckets: BUCKETS, flag: 'small_win_big_risk' }).map(r => r.cycle_id)).toEqual(['c'])
+    expect(stepList(rows, { ...DEFAULT_STEP_FILTER, buckets: BUCKETS }).map(r => r.cycle_id)).toEqual(['e', 'd', 'c', 'b', 'a'])
+  })
+
+  it('totals Realized R over the closed trades that have a stop, oldest first', () => {
+    expect(cumulativeR(rows)).toEqual([1, -0.4, 0])
+  })
+
+  it('finds the leaks and puts the costliest first', () => {
+    const found = leaks(rows)
+    expect(found.map(l => l.key)).toEqual(['widened', 'beyond_stop', 'misjudged', 'small_win_big_risk', 'unexpected'])
+    expect(found.find(l => l.key === 'misjudged')).toMatchObject({ trades: 1, net_pnl: -300, win_pct: 0 })
+    expect(found.slice(0, 3).every(l => l.net_pnl === -300)).toBe(true)
+    expect(found.find(l => l.key === 'unexpected')).toMatchObject({ net_pnl: 50, mean_r: 0.4 })
+  })
+
+  it('titles a step and explains a wrong guess', () => {
+    expect(stepTitle(rows[1], 1, 4)).toBe('Trade 2 of 4 of this strategy · 2026-11-12 · Replay · long')
+    expect(stepTitle({ ...rows[0], mode: 'real', practice: true, direction: 'SHORT', right: 'PE' }, 0, 1)).toBe('Trade 1 of 1 of this strategy · 2026-11-10 · Real (practice) · short PE')
+    expect(bucketBanner(row('x'))).toBe('')
+    expect(bucketBanner(rows[1])).toBe('You expected this strategy, it was Breakout · ORB.')
+    expect(bucketBanner(rows[2])).toBe('It was this strategy, you expected Breakout · ORB.')
+    expect(bucketBanner({ ...rows[2], bucket: 'unlabelled' })).toMatch(/not labelled yet/)
   })
 })

@@ -16,6 +16,9 @@ export interface WebsitePracticeProps {
   blockedReason: string | null
   reviewSessionId?: string | null
   onReviewOpened?: () => void
+  /** The Playbook's Drill this: a strategy to have chosen on the Start screen. */
+  drill?: { category: string; strategy: string } | null
+  onDrillUsed?: () => void
 }
 
 const renderSpeed = (value: number, onChange: (value: number) => void) => (
@@ -25,7 +28,7 @@ const renderSpeed = (value: number, onChange: (value: number) => void) => (
   </label>
 )
 
-function Page({ startPractice, blockedReason, reviewSessionId, onReviewOpened }: WebsitePracticeProps) {
+function Page({ startPractice, blockedReason, reviewSessionId, onReviewOpened, drill, onDrillUsed }: WebsitePracticeProps) {
   const env = useAnalysisEnvironment()
   const renderer = useAnalysisChartRenderer()
   const historicalDays = loadHistoricalDays()
@@ -33,8 +36,8 @@ function Page({ startPractice, blockedReason, reviewSessionId, onReviewOpened }:
     api: practiceApi,
     // KLine: the shared Analysis chart. Lightweight: the page's own candles, EMA and marks (the same chart the Deep Dive uses).
     Chart: (renderer === 'kline' && env.charts?.AnalysisChart ? env.charts.AnalysisChart : DeepDiveLightChart) as PracticeHost['Chart'],
-    historicalDays, blockedReason, modes: ['replay', 'stepwise'], defaultSpeed: 1, renderSpeed, startPractice, reviewSessionId, onReviewOpened,
-  }), [renderer, env.charts, historicalDays, blockedReason, startPractice, reviewSessionId, onReviewOpened])
+    historicalDays, blockedReason, modes: ['replay', 'stepwise'], defaultSpeed: 1, renderSpeed, startPractice, reviewSessionId, onReviewOpened, drill, onDrillUsed,
+  }), [renderer, env.charts, historicalDays, blockedReason, startPractice, reviewSessionId, onReviewOpened, drill, onDrillUsed])
   return <div className="dd-web"><Practice host={host} /></div>
 }
 

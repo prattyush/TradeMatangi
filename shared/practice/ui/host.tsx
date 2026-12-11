@@ -20,6 +20,9 @@ export interface PracticeHost {
   /** A session whose review should open now (after Stop on the trading screen), or null. */
   reviewSessionId?: string | null
   onReviewOpened?(): void
+  /** A strategy to have chosen on the Start screen (the Playbook's Drill this), or null. */
+  drill?: { category: string; strategy: string } | null
+  onDrillUsed?(): void
 }
 
 const Context = createContext<PracticeHost | null>(null)

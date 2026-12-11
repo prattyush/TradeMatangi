@@ -379,6 +379,8 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [showPatternLibrary, setShowPatternLibrary] = useState(false)
   // Strategy Practice: the run whose review the Pattern Library's Practice tab should open (set by the Review button after Stop).
   const [practiceReviewId, setPracticeReviewId] = useState<string | null>(null)
+  // The Playbook's Drill this: opens the Pattern Library on the Practice tab with that strategy chosen.
+  const [practiceDrill, setPracticeDrill] = useState<{ category: string; strategy: string } | null>(null)
   const [showChartStructures, setShowChartStructures] = useState(false)
   // The Playbook (Phase 28): the researched strategies, a full page like the Pattern Library.
   const [showPlaybook, setShowPlaybook] = useState(false)
@@ -2192,7 +2194,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   if (showPlaybook) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: 'var(--app-height, 100vh)', overflow: 'hidden', background: '#0d1117' }}>
-        <Playbook onClose={() => setShowPlaybook(false)} />
+        <Playbook onClose={() => setShowPlaybook(false)} onDrill={(category, strategy) => { setPracticeDrill({ category, strategy }); setShowPlaybook(false); setShowPatternLibrary(true) }} />
       </div>
     )
   }
@@ -2373,7 +2375,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           </button>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <PatternLibrary practice={{ startPractice, blockedReason: practiceBlockedReason, reviewSessionId: practiceReviewId, onReviewOpened: () => setPracticeReviewId(null) }} />
+          <PatternLibrary practice={{ startPractice, blockedReason: practiceBlockedReason, reviewSessionId: practiceReviewId, onReviewOpened: () => setPracticeReviewId(null), drill: practiceDrill, onDrillUsed: () => setPracticeDrill(null) }} />
         </div>
       </div>
     )

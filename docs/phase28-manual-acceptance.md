@@ -403,3 +403,13 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] The marked examples are the Deep Dive's read-only view: charts with your marks, tag choices, outcome, entry and exit times; Previous / Next and the arrow keys step through them. Nothing there can be changed.
 - [ ] A strategy with no Deep Dive opens, with empty notes and no examples section.
 - [ ] Check with the API: `GET /api/playbook/strategy?category=…&strategy=…` has a `bucket` on each trade (matched, misjudged, unexpected or unlabelled), `trades.buckets` with counts and P&L, and `trades.missed` listing worked Deep Dive days you did not trade. (The screens for them come in the next sprint.)
+
+### Playbook: Measure and Improve (Sprint 46; website and webapp)
+- [ ] Open a strategy you have traded, then **Measure**: trades, win rate, average Realized R and P&L agree with Stats filtered to the same strategy and run dates; the curve is the running total of Realized R.
+- [ ] **Expected against actual** shows four rows (Matched, Misjudged, Unexpected, Not fully labelled). Pick a trade you labelled "expected this strategy, actual another" and check it is in Misjudged; one labelled the other way is in Unexpected. Clicking a row restricts the stepper below to those trades.
+- [ ] **How the exits paid against your first stop** matches Stats > Risk for the same trades; trades with no recorded stop are counted as left out.
+- [ ] **Filters:** Real / Paper / Stepwise / Replay chips, Run from / to, Side and Practice runs change every number; Clear resets; your notes on Define are not touched.
+- [ ] **The stepper:** it opens on the newest trade; Next trade moves to an older trade, including on another day or session, and the chart, markers and panel are that trade's; Page Up / Page Down do the same; Left / Right still move within the day; the title says "Trade n of N of this strategy". A misjudged or unexpected trade has the banner. The Order switch puts the newest market day first.
+- [ ] **Missed** lists Deep Dive examples that worked on a day you took no trade of the strategy (any session); a day you did trade on is not listed; clicking one opens that day in the Deep Dive's view and Close returns.
+- [ ] **Improve:** the same list in What If (change an exit and see the P&L; nothing is saved unless you save a what-if as before). **What costs you most** lists the risk habits and wrong guesses with P&L, costliest first; clicking one limits the stepper to those trades and the chip above it clears that.
+- [ ] **Drill this** opens the Pattern Library on Practice with the strategy chosen; Start practice begins a replay as before.
