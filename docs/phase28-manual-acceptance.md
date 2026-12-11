@@ -328,3 +328,14 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] Switching All / Buy / Sell changes the figures. The days table has an **R:R** column.
 - [ ] The View (read only) shows the day's ratio and the summary line; the live label popups (Replay, Paper) show the same line under the success line.
 - [ ] A shared deep dive shows everything but the dropdown cannot be changed.
+
+## AB. BAN Averaging as a Guardrails setting (Sprint 38; website, webapp and Windows app; real-trading path, dev only)
+
+- [ ] Settings > GuardRails has a **BAN Averaging** block (website) / card (Windows app): an Enabled switch and two choices, **Refuse adds while in loss** and **Trim adds in loss to the first entry size**. Save, reopen: both are remembered.
+- [ ] Setting **on**, Replay options session: start it. On both the CE and PE charts, **Guards ▾** shows BAN Averaging on in the chosen mode, with no clicks needed. Buy, let the price fall below your average, add more: refused ("BAN Averaging" toast) in the first mode, trimmed to the first entry size in the second. An add in profit and a full exit are never touched.
+- [ ] Equity session with the setting on: its one chart has BAN Averaging on.
+- [ ] With a position open on CE, BAN Averaging cannot be switched off on CE (it says so); on PE, with no position, you can turn it off. Close CE and it can be turned off there too.
+- [ ] Stop and resume the session: a chart you turned off stays off; the others are still on.
+- [ ] Setting **off** (the default): a new session starts with BAN Averaging off on both charts, and the Guards dropdown switches it on per chart as before.
+- [ ] Change the setting while a session is running: that session is unchanged; the next new session follows the new setting.
+- [ ] Paper session: same as Replay. Real: try on a small position only after the above, since this is a real-trading order path.

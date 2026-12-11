@@ -33,6 +33,14 @@ describe('guardrail settings fields', () => {
     expect(card?.rows.map(row => row.key)).toContain('guardrail_timing_exit_edits_enabled')
   })
 
+  it('offers BAN Averaging as a card with its own switch and a two-choice mode', () => {
+    expect(keys).toContain('guardrail_averaging_enabled')
+    expect(keys).toContain('guardrail_averaging_mode')
+    const card = guardrailGroups.find(group => group.title === 'BAN Averaging')
+    expect(card?.enableKey).toBe('guardrail_averaging_enabled')
+    expect(card?.rows.map(row => row.key)).toEqual(['guardrail_averaging_mode'])
+  })
+
   it('offers the label before restart guardrail as three tick boxes, one per gated session type, and never for Real', () => {
     for (const kind of ['sim', 'stepwise', 'paper']) expect(keys).toContain(`guardrail_labels_${kind}`)
     expect(keys).not.toContain('guardrail_labels_real')
