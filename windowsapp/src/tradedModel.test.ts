@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildMarkers, TRADED_MARK_COLOR } from '../../shared/analysis/patternMarkers'
-import { clock, contractFor, directionText, filterStrategies, instrumentName, matchedText, pnlText, saveText, timeRange, tradedMarks, TRADED_BAR_SECONDS, tradeInstrument } from '../../shared/traded/model'
+import { buildMarkers, TRADED_MARK_COLOR, tradedPlacement, tradedSegments } from '../../shared/analysis/patternMarkers'
+import { clock, contractFor, DEFAULT_TRADE_SORT, filterMatched, MATCHED_FILTERS, nextSort, parseModes, sortTrades, toggleMode, TRADED_MODES, directionText, filterStrategies, instrumentName, matchedText, pnlText, saveText, timeRange, tradedMarks, TRADED_BAR_SECONDS, tradeInstrument } from '../../shared/traded/model'
 import type { TradedStrategy, TradedTrade } from '../../shared/traded/types'
 
 const base = Date.parse('2026-10-16T09:00:00Z') / 1000 // the chart clock: IST wall time written as UTC
@@ -84,5 +84,96 @@ describe('wording', () => {
     expect(filterStrategies(list, 'zzz')).toEqual([])
     expect(saveText({ merged: false, added: 2 })).toBe('Saved as a new pattern chart with 2 marks')
     expect(saveText({ merged: true, added: 1 })).toBe("Added 1 mark to the day's pattern chart")
+  })
+})
+
+describe('session modes', () => {
+  it('lists Real, Paper, Stepwise and Replay (Replay is sim) and toggles them in that order', () => {
+    expect(TRADED_MODES.map(m => [m.value, m.label])).toEqual([['real', 'Real'], ['paper', 'Paper'], ['stepwise', 'Stepwise'], ['sim', 'Replay']])
+    expect(toggleMode([], 'sim')).toEqual(['sim'])
+    expect(toggleMode(['sim'], 'real')).toEqual(['real', 'sim'])
+    expect(toggleMode(['real', 'paper'], 'real')).toEqual(['paper'])
+    expect(toggleMode(['paper'], 'paper')).toEqual([])
+  })
+
+  it('reads remembered modes back and drops anything else', () => {
+    expect(parseModes('["paper","real"]')).toEqual(['real', 'paper'])
+    expect(parseModes('["paper","bogus",3]')).toEqual(['paper'])
+    expect([parseModes(null), parseModes(''), parseModes('{"a":1}'), parseModes('nope')]).toEqual([[], [], [], []])
+  })
+})
+
+describe('ordering and filtering the trades of a strategy', () => {
+  const at = (day: string, hh: number, extra: Partial<TradedTrade> = {}) => trade({ date: day, round_trip_index: hh, entry: { time: Date.parse(`${day}T${String(hh).padStart(2, '0')}:00:00Z`) / 1000, price: 100, quantity: 1 }, ...extra })
+  const rr = (value: number | null) => ({ risk: value === null ? { has_stop: false } : { has_stop: true, rr_avg: value } }) as Partial<TradedTrade>
+  const trades = [
+    at('2026-10-14', 10, { matched_as: 'expected', pnl: 300, session_type: 'real', symbol: 'NIFTY', ...rr(0.5) }),
+    at('2026-10-15', 9, { matched_as: 'actual', pnl: -200, session_type: 'paper', symbol: 'BANKNIFTY', ...rr(null) }),
+    at('2026-10-16', 11, { matched_as: 'both', pnl: 50, session_type: 'sim', symbol: 'SENSEX', ...rr(2) }),
+    at('2026-10-16', 9, { matched_as: 'actual', pnl: 900, session_type: 'paper', symbol: 'NIFTY', ...rr(1) }),
+  ]
+  const ids = (list: TradedTrade[]) => list.map(t => `${t.date}#${t.round_trip_index}`)
+
+  it('is the newest day first until a column is chosen, and the server order inside a day', () => {
+    expect(ids(sortTrades(trades, DEFAULT_TRADE_SORT))).toEqual(['2026-10-16#11', '2026-10-16#9', '2026-10-15#9', '2026-10-14#10'])
+  })
+
+  it('orders by Strategy as: Actual, then Expected, then Expected and actual, and the reverse', () => {
+    const asc = sortTrades(trades, { key: 'matched', dir: 'asc' })
+    expect(asc.map(t => matchedText(t.matched_as))).toEqual(['Actual', 'Actual', 'Expected', 'Expected and actual'])
+    expect(sortTrades(trades, { key: 'matched', dir: 'desc' }).map(t => matchedText(t.matched_as))).toEqual(['Expected and actual', 'Expected', 'Actual', 'Actual'])
+    expect(ids(asc).slice(0, 2)).toEqual(['2026-10-16#9', '2026-10-15#9']) // equal values keep the newest day first
+  })
+
+  it('orders by P&L, session, instrument and the time of day', () => {
+    expect(sortTrades(trades, { key: 'pnl', dir: 'desc' }).map(t => t.pnl)).toEqual([900, 300, 50, -200])
+    expect(sortTrades(trades, { key: 'pnl', dir: 'asc' }).map(t => t.pnl)).toEqual([-200, 50, 300, 900])
+    expect(sortTrades(trades, { key: 'session', dir: 'asc' }).map(t => t.session_type)).toEqual(['paper', 'paper', 'real', 'sim'])
+    expect(sortTrades(trades, { key: 'instrument', dir: 'asc' }).map(t => t.symbol)).toEqual(['BANKNIFTY', 'NIFTY', 'NIFTY', 'SENSEX'].map(s => s))
+    expect(sortTrades(trades, { key: 'time', dir: 'asc' }).map(t => clock(t.entry.time))).toEqual(['09:00', '09:00', '10:00', '11:00'])
+  })
+
+  it('puts a trade with no recorded stop last in R:R, whichever way it is ordered', () => {
+    expect(sortTrades(trades, { key: 'rr', dir: 'asc' }).map(t => t.risk?.rr_avg ?? null)).toEqual([0.5, 1, 2, null])
+    expect(sortTrades(trades, { key: 'rr', dir: 'desc' }).map(t => t.risk?.rr_avg ?? null)).toEqual([2, 1, 0.5, null])
+    expect(sortTrades([at('2026-10-16', 9, {})], { key: 'rr', dir: 'asc' }).length).toBe(1) // an older server sends no risk at all
+  })
+
+  it('does not change the list it is given', () => {
+    const before = ids(trades)
+    sortTrades(trades, { key: 'pnl', dir: 'asc' })
+    expect(ids(trades)).toEqual(before)
+  })
+
+  it('a header click starts a column ascending and flips it on the next click', () => {
+    expect(nextSort(DEFAULT_TRADE_SORT, 'day')).toEqual({ key: 'day', dir: 'asc' })
+    expect(nextSort({ key: 'day', dir: 'asc' }, 'day')).toEqual({ key: 'day', dir: 'desc' })
+    expect(nextSort({ key: 'day', dir: 'desc' }, 'matched')).toEqual({ key: 'matched', dir: 'asc' })
+  })
+
+  it('filters by how the strategy was labelled', () => {
+    expect(MATCHED_FILTERS.map(f => f.value)).toEqual(['all', 'both', 'expected', 'actual'])
+    expect(filterMatched(trades, 'all')).toHaveLength(4)
+    expect(filterMatched(trades, 'actual').map(t => t.pnl)).toEqual([-200, 900])
+    expect(filterMatched(trades, 'expected')).toHaveLength(1)
+    expect(filterMatched(trades, 'both')).toHaveLength(1)
+  })
+})
+
+describe('marks of real orders at the price they were filled', () => {
+  it('puts a BUY below its price pointing up and a SELL above it pointing down, in gold', () => {
+    const [entry, exit] = tradedMarks(trade(), ref)
+    expect(tradedPlacement(entry)).toMatchObject({ price: 100, position: 'belowBar', shape: 'arrowUp', color: TRADED_MARK_COLOR, text: 'BUY 65 @ 100' })
+    expect(tradedPlacement(exit)).toMatchObject({ price: 130.5, position: 'aboveBar', shape: 'arrowDown' })
+    const [shortEntry, shortExit] = tradedMarks(trade({ action: 'SELL' }), ref)
+    expect([tradedPlacement(shortEntry).position, tradedPlacement(shortExit).position]).toEqual(['aboveBar', 'belowBar'])
+  })
+
+  it('joins entry to exit with one line per trade, and not for a trade still open', () => {
+    expect(tradedSegments(tradedMarks(trade(), ref))).toEqual([{ id: 'traded:s1:2', from: { time: expect.any(Number), price: 100 }, to: { time: expect.any(Number), price: 130.5 } }])
+    expect(tradedSegments(tradedMarks(trade({ exit: null }), ref))).toEqual([])
+    const two = [...tradedMarks(trade(), ref), ...tradedMarks(trade({ round_trip_index: 3 }), ref)]
+    expect(tradedSegments(two).map(l => l.id)).toEqual(['traded:s1:2', 'traded:s1:3'])
+    expect(tradedSegments([{ id: 'x:entry', time: 1, price: 1, type: 'entry' }, { id: 'x:exit', time: 2, price: 2, type: 'exit' }])).toEqual([]) // pattern marks have no line
   })
 })

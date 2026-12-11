@@ -419,3 +419,17 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] Open a strategy: **Define** (four notes that save by themselves, the marked examples with their charts and marks on the KLine chart), **Measure** and **Improve** behave as on the website (section above), including the trade stepper (Previous / Next trade, Page Up / Page Down) opening the Walkthrough and What If on each trade's own day.
 - [ ] **Missed** opens the day in the Deep Dive view; **Drill this** switches to Tools with the Pattern Library on Practice and the strategy already chosen; Start practice replays as before.
 - [ ] Adding or removing a strategy, and saving a note, survive closing and reopening the app.
+
+## AE. From your trades: modes, ordering, price-wise marks; Indicators on the Windows app (Sprint 49)
+### Session modes
+- [ ] Pattern Library > From your trades shows **Real, Paper, Stepwise, Replay** chips above the strategy filter. Ticking Paper and Real together lists only strategies with trades in those sessions, and the counts change with them. **All modes** clears them. Close and reopen: the chips are as you left them.
+- [ ] With a strategy open, changing the chips re-reads its trades; a strategy with nothing in the chosen modes says so instead of an empty table.
+### Ordering
+- [ ] Click **Strategy as**: Actual rows first; click again: Expected and actual first. The same for Day, Instrument, Time, P&L, R:R (a trade with no stop stays last) and Session. The arrow shows the direction.
+- [ ] The **Strategy as** select beside the trade count narrows the table to Expected only, Actual only or Expected and actual. The chart below follows the first listed trade.
+- [ ] If the strategy has more than 50 trades, **Show more (up to 200)** appears and loads more.
+### Price-wise marks
+- [ ] Open a trade: the gold BUY and SELL flags sit at the price you were filled (compare with the price scale), a BUY below its price pointing up, a SELL above pointing down, with a thin dashed line between entry and exit. Check the website on **Lightweight** and **KLine**, and the Windows app. Pan and zoom: the flags stay on their prices. Pattern marks in Deep Dive and Create still sit on the bars.
+### Indicators (ƒx) on the Windows app (needs the rebuilt Windows app)
+- [ ] In Analysis > Sessions, open a day, click **ƒx** in a chart's header: the list of indicators (MA, EMA, BOLL, Volume, VWAP, …) appears below it, with Clear indicators; no scroll bar shows at the right edge of the header. Ticking one draws it.
+

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { init, dispose, registerOverlay, type Chart, type KLineData, type OverlayFigure } from 'klinecharts'
 import type { AnalysisTrade, OHLCCandle, PatternAnnotation, TopPatterns } from '../api'
 import { useAnalysisApi, useAnalysisEnvironment } from '../environment'
-import { buildMarkers } from '../patternMarkers'
+import { buildMarkers, TRADED_MARK_COLOR, tradedSegments } from '../patternMarkers'
 import { analysisMarkers, type ExecutionMarker } from './analysisMarkers'
 import { analysisDrawingInstrument } from '../../charts/klineDrawingModel'
 import { useKLineDrawings } from '../../charts/useKLineDrawings'
@@ -84,6 +84,10 @@ function registerAnalysisOverlays() {
   })
   registerOverlay({ name:'analysisAnnotation', totalStep:1, needDefaultPointFigure:false, needDefaultXAxisFigure:false, needDefaultYAxisFigure:false,
     createPointFigures:({coordinates,overlay})=>{ const p=coordinates[0]; if(!p) return []; return annotationFigures(p,overlay.extendData as AnnotationMark) as unknown as OverlayFigure[] },
+  })
+  // The thin dashed line from a trade's entry fill to its exit fill (From your trades).
+  registerOverlay({name:'analysisTradedLine',totalStep:2,needDefaultPointFigure:false,needDefaultXAxisFigure:false,needDefaultYAxisFigure:false,
+    createPointFigures:({coordinates})=>coordinates.length<2?[]:[{type:'line',attrs:{coordinates:[coordinates[0],coordinates[1]]},styles:{color:TRADED_MARK_COLOR,size:1,style:'dashed',dashedValue:[4,3]},ignoreEvent:true} as unknown as OverlayFigure],
   })
   registerOverlay({name:'analysisLevel',totalStep:1,needDefaultPointFigure:false,needDefaultXAxisFigure:false,needDefaultYAxisFigure:false,
     createPointFigures:({coordinates,bounding,overlay})=>{const point=coordinates[0];if(!point)return [];const level=overlay.extendData as {text:string};return [
@@ -372,8 +376,10 @@ export default function DesktopAnalysisChart(props: Props) {
     chart.overrideYAxis({paneId:'candle_pane',gap:{top:0.2,bottom:annotations.length?0.2:0.1}})
     annotations.sort((a,b)=>a.time-b.time).forEach(a=>{const style=buildMarkers([a],props.activeStrategy??null,props.activeCategory??null,props.topPatterns,props.riskRewardRatios)[0];const slot=candleBucket(a.time,intervalMinutes);const candle=candleAt.get(slot);const position=style?.position??(a.type==='entry'?'belowBar':'aboveBar');
       // Like the Lightweight chart: an arrow just outside the marked candle (below its low for an entry, above its high for an exit) with the text beyond it, no box.
-      const value=candle?(position==='belowBar'?candle.low:candle.high):a.price
+      // A mark of a real order sits at the price it was filled (the arrow points at that price); a pattern mark hangs off the candle's low or high.
+      const value=a.source==='traded'?a.price:candle?(position==='belowBar'?candle.low:candle.high):a.price
       const id=chart.createOverlay({name:'analysisAnnotation',lock:true,points:[{timestamp:slot*1000,value}],extendData:{color:style?.color??'#fbbf24',text:style?.text??a.text,position,shape:style?.shape??(position==='belowBar'?'arrowUp':'arrowDown')}});if(typeof id==='string')overlays.current.push(id)})
+    for(const line of tradedSegments(annotations)){const id=chart.createOverlay({name:'analysisTradedLine',lock:true,points:[{timestamp:candleBucket(line.from.time,intervalMinutes)*1000,value:line.from.price},{timestamp:candleBucket(line.to.time,intervalMinutes)*1000,value:line.to.price}]});if(typeof id==='string')overlays.current.push(id)}
     const levels=[...(props.openOrders??[]).map(order=>({price:order.trigger_price||order.limit_price,text:`${order.side} ${order.order_type} ${order.quantity}`})), ...(props.position?[{price:props.position.avg_entry_price,text:`Captured ${props.position.side} ${props.position.quantity}`}]:[]), ...(props.barTime!=null&&props.currentPrice!=null?[{price:props.currentPrice,text:'Captured current price'}]:[])]
     for(const order of levels){const price=order.price;if(!price||!candles.length)continue;const id=chart.createOverlay({name:'analysisLevel',lock:true,points:[{timestamp:candles[candles.length-1].time*1000,value:price}],extendData:{text:order.text}});if(typeof id==='string')overlays.current.push(id)}
   },[candles,loading,snapshotPending,filter,trades,props.annotations,props.activeStrategy,props.activeCategory,props.topPatterns,props.riskRewardRatios,props.openOrders,props.position,props.currentPrice,intervalMinutes])

@@ -41,8 +41,19 @@ def _matches(label: dict, category: str, strategy: str) -> Optional[str]:
     return "both" if expected and actual else "expected" if expected else "actual" if actual else None
 
 
-def _user_labels(user_id: str, start_date: Optional[str], end_date: Optional[str]) -> list[dict]:
-    """The user's labels (one per round trip), a linked real session counted once, normalised."""
+SESSION_TYPES = ("real", "paper", "stepwise", "sim")  # sim = Replay
+
+
+def clean_session_types(values) -> Optional[list[str]]:
+    """The session types to keep (a list, or a comma separated string), unknown names dropped; ``None`` means every type."""
+    if isinstance(values, str):
+        values = values.split(",")
+    chosen = [v.strip() for v in (values or []) if v and v.strip() in SESSION_TYPES]
+    return sorted(set(chosen)) or None
+
+
+def _user_labels(user_id: str, start_date: Optional[str], end_date: Optional[str], session_types=None) -> list[dict]:
+    """The user's labels (one per round trip), a linked real session counted once, normalised; optionally only some session types."""
     from app.services import trade_label_service as labels
 
     params: dict = {"IndexName": "UserIdDateIndex"}
@@ -65,13 +76,17 @@ def _user_labels(user_id: str, start_date: Optional[str], end_date: Optional[str
         if not page.get("LastEvaluatedKey"):
             break
         params["ExclusiveStartKey"] = page["LastEvaluatedKey"]
-    return [labels._serialize_label(item) for item in labels.canonical_labels(items)]
+    rows = [labels._serialize_label(item) for item in labels.canonical_labels(items)]
+    keep = clean_session_types(session_types)
+    return [row for row in rows if row["session_type"] in keep] if keep else rows
 
 
-def summary(user_id: str, start_date: Optional[str] = None, end_date: Optional[str] = None) -> list[dict]:
-    """Every (category, strategy) the user has labelled a trade with, as expected or actual, most recent first."""
+def summary(user_id: str, start_date: Optional[str] = None, end_date: Optional[str] = None, session_types=None) -> list[dict]:
+    """Every (category, strategy) the user has labelled a trade with, as expected or actual, most recent first.
+
+    ``session_types`` (Replay is ``sim``) keeps only trades of those kinds of session; the counts follow it."""
     groups: dict[tuple[str, str], dict] = {}
-    for label in _user_labels(user_id, start_date, end_date):
+    for label in _user_labels(user_id, start_date, end_date, session_types):
         seen: set[tuple[str, str]] = set()
         for kind in ("expected", "actual"):
             category, strategy = label[f"{kind}_category"], label[f"{kind}_strategy"]
@@ -134,13 +149,13 @@ def _round_trips(session_id: str, cache: dict) -> Optional[dict]:
 
 
 def list_traded(user_id: str, category: str, strategy: str, start_date: Optional[str] = None, end_date: Optional[str] = None,
-                limit: int = DEFAULT_LIMIT) -> dict:
+                limit: int = DEFAULT_LIMIT, session_types=None) -> dict:
     """The user's trades labelled with this strategy (as expected or actual), newest first, with entry and exit.
 
     ``truncated`` says more labels exist than ``limit``; ``unavailable`` counts labels whose round trip could not be read.
     """
     limit = max(1, min(int(limit), MAX_LIMIT))
-    matching = [(label, how) for label in _user_labels(user_id, start_date, end_date)
+    matching = [(label, how) for label in _user_labels(user_id, start_date, end_date, session_types)
                 if (how := _matches(label, category, strategy))]
     matching.sort(key=lambda pair: (pair[0]["date"], pair[0]["session_id"], pair[0]["round_trip_index"]), reverse=True)
     chosen = matching[:limit]
