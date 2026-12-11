@@ -339,3 +339,14 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] Setting **off** (the default): a new session starts with BAN Averaging off on both charts, and the Guards dropdown switches it on per chart as before.
 - [ ] Change the setting while a session is running: that session is unchanged; the next new session follows the new setting.
 - [ ] Paper session: same as Replay. Real: try on a small position only after the above, since this is a real-trading order path.
+
+## AC. Risk Reward Measurement (Sprints 39 to 42; the stoploss log is a real-trading order path, dev only)
+
+### Stoploss log (Sprint 39; no screen yet: checked in the database)
+- [ ] Replay options session: buy with **Use as SL** at a price. In DynamoDB, table `StopLossLog` has rows for the session: one `entry_sl` (the stop price) and, when the entry fills, one `placed` (same price). `ts` is the replay clock (the candle time), not today's time.
+- [ ] Drag or edit the stop to a lower price (wider for a buy), then to a higher one: one `moved` row each, with `prev_price` and `price`. Editing only the size, or re-saving the same price, adds no row.
+- [ ] Add a stop later with **SL · qty** (no Use as SL): a `placed` row. Convert it to a target: a `cancelled` row. Cancel a stop: a `cancelled` row. A normal limit or target order adds nothing.
+- [ ] BreakEven / Risk-Free Target / Aggressive stoploss moving the stop: a `moved` row each time.
+- [ ] Order speed: place, edit and cancel orders as fast as you can; nothing feels slower than before. Stop DynamoDB Local while trading: orders still work (the backend log shows "sl_log write failed" only).
+- [ ] Delete the session in Analysis: its `StopLossLog` rows go with it.
+- [ ] Paper, then Real (small position): the same rows. A stop you edit in the Kotak app itself is not logged (known limit).

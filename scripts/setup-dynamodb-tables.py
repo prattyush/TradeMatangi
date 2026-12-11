@@ -518,6 +518,19 @@ TABLES = [
         ],
         "BillingMode": "PAY_PER_REQUEST",
     },
+    # ── Phase 28 S39 stoploss log: every stoploss set or moved, per session (append-only; written in the background) ─
+    {
+        "TableName": "StopLossLog",
+        "KeySchema": [
+            {"AttributeName": "session_id", "KeyType": "HASH"},
+            {"AttributeName": "event_id", "KeyType": "RANGE"},
+        ],
+        "AttributeDefinitions": [
+            {"AttributeName": "session_id", "AttributeType": "S"},
+            {"AttributeName": "event_id", "AttributeType": "S"},
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+    },
     # ── Phase 27 day notes and TODOs: one note per market date, one item per TODO (kept when a session is deleted) ─
     {
         "TableName": "DayNotes",
