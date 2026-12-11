@@ -665,6 +665,8 @@ export interface RoundTrip {
   pnl_pct?: number | null
   /** Most capital in use at any one moment of the round trip, % of the session capital. */
   max_capital_pct?: number | null
+  /** Phase 28: first stop, Plan R:R, Realized R, widening, flags (absent on an older server). */
+  risk?: import('../../../shared/analysis/performance').RiskBlock | null
 }
 
 export type BehaviorKind = 'entry' | 'exit'

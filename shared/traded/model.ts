@@ -49,3 +49,30 @@ export const setupLeg = optionRight
 
 export const saveText = (result: { merged: boolean; added: number }) =>
   result.merged ? `Added ${result.added} ${result.added === 1 ? 'mark' : 'marks'} to the day's pattern chart` : `Saved as a new pattern chart with ${result.added} ${result.added === 1 ? 'mark' : 'marks'}`
+
+// ── Risk : Reward (Phase 28) ─────────────────────────────────────────────────
+
+type TradeRisk = TradedTrade['risk']
+
+/** The trade's average-exit R:R for a table cell: "1.25R", "No stop" when none was recorded, "—" on an older server. */
+export function rrCell(risk: TradeRisk): string {
+  if (!risk) return '—'
+  if (!risk.has_stop) return 'No stop'
+  return risk.rr_avg == null ? '—' : `${risk.rr_avg.toFixed(2)}R`
+}
+
+export function rrTitle(risk: TradeRisk): string {
+  if (!risk) return 'This server does not send R:R'
+  if (!risk.has_stop) return 'No first stop was recorded for this trade'
+  return `Average exit against the first stop (${risk.first_sl} on an entry of ${risk.first_entry_price}); realized ${risk.realized_r == null ? '—' : `${risk.realized_r.toFixed(2)}R`}`
+}
+
+/** One line over a strategy's trades: the mean average-exit R:R of the trades that have a recorded stop. Empty when none have. */
+export function rrSummary(trades: TradedTrade[]): string {
+  const measured = trades.filter(t => t.risk?.has_stop && t.risk.rr_avg != null)
+  if (!measured.length) return ''
+  const mean = measured.reduce((sum, t) => sum + (t.risk?.rr_avg as number), 0) / measured.length
+  const realized = measured.filter(t => t.risk?.realized_r != null)
+  const real = realized.length ? ` · Realized R ${(realized.reduce((sum, t) => sum + (t.risk?.realized_r as number), 0) / realized.length).toFixed(2)}R` : ''
+  return `R:R of these trades: average exit ${mean.toFixed(2)}R${real} (${measured.length} of ${trades.length} have a recorded stop)`
+}

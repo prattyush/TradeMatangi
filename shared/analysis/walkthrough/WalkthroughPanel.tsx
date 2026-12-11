@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { PnlDisplayMode } from '../labeling/model'
 import { TONE_COLORS } from './exitMethods'
 import { clock24, holdingText, signedMoney, signedPct, type WalkthroughLeg, type WalkthroughTrip } from './walkthroughModel'
+import RiskChips from '../RiskChips'
+import { stopPathText } from '../riskText'
 import './walkthrough.css'
 
 const tone = (value: number | null | undefined) => (value == null || value === 0 ? '' : value > 0 ? 'up' : 'down')
@@ -84,6 +86,14 @@ export default function WalkthroughPanel({ trip, pnlMode }: { trip: WalkthroughT
         {trip.direction && <span><b>{trip.direction === 'LONG' ? 'Long' : 'Short'}</b> {trip.contract}</span>}
         {trip.fees !== null && <span title="Charges counted in this trade's P&L"><b>Charges</b> ₹{number(trip.fees)}{fee ? ` (${fee})` : ''}</span>}
       </div>
+      {trip.risk && (
+        <section className="wt-block" aria-label="Risk reward">
+          <h4>Risk : Reward</h4>
+          <RiskChips risk={trip.risk} />
+          {stopPathText(trip.risk) && <p className="wt-muted" title="The stop's price each time it changed, first stop first">Stop moved: {stopPathText(trip.risk)}</p>}
+          {trip.risk.has_stop && <p className="wt-muted">1R is the distance from your first entry to your first stop. Plan R:R measures every exit from that first entry.</p>}
+        </section>
+      )}
       <LegRows title="Entries" legs={trip.entries} role="entry" />
       <LegRows title="Exits" legs={trip.exits} role="exit" />
       <div className="wt-notes">

@@ -20,6 +20,7 @@ import {
   type LabelView, type LabeledRoundTrip,
 } from './labeling/model'
 import './labeling/labeling.css'
+import RiskChips from './RiskChips'
 
 interface TradeLabelingProps {
   readOnly?: boolean
@@ -317,6 +318,7 @@ export default function TradeLabeling({ readOnly=false, symbol, date, sessionIds
                         <span style={{ fontSize: 12, fontWeight: 600 }}>RT#{rt.index} — {rt.right || 'EQ'}</span>
                         <span style={{ fontSize: 12, fontWeight: 700, color: pnlColor }} title={pnlTitle(rt)}>{pnlText(rt, environment.pnlDisplayMode)}</span>
                         {peakCapitalText(rt) && <span className="tl-peak">{peakCapitalText(rt)}</span>}
+                        <RiskChips risk={rt.risk} />
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--tl-muted, #8b949e)', marginBottom: 8, lineHeight: 1.5 }}>
                         <span style={{ color: 'var(--tl-text, #e6edf3)' }}>{legsText(rt.entry_trades, 'B')}</span>

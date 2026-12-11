@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import type { TradeLabel } from '../api'
 import { contractName, isLabeled, labelProgress, legsText, peakCapitalText, pnlText, pnlTitle, tripKey, type LabeledRoundTrip, type PnlDisplayMode } from './model'
 import type { SaverState } from './saver'
+import RiskChips from '../RiskChips'
 
 const RT_COLORS = ['#58a6ff', '#3fb950', '#d29922', '#f0883e', '#bc8cff', '#f85149', '#79c0ff', '#a371f7', '#f778ba', '#7ee787']
 
@@ -69,6 +70,7 @@ export default function OneByOneLabeling({ trips, index, sessionCount, showLabel
           <span className="tl-contract">RT#{rt.index} — {contractName(rt)}</span>
           <span className={`tl-pnl ${up ? 'up' : down ? 'down' : ''}`} title={pnlTitle(rt)}>{pnlText(rt, pnlMode)}</span>
           {peakCapitalText(rt) && <span className="tl-peak" title="The most capital this trade had in use at any one time (open lots at cost, as % of the session capital)">{peakCapitalText(rt)}</span>}
+          <RiskChips risk={rt.risk} />
           <span className="tl-grow" />
           {controls}
         </div>

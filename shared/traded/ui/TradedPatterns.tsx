@@ -3,11 +3,12 @@ import { friendlyError } from '../../deepdive/ui/errors'
 import { formatDay, sideLabel } from '../../deepdive/model'
 import { useFillWindow } from '../../deepdive/ui/useFillWindow'
 import ChartFrame, { useMaximizedChart } from '../../deepdive/ui/ChartFrame'
-import { contractFor, directionText, filterStrategies, instrumentName, matchedText, pnlText, saveText, timeRange, tradedMarks, tradeInstrument } from '../model'
+import { contractFor, directionText, filterStrategies, instrumentName, matchedText, pnlText, rrCell, rrSummary, rrTitle, saveText, timeRange, tradedMarks, tradeInstrument } from '../model'
 import type { SaveTradedResult, TradedList, TradedStrategy, TradedTrade } from '../types'
 import { TradedHostProvider, useTradedHost, type TradedHost } from './host'
 import '../../deepdive/ui/deepdive.css'
 import { ChartLayoutSwitch } from '../../deepdive/ui/ChartLayoutSwitch'
+import RiskChips from '../../analysis/RiskChips'
 import { usePatternChartLayout } from '../../deepdive/ui/useChartLayout'
 import './traded.css'
 
@@ -83,16 +84,18 @@ function StrategyTrades({ category, strategy }: { category: string; strategy: st
       <p className="pl-muted">
         {result.total} {result.total === 1 ? 'trade' : 'trades'}{result.truncated ? `, the newest ${result.trades.length + result.unavailable} shown` : ''}
         {result.unavailable > 0 ? ` · ${result.unavailable} could not be read` : ''}
+        {rrSummary(result.trades) ? ` · ${rrSummary(result.trades)}` : ''}
       </p>
       {result.trades.length === 0 ? <p className="pl-muted">None of these trades could be read.</p> : <div className="td-table-wrap">
         <table className="dd-table td-table">
-          <thead><tr><th>Day</th><th>Instrument</th><th>Position</th><th>Time</th><th>P&L</th><th>Strategy as</th><th>Session</th></tr></thead>
+          <thead><tr><th>Day</th><th>Instrument</th><th>Position</th><th>Time</th><th>P&L</th><th>R:R</th><th>Strategy as</th><th>Session</th></tr></thead>
           <tbody>{result.trades.map(item => <tr key={tradeKey(item)} className={tradeKey(item) === chosen ? 'active' : ''}>
             <td><button className="dd-day-link" onClick={() => setChosen(tradeKey(item))}>{formatDay(item.date)}</button></td>
             <td>{instrumentName(item)}</td>
             <td>{item.side ? <span className={`dd-side-tag ${item.side}`}>{sideLabel(item.side)}</span> : null} <span className="pl-muted">{item.action === 'BUY' ? 'bought' : 'sold'}</span></td>
             <td>{timeRange(item)}</td>
             <td className={item.pnl >= 0 ? 'dd-ok' : 'dd-bad'}>{pnlText(item.pnl)}</td>
+            <td title={rrTitle(item.risk)}>{rrCell(item.risk)}</td>
             <td>{matchedText(item.matched_as)}</td>
             <td className="pl-muted">{item.session_type}</td>
           </tr>)}</tbody>
@@ -130,6 +133,7 @@ function TradeViewer({ trade, category, strategy }: { trade: TradedTrade; catego
     <div className="td-viewer-head">
       <strong>{formatDay(trade.date)} · {instrumentName(trade)}</strong>
       <span>{directionText(trade)} · {timeRange(trade)} · <span className={trade.pnl >= 0 ? 'dd-ok' : 'dd-bad'}>{pnlText(trade.pnl)}</span></span>
+      <RiskChips risk={trade.risk} />
       <span className="td-legend" title="Gold ⚑ marks are the orders you placed, on the 3-minute bar they happened in. They are your actual trade, not an ideal pattern.">⚑ gold = your actual orders</span>
       <span className="td-actions">
         {contract && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
