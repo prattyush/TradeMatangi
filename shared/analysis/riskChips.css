@@ -1,0 +1,6 @@
+.rr-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.rr-chip { padding: 1px 8px; border: 1px solid #2f3b52; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; color: #94a3b8; background: #0f1726; font-variant-numeric: tabular-nums; }
+.rr-chip.up { color: #26a641; border-color: #1f5130; }
+.rr-chip.down { color: #f85149; border-color: #6b2a2a; }
+.rr-chip.warn { color: #e3b341; border-color: #6b5420; }
+.rr-chip.muted { color: #8b949e; }

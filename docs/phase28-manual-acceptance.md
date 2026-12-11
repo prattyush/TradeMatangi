@@ -366,3 +366,10 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] **Exits beyond the stop** lists a loss that was bigger than its stop with the loss in R; Open shows that trade.
 - [ ] **Trades not measured** explains the older trades with no recorded stop. Changing the Run on / session type / date filters changes every card.
 - [ ] On the phone (after a new APK) the Risk tab fits the strip and the cards scroll.
+
+### R:R beside each trade (Sprint 42; website, webapp, Windows app, phone)
+- [ ] **Label Trades**, one at a time: a trade that used Use as SL shows chips next to its P&L: "Risk 10.00 pts", "Avg exit 2.00R", Best, Worst win, "Realized 2.00R". Hover a chip for what it means. An older trade with no recorded stop shows "No stop recorded". The list view shows the same chips on each card.
+- [ ] A trade where you moved the stop away shows "Stop ×N"; a loss past the stop shows "Beyond stop -x.xxR"; a small win for a wide stop shows "Small win, big risk".
+- [ ] **Walkthrough**: the right panel has a **Risk : Reward** block with the same chips; a moved stop shows "Stop moved: 90.00 → 80.00".
+- [ ] **Pattern Library > From your trades**: an R:R column per trade, the chips above the trade's chart, and the line "R:R of these trades: …" under the trade count.
+- [ ] An older server (no risk figures) shows none of this and nothing breaks. The Analysis day card's fills table is unchanged.

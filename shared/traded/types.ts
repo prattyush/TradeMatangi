@@ -37,6 +37,8 @@ export interface TradedTrade {
   expected: TradedPattern
   actual: TradedPattern
   matched_as: 'expected' | 'actual' | 'both'
+  /** Phase 28: first stop, Plan R:R, Realized R, widening, flags (absent on an older server). */
+  risk?: import('../analysis/performance').RiskBlock | null
 }
 
 export interface TradedList {
