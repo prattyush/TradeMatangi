@@ -148,7 +148,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator('.pa-kpi').first()).toBeVisible()
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow).toBeLessThanOrEqual(0)
-      for (const name of ['Overview', 'Entries', 'Exits', 'Sizing', 'Behavior', 'Habits']) {
+      for (const name of ['Overview', 'Entries', 'Exits', 'Sizing', 'Behavior', 'Risk', 'Habits']) {
         const box = (await tab(page, name).boundingBox())!
         expect(box.height).toBeGreaterThanOrEqual(40)
       }
