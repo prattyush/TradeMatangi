@@ -9,6 +9,7 @@ import type { DayNotesSource } from './notes/types'
 import type { DayScoreSource } from './dayScore/types'
 import type { DaySummarySource } from './summary/types'
 import type { ReviewSource } from './review/types'
+import type { PlaybookSource } from '../playbook/types'
 import type { StatsAllEntry } from '../deepdive/types'
 import type { DiveChartProps } from '../deepdive/ui/host'
 import type { PracticeApi } from '../practice/types'
@@ -48,6 +49,8 @@ export interface AnalysisEnvironment {
   daySummary?: DaySummarySource
   /** Trade Review themes on day cards and trades (Phase 28). Without it no theme is shown or edited (the phone, and the Windows app until its routes exist). */
   review?: ReviewSource
+  /** The Playbook (Phase 28): the researched strategies with their notes and trades. Without it the Playbook is not offered. */
+  playbook?: PlaybookSource
   performance: {
     getSwingReport?: (filters:PerformanceFilters,signal?:AbortSignal)=>Promise<any>
     getRealFees?: (date: string, signal?: AbortSignal) => Promise<RealFeesDay>
