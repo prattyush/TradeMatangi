@@ -821,6 +821,11 @@ def _owner_dives(owner_id: str) -> dict[str, dict]:
     return dives
 
 
+def own_dives(user_id: str) -> dict[str, dict]:
+    """The caller's own dives keyed by ``category::strategy`` (setups and tags), for the Playbook."""
+    return _owner_dives(user_id)
+
+
 def _accessible_owners(user_id: str) -> list[str]:
     from app.services import pattern_logger_service as patterns
     return patterns.get_accessible_owner_ids(user_id)  # the caller first

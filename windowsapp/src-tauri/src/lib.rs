@@ -1130,17 +1130,17 @@ fn valid_analysis_path(path: &str, method: &str) -> bool {
     if route.is_empty() || route.starts_with('/') || route.contains('%') || route.contains('#') || route.contains('\\') || route.split('/').any(|s| s == "." || s == "..") { return false; }
     let valid_id = |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if method == "POST" {
-        return matches!(route, "labels" | "performance/real-fees" | "pattern/strategies" | "pattern/categories" | "behavior/questions" | "behavior/marks" | "video-links" | "whatif" | "day-notes" | "day-notes/todos" | "day-notes/todos/status" | "review/themes" | "review/themes/rename" | "review/themes/archive" | "review/themes/restore" | "review/day" | "review/trades")
+        return matches!(route, "labels" | "performance/real-fees" | "pattern/strategies" | "pattern/categories" | "behavior/questions" | "behavior/marks" | "video-links" | "whatif" | "day-notes" | "day-notes/todos" | "day-notes/todos/status" | "review/themes" | "review/themes/rename" | "review/themes/archive" | "review/themes/restore" | "review/day" | "review/trades" | "playbook" | "playbook/notes")
             || route.strip_prefix("behavior/questions/").and_then(|rest| rest.split_once('/')).map(|(id, action)| valid_id(id) && matches!(action, "update" | "archive" | "restore")).unwrap_or(false);
     }
-    if method == "DELETE" { return route == "snapshots" || route == "performance/real-fees" || route == "video-links" || route == "whatif" || route == "day-notes/todos"; }
+    if method == "DELETE" { return route == "snapshots" || route == "performance/real-fees" || route == "video-links" || route == "whatif" || route == "day-notes/todos" || route == "playbook"; }
     if method != "GET" { return false; }
     match route {
         "sessions" | "round-trips" | "labels" | "entry-tags" | "exit-tags" | "snapshots" | "performance" | "performance/swing" | "performance/cycles" | "performance/real-fees" |
         "data/historical" | "data/pre-session" | "data/options-historical" | "data/expiry" |
         "pattern/strategies" | "pattern/categories" | "pattern/chart/by-date" | "pattern/ohlc/equity" | "pattern/ohlc/options" |
         "behavior/questions" | "behavior/marks" | "behavior/marks/by-question" | "behavior/stats" | "behavior/habit-ledger" | "video-links" | "video-links/mine" | "whatif" | "whatif/range" | "day-notes" | "day-notes/todos" | "day-score" | "day-scores" | "day-summary" |
-        "review/themes" | "review/card" | "review/cards" | "review/items" | "review/days" |
+        "review/themes" | "review/card" | "review/cards" | "review/items" | "review/days" | "playbook" | "playbook/strategy" |
         "deep-dive/stats/all" | "deep-dive/practice/runs" | "deep-dive/practice/evaluate" => true,
         _ if route.starts_with("snapshots/") => route.strip_prefix("snapshots/").and_then(|p| p.strip_suffix("/candle")).map(valid_id).unwrap_or(false),
         _ => route.strip_prefix("sessions/").or_else(|| route.strip_prefix("performance/cycles/")).map(valid_id).unwrap_or(false),
@@ -2848,6 +2848,25 @@ mod tests {
         }
         for path in ["review/day", "review/trades", "review/themes/rename", "review/themes/archive", "review/themes/restore"] {
             assert!(!valid_analysis_path(path, "GET"), "GET {path}");
+        }
+    }
+
+    #[test]
+    fn playbook_allows_the_exact_paths_with_the_right_methods_only() {
+        assert!(valid_analysis_path("playbook?include_practice=true", "GET"));
+        assert!(valid_analysis_path("playbook/strategy?category=A&strategy=B&session_types=real,paper", "GET"));
+        for path in ["playbook", "playbook/notes"] {
+            assert!(valid_analysis_path(path, "POST"), "POST {path}");
+            assert!(!valid_analysis_path(path, "PUT"), "PUT {path}");
+        }
+        assert!(valid_analysis_path("playbook?category=A&strategy=B", "DELETE"));
+        for (path, method) in [("playbook/notes", "GET"), ("playbook/notes", "DELETE"), ("playbook/strategy", "POST"), ("playbook/strategy", "DELETE"), ("playbook", "PUT")] {
+            assert!(!valid_analysis_path(path, method), "{method} {path}");
+        }
+        for path in ["playbook/", "playbook/extra", "playbook/strategy/x", "playbook/../labels", "playbook%2Fnotes", "playbooks", "playbook/notes/x"] {
+            for method in ["GET", "POST", "DELETE"] {
+                assert!(!valid_analysis_path(path, method), "{method} {path}");
+            }
         }
     }
 

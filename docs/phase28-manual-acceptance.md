@@ -373,3 +373,14 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] **Walkthrough**: the right panel has a **Risk : Reward** block with the same chips; a moved stop shows "Stop moved: 90.00 → 80.00".
 - [ ] **Pattern Library > From your trades**: an R:R column per trade, the chips above the trade's chart, and the line "R:R of these trades: …" under the trade count.
 - [ ] An older server (no risk figures) shows none of this and nothing breaks. The Analysis day card's fills table is unchanged.
+
+## AD. Playbook (Sprints 43 to 47)
+
+### Playbook backend (Sprint 43; no screen yet, check with the API)
+- [ ] `GET /api/playbook` with nothing added returns `entries: []` and the Deep Dive strategies under `addable`.
+- [ ] `POST /api/playbook` `{category, strategy}` adds a strategy at any time, even with no Deep Dive; adding twice changes nothing.
+- [ ] `POST /api/playbook/notes` saves any of `notes_enter`, `notes_thesis_failed`, `notes_add`, `notes_trim`; a field left out keeps its text; more than 4000 characters is refused.
+- [ ] `DELETE /api/playbook?category=…&strategy=…` removes it from the list; adding it again brings the notes back; the Deep Dive and your labels are untouched.
+- [ ] A strategy with 20 examples that have an outcome and 2 failed is `ready: true`; 19 examples, or 20 with 1 failed, is not. 21 examples need 3 failed.
+- [ ] `GET /api/playbook/strategy?category=…&strategy=…` lists the trades whose expected or actual strategy it is, with R, newest first; `created_from` / `created_to` filter by the day the session was run, `session_types=real,paper` by type, `include_practice=false` drops practice runs.
+- [ ] After a Windows rebuild the same data comes through the Windows app (no screen until Sprint 47).

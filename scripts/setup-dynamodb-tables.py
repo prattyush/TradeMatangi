@@ -545,6 +545,19 @@ TABLES = [
         "BillingMode": "PAY_PER_REQUEST",
     },
     {
+        # Phase 28 Playbook: the strategies a trader keeps in the Playbook, with their four notes (retired entries keep their notes).
+        "TableName": "PlaybookEntries",
+        "KeySchema": [
+            {"AttributeName": "user_id", "KeyType": "HASH"},
+            {"AttributeName": "strategy_key", "KeyType": "RANGE"},
+        ],
+        "AttributeDefinitions": [
+            {"AttributeName": "user_id", "AttributeType": "S"},
+            {"AttributeName": "strategy_key", "AttributeType": "S"},
+        ],
+        "BillingMode": "PAY_PER_REQUEST",
+    },
+    {
         "TableName": "DayScores",  # Phase 27: the stored score of a trading day (payload JSON + score), recomputed when trades or labels change
         "KeySchema": [
             {"AttributeName": "user_id", "KeyType": "HASH"},
