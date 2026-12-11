@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAnalysisEnvironment, useAnalysisError } from '../../analysis/environment'
-import { SORT_LABELS, pct, r2, readinessText, sortAddable, strategyName, topStrip, type SortMode } from '../model'
-import type { Overview, PlaybookCard, StrategyDetail } from '../types'
-import Quiver, { ReadinessRing } from './Quiver'
+import { SORT_LABELS, r2, readinessText, sortAddable, strategyName, topStrip, type SortMode } from '../model'
+import type { DeepDiveHost } from '../../deepdive/ui/host'
+import type { Overview, PlaybookCard } from '../types'
+import Quiver from './Quiver'
+import StrategyPage from './StrategyPage'
 import './playbook.css'
 
 /** Today in India (the market's calendar), as YYYY-MM-DD. */
@@ -14,7 +16,7 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
  * The Playbook: the strategies the trader has researched, each with how ready it is, how it is going and when it was last practised.
  * Home is the Quiver (a card per strategy); a card opens the strategy page.
  */
-export default function PlaybookScreen({ onClose }: { onClose?: () => void }) {
+export default function PlaybookScreen({ onClose, deepDiveHost }: { onClose?: () => void; /** What the Deep Dive's own view needs from the host (charts, strikes). Without it the strategy page has no example charts. */ deepDiveHost?: DeepDiveHost }) {
   const environment = useAnalysisEnvironment()
   const source = environment.playbook
   const account = environment.accountKey ?? 'local'
@@ -52,7 +54,7 @@ export default function PlaybookScreen({ onClose }: { onClose?: () => void }) {
   const cards = overview?.entries ?? []
   const strip = topStrip(cards, today)
 
-  if (open) return <StrategyStub card={open} today={today} onBack={() => { setOpen(null); void load() }} />
+  if (open) return <StrategyPage card={open} today={today} deepDiveHost={deepDiveHost} onBack={() => { setOpen(null); void load() }} />
 
   return (
     <div className="pb-screen" data-testid="playbook">
@@ -128,37 +130,6 @@ function AddStrategy({ list, onAdd, onClose }: { list: Overview['addable']; onAd
         </details>
         <div className="pb-modal-foot"><button type="button" className="pb-open" onClick={onClose}>Cancel</button></div>
       </div>
-    </div>
-  )
-}
-
-/** The strategy page's first form: its numbers. Define, Measure and Improve replace it in the next sprints. */
-function StrategyStub({ card, today, onBack }: { card: PlaybookCard; today: string; onBack: () => void }) {
-  const source = useAnalysisEnvironment().playbook!
-  const [detail, setDetail] = useState<StrategyDetail | null>(null)
-  const [error, setError] = useState('')
-  useAnalysisError(error, 'Playbook')
-  useEffect(() => {
-    let live = true
-    source.strategy(card.category, card.strategy).then(d => { if (live) setDetail(d) }, e => { if (live) setError(e instanceof Error ? e.message : 'The strategy could not be read') })
-    return () => { live = false }
-  }, [source, card.category, card.strategy])
-  const t = detail?.trades.headline ?? card.trades
-  return (
-    <div className="pb-screen" data-testid="pb-strategy">
-      <header className="pb-head">
-        <div className="pb-hero">
-          <ReadinessRing card={detail ?? card} size={72} />
-          <div><span className="pb-cat">{card.category}</span><h2>{card.strategy}</h2>
-            <p className="pb-sub">{(detail ?? card).readiness.ready ? 'Ready' : `Developing: needs ${readinessText((detail ?? card).readiness)}`} · {today}</p></div>
-        </div>
-        <button type="button" className="pb-open" onClick={onBack}>← Back to the Playbook</button>
-      </header>
-      {error && <div className="pb-error" role="alert">{error}</div>}
-      <dl className="pb-nums pb-nums-hero">
-        <div><dt>Trades</dt><dd>{t.trades}</dd></div><div><dt>Win</dt><dd>{pct(t.win_pct)}</dd></div>
-        <div><dt>Avg R</dt><dd>{r2(t.mean_r)}</dd></div><div><dt>Net P&amp;L</dt><dd>{t.net_pnl}</dd></div>
-      </dl>
     </div>
   )
 }

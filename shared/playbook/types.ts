@@ -108,11 +108,20 @@ export interface StrategyTrade {
   net_pnl: number
   pnl_pct: number | null
   matched_as: 'both' | 'expected' | 'actual'
+  /** The side the trade profits from (Buy: long equity, CE bought, PE sold). */
+  side: Side | null
+  /** How the trade relates to what you expected (see `BUCKET_TEXT`). */
+  bucket: Bucket
   expected: { category: string | null; strategy: string | null }
   actual: { category: string | null; strategy: string | null }
   r: number | null
   risk: RiskBlock | null
 }
+
+export type Bucket = 'matched' | 'misjudged' | 'unexpected' | 'unlabelled'
+export interface BucketStats { trades: number; wins: number; win_pct: number | null; net_pnl: number; mean_r: number | null; r_measured: number }
+/** A Deep Dive example that worked on a day, symbol and side where no trade of the strategy was taken. */
+export interface MissedSetup { date: string; symbol: string; side: Side; setup_no: number; outcome: 'success'; strength: 'ideal' | 'average' | 'poor' | null; risk_ratio: number | null }
 
 export interface RunDateRow { run_date: string; trades: number; wins: number; net_pnl: number; mean_r: number | null; modes: SessionType[] }
 
@@ -137,8 +146,9 @@ export interface StrategyDetail {
   trades: {
     headline: TradeHeadline
     rows: StrategyTrade[]
-    matrix: { matched: number; expected_only: number; actual_only: number }
+    buckets: Record<Bucket, BucketStats>
     by_run_date: RunDateRow[]
+    missed: MissedSetup[]
   }
   report: any | null
   risk: any

@@ -159,7 +159,10 @@ def test_trades_count_when_expected_or_actual_is_the_strategy(database, cycles):
     assert card["trades"] == 3 and card["wins"] == 2 and card["net_pnl"] == 400 and card["win_pct"] == 66.7
     detail = svc.strategy_detail(USER, CAT, STRAT)
     assert sorted(r["matched_as"] for r in detail["trades"]["rows"]) == ["actual", "both", "expected"]
-    assert detail["trades"]["matrix"] == {"matched": 1, "expected_only": 1, "actual_only": 1}
+    buckets = {name: b["trades"] for name, b in detail["trades"]["buckets"].items()}
+    assert buckets == {"matched": 1, "misjudged": 1, "unexpected": 1, "unlabelled": 0}
+    by_bucket = {r["bucket"]: r for r in detail["trades"]["rows"]}
+    assert by_bucket["misjudged"]["actual"]["strategy"] == "Thing" and by_bucket["unexpected"]["expected"]["strategy"] == "Thing"
 
 
 def test_r_prefers_the_first_stop_and_falls_back_to_the_sizing_multiple(database, cycles):
@@ -183,7 +186,7 @@ def test_filters_reach_the_cycle_loader_and_practice_can_be_dropped(database, cy
     cycles += [cycle(1, 100), cycle(2, 100, practice=True), cycle(3, 100, mode="paper")]
     detail = svc.strategy_detail(USER, CAT, STRAT, {"created_from": RUN, "created_to": RUN})
     assert len(detail["trades"]["rows"]) == 3  # practice runs are in by default
-    assert cycles.seen[-1]["created_from"] == RUN and cycles.seen[-1]["created_to"] == RUN
+    assert any(f.get("created_from") == RUN and f.get("created_to") == RUN for f in cycles.seen)  # the missed list reads without them
     assert len(svc.strategy_detail(USER, CAT, STRAT, {"include_practice": False})["trades"]["rows"]) == 2
     assert len(svc.strategy_detail(USER, CAT, STRAT, {"session_types": ["paper"]})["trades"]["rows"]) == 1
 
@@ -269,3 +272,33 @@ def test_real_cycles_give_the_real_report_and_risk_summary(database, monkeypatch
     assert [r["r"] for r in detail["trades"]["rows"]] == [-2.0, 2.0]  # newest run date first
     assert detail["report"]["summary"]["realized_pnl"] == detail["trades"]["headline"]["net_pnl"]
     assert detail["risk"]["measured"] == 2
+
+
+def test_a_trade_with_no_label_on_the_other_side_is_unlabelled_not_misjudged(database, cycles):
+    cycles += [cycle(1, 50, actual=(None, None)), cycle(2, 50, expected=("", ""))]
+    detail = svc.strategy_detail(USER, CAT, STRAT)
+    assert sorted(r["bucket"] for r in detail["trades"]["rows"]) == ["unlabelled", "unlabelled"]
+    assert detail["trades"]["buckets"]["unlabelled"]["trades"] == 2 and detail["trades"]["buckets"]["misjudged"]["win_pct"] is None
+
+
+def test_buckets_carry_the_cost_of_misjudging(database, cycles):
+    cycles += [cycle(1, 300), cycle(2, -100, actual=("Other", "Thing")), cycle(3, -200, actual=("Other", "Thing"))]
+    b = svc.strategy_detail(USER, CAT, STRAT)["trades"]["buckets"]
+    assert (b["matched"]["net_pnl"], b["misjudged"]["trades"], b["misjudged"]["net_pnl"], b["misjudged"]["win_pct"]) == (300, 2, -300, 0.0)
+
+
+def test_missed_lists_successful_examples_with_no_trade_on_that_day_symbol_and_side(database, cycles):
+    mark(day=D1, outcome="success", strength="ideal")                    # traded below
+    mark(day=D2, outcome="success", strength="average")                  # missed
+    mark(day=D2, side="sell", outcome="success", strength="poor")        # same day, other side, not traded: missed
+    mark(day="2026-10-08", outcome="failed")                             # failed examples are never "missed"
+    cycles.append({**cycle(1, 100), "date": D1})                         # a CE bought is a Buy setup
+    missed = svc.strategy_detail(USER, CAT, STRAT)["trades"]["missed"]
+    assert [(m["date"], m["side"]) for m in missed] == [(D2, "sell"), (D2, "buy")]
+
+
+def test_missed_ignores_the_run_date_and_session_filters(database, cycles):
+    mark(day=D1, outcome="success", strength="ideal")
+    cycles.append({**cycle(1, 100, mode="paper"), "date": D1})
+    detail = svc.strategy_detail(USER, CAT, STRAT, {"session_types": ["real"]})
+    assert detail["trades"]["rows"] == [] and detail["trades"]["missed"] == []   # the paper trade on D1 still counts as taken

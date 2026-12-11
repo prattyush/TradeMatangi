@@ -26,6 +26,20 @@ const entries: any[] = params.get("empty") === "1" ? [] : [
     trades: { trades: 0, wins: 0, win_pct: null, net_pnl: 0, mean_r: null, r_measured: 0, last_run_date: null, spark: [], drift: { last: null, prior: null, direction: null } } },
 ];
 const addable = [{ category: "Range", strategy: "Fade the edge", readiness: ready(8, 1) }, { category: "Gap", strategy: "Gap fill", readiness: ready(21, 3) }];
+// The Deep Dive behind "Opening range": four marked days (an ideal and an average success, a poor success, a failure), each with marks.
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const weekdays: string[] = [];
+for (let back = 1; weekdays.length < 4; back += 1) { const d = new Date(); d.setDate(d.getDate() - back); if (![0, 6].includes(d.getDay())) weekdays.push(iso(d)); }
+const base = Date.parse("2026-10-16T09:15:00Z") / 1000;
+const candles = Array.from({ length: 80 }, (_, i) => ({ time: base + i * 180, open: 100 + i, high: 104 + i, low: 97 + i, close: 101 + i }));
+const mark = (id: string, type: string, instrument: string) => ({ id, time: base + 600, price: 24000, type, instrument, strategy_name: "Opening range", category: "Breakout", text: "" });
+const setup = (date: string, extra: any) => ({ category: "Breakout", strategy: "Opening range", symbol: "NIFTY", date, side: "buy", setup_no: 1, strike_ce: null, strike_pe: null, strike_mode: null,
+  interval_minutes: 3, annotations: [mark("m1", "entry", "underlying"), mark("m2", "exit", "underlying")], outcome: null, tag_values: { t1: true }, notes: "", created_at: "", updated_at: "", missing: [], complete: true, ...extra });
+const diveSetups = [setup(weekdays[0], { outcome: "success", strength: "ideal" }), setup(weekdays[1], { outcome: "success", strength: "average" }), setup(weekdays[2], { outcome: "success", strength: "poor" }), setup(weekdays[3], { outcome: "failed" })];
+const diveStats = { days: 4, setups: 4, success: 3, failed: 1, with_outcome: 4, success_pct: 75, strength: { ideal: 1, average: 1, poor: 1, ungraded: 0 },
+  risk_ratio: { median: 1.5, mean: 1.4, expected_r: 0.4, break_even: 0.33 }, tags: [{ tag_id: "t1", name: "Second leg", valid: 3, not_valid: 1, marked: 4, pct: 75 }] };
+w.noteSaves = [] as any[];
+const savedNotes: Record<string, string> = { notes_enter: "Opening range break with volume", notes_thesis_failed: "", notes_add: "", notes_trim: "" };
 const original = window.fetch.bind(window);
 window.fetch = async (input: any, options: any = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url, location.origin);
@@ -50,9 +64,31 @@ window.fetch = async (input: any, options: any = {}) => {
   }
   if (url.pathname === "/api/playbook/strategy") {
     const e = entries.find((x) => x.strategy === url.searchParams.get("strategy"))!;
-    return json({ category: e.category, strategy: e.strategy, entry: e, in_playbook: true, readiness: e.readiness, deep_dive: { all: {}, buy: {}, sell: {}, setups: [], tags: [] },
-      trades: { headline: e.trades, rows: [], matrix: { matched: 0, expected_only: 0, actual_only: 0 }, by_run_date: [] }, report: null, risk: {}, filters: {} });
+    const opening = e.strategy === "Opening range";
+    return json({ category: e.category, strategy: e.strategy, entry: { ...e, ...(opening ? savedNotes : {}) }, in_playbook: true, readiness: e.readiness,
+      deep_dive: opening ? { all: diveStats, buy: diveStats, sell: diveStats, setups: diveSetups.map(({ date, symbol, side, outcome, strength }) => ({ date, symbol, side, outcome, strength })), tags: diveStats.tags }
+        : { all: { success: 0, failed: 0, with_outcome: 0, success_pct: null, strength: { ideal: 0, average: 0, poor: 0, ungraded: 0 }, tags: [] }, buy: {}, sell: {}, setups: [], tags: [] },
+      trades: { headline: e.trades, rows: [], buckets: {}, by_run_date: [], missed: [] }, report: null, risk: {}, filters: {} });
   }
+  if (url.pathname === "/api/playbook/notes" && method === "POST") {
+    const body = JSON.parse(options.body); w.noteSaves.push(body);
+    if (params.get("notefail") === "1") return json({ detail: "Could not save" }, 500);
+    for (const k of Object.keys(savedNotes)) if (k in body) savedNotes[k] = body[k];
+    return json({ ...notes, ...savedNotes });
+  }
+  if (url.pathname === "/api/deep-dive/dive") return json({ owner_id: "owner", can_edit: true, category: "Breakout", strategy: "Opening range", setups: diveSetups, tags: [{ tag_id: "t1", name: "Second leg", status: "active", sort_order: 0, created_at: "", archived_at: null }], incomplete_days: 0, unmarked_total: 0 });
+  const q = Object.fromEntries(url.searchParams.entries());
+  if (url.pathname === "/api/pattern/ohlc/equity") return json({ symbol: q.symbol, candles });
+  if (url.pathname === "/api/pattern/ohlc/options") return json({ symbol: q.symbol, strike: Number(q.strike), candles });
+  if (url.pathname === "/api/data/price-at") return json({ symbol: q.symbol, date: q.date, time: q.time, price: 24512 });
+  if (url.pathname === "/api/data/options/find-strike-by-price") return json({ strike: q.right === "CE" ? 24600 : 24400, price: 70, symbol: q.symbol, date: q.date });
+  if (url.pathname === "/api/data/expiry") return json({ symbol: q.symbol, date: q.date, expiry: "2026-10-20" });
+  if (url.pathname === "/api/data/historical") return json({ symbol: q.symbol, dates: [], candles: candles.map((c) => ({ ...c, time: c.time - 86400 })) });
+  if (url.pathname === "/api/data/pre-session") return json({ candles });
+  if (url.pathname === "/api/data/options-historical") return json({ candles });
+  if (url.pathname === "/api/data/symbols") return json({ symbols: [{ symbol: "NIFTY", chart_type: "index" }] });
+  if (url.pathname === "/api/desktop/v1/chart-settings") return json({ settings: {} });
+  if (url.pathname.startsWith("/api/desktop/v1/drawings")) return json({ version: 1, drawings: [] });
   return json({});
 };
 createRoot(document.getElementById("test-root")!).render(

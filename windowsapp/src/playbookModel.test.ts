@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { DRIFT_GLYPH, daysSince, driftText, readiness, readinessText, sortAddable, sortCards, sparkPath, staleness, topStrip } from '../../shared/playbook/model'
+import { BUCKET_TEXT, BUCKETS, DRIFT_GLYPH, NOTE_CARDS, exampleCount, daysSince, driftText, readiness, readinessText, sortAddable, sortCards, sparkPath, staleness, topStrip } from '../../shared/playbook/model'
 import { createPlaybookSource, filterQuery } from '../../shared/playbook/source'
 import type { PlaybookCard, Readiness } from '../../shared/playbook/types'
 
@@ -122,5 +122,29 @@ describe('source', () => {
   it('treats an empty answer as an empty Playbook', async () => {
     const source = createPlaybookSource((async () => ({})) as never)
     expect(await source.overview()).toEqual({ entries: [], addable: [], totals: { strategies: 0, ready: 0, developing: 0 } })
+  })
+})
+
+describe('notes and the examples they are about', () => {
+  const setups = [
+    { outcome: 'success', strength: 'ideal' }, { outcome: 'success', strength: 'average' }, { outcome: 'success', strength: 'poor' },
+    { outcome: 'success', strength: null }, { outcome: 'failed' }, { outcome: null },
+  ]
+
+  it('has the four notes in the owner\'s order, each on its own examples', () => {
+    expect(NOTE_CARDS.map(c => c.field)).toEqual(['notes_enter', 'notes_thesis_failed', 'notes_add', 'notes_trim'])
+    expect(NOTE_CARDS.map(c => c.title)).toEqual(['When to enter', 'Where the thesis failed', 'Where to add', 'Where to trim'])
+    expect(NOTE_CARDS.map(c => exampleCount(setups, c.outcome))).toEqual([4, 1, 1, 2])
+  })
+
+  it('says the number in the singular or the plural', () => {
+    expect(NOTE_CARDS.every(c => c.one && c.examples && c.one !== c.examples)).toBe(true)
+  })
+
+  it('explains every bucket of expected against actual', () => {
+    expect(BUCKETS).toEqual(['matched', 'misjudged', 'unexpected', 'unlabelled'])
+    for (const name of BUCKETS) expect(BUCKET_TEXT[name].label).toBeTruthy()
+    expect(BUCKET_TEXT.misjudged.feeds).toBe('Where the thesis failed')
+    expect(BUCKET_TEXT.unexpected.feeds).toBe('When to enter')
   })
 })

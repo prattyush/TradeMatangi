@@ -25,9 +25,9 @@ const isTyping = (target: EventTarget | null) => target instanceof HTMLElement &
  * strategy, its outcome, entry and exit times and notes. Filters narrow what Previous and Next walk through (side, symbol, outcome,
  * and one tag's value); the percentages always stay those of the whole strategy. Nothing here can change or save anything.
  */
-export default function DeepDiveView({ dive }: { dive: Dive }) {
+export default function DeepDiveView({ dive, initialFilters }: { dive: Dive; /** Where the filters start (the Playbook opens it on one kind of example); the user can change them. */ initialFilters?: Partial<ViewFilters> }) {
   const { settings, Chart } = useDeepDiveHost()
-  const [filters, setFilters] = useState<ViewFilters>(NO_VIEW_FILTERS)
+  const [filters, setFilters] = useState<ViewFilters>({ ...NO_VIEW_FILTERS, ...initialFilters })
   const [index, setIndex] = useState(0)
   const [statsSide, setStatsSide] = useState<Side | 'all'>('all')
   const tags = useMemo(() => activeTags(dive.tags), [dive.tags])

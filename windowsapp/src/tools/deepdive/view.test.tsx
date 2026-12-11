@@ -48,6 +48,8 @@ describe('View filters', () => {
     expect(outcome('average')).toEqual([])
     expect(outcome('failed')).toEqual(['2026-10-06|NIFTY|buy|2'])
     expect(outcome('open')).toEqual(['2026-10-08|BSESEN|buy'])
+    // Average or poor (the Playbook's "Where to trim" examples): poor here, and an average would join it.
+    expect(outcome('average_poor')).toEqual(['2026-10-07|NIFTY|sell'])
   })
 
   it('filters by one tag being valid, not valid or not marked', () => {

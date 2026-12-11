@@ -1,4 +1,5 @@
-import type { Addable, Drift, PlaybookCard, Readiness } from './types'
+import { matchesOutcome, type ViewOutcome } from '../deepdive/model'
+import type { Addable, Bucket, Drift, NoteField, PlaybookCard, Readiness } from './types'
 
 /** A strategy is Ready with this many examples that have an outcome ... */
 export const MIN_EXAMPLES = 20
@@ -111,3 +112,42 @@ export function sparkPath(values: (number | null)[], width: number, height: numb
   })
   return { path, zeroY: lo < 0 && hi > 0 ? Math.round(y(0) * 10) / 10 : null, last }
 }
+
+// ── The four notes, each paired with the Deep Dive examples it is about ───────────────────────────────────────────────────
+
+export interface NoteCard {
+  field: NoteField
+  title: string
+  /** What to write here (the placeholder and the help line). */
+  prompt: string
+  /** The Deep Dive examples that go with the note: the filter the examples view opens on. */
+  outcome: ViewOutcome
+  examples: string
+  /** The same, for exactly one. */
+  one: string
+}
+
+export const NOTE_CARDS: readonly NoteCard[] = [
+  { field: 'notes_enter', title: 'When to enter', outcome: 'success', examples: 'examples that worked', one: 'example that worked',
+    prompt: 'What must be true before you enter? The conditions, the trigger, the time of day.' },
+  { field: 'notes_thesis_failed', title: 'Where the thesis failed', outcome: 'failed', examples: 'failed examples', one: 'failed example',
+    prompt: 'Where did the idea stop being right, and where would an early exit in a loss have saved you?' },
+  { field: 'notes_add', title: 'Where to add', outcome: 'ideal', examples: 'ideal examples', one: 'ideal example',
+    prompt: 'What does a great occurrence look like, the kind you would add size to?' },
+  { field: 'notes_trim', title: 'Where to trim', outcome: 'average_poor', examples: 'average and poor examples', one: 'average or poor example',
+    prompt: 'What does an average or poor occurrence look like, where you take some or all off?' },
+]
+
+/** How many of a strategy's examples a note card is about. */
+export const exampleCount = (setups: readonly { outcome?: string | null; strength?: string | null }[], outcome: ViewOutcome): number =>
+  setups.filter(s => matchesOutcome(s as never, outcome)).length
+
+// ── Expected against actual (the buckets) ────────────────────────────────────────────────────────────────────────────────
+
+export const BUCKET_TEXT: Record<Bucket, { label: string; help: string; feeds: string }> = {
+  matched: { label: 'Matched', help: 'You expected this strategy and it was this strategy: how well you execute it.', feeds: 'Where to add, Where to trim' },
+  misjudged: { label: 'Misjudged', help: 'You expected this strategy but it turned out to be another one: the thesis was called wrong.', feeds: 'Where the thesis failed' },
+  unexpected: { label: 'Unexpected', help: 'It was this strategy but you expected another: a setup you did not recognise or planned wrongly.', feeds: 'When to enter' },
+  unlabelled: { label: 'Not fully labelled', help: 'The other side (expected or actual) has no strategy yet, so nothing can be said.', feeds: '' },
+}
+export const BUCKETS: readonly Bucket[] = ['matched', 'misjudged', 'unexpected', 'unlabelled']

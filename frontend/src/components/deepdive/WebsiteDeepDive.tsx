@@ -18,11 +18,12 @@ const lookup: StrikeLookup = {
   findStrikeByPrice: (symbol, date, expiry, right, maxPrice, referenceTime) => api.findStrikeByPrice(symbol, date, expiry, right, maxPrice, referenceTime, 'replay', 'minute'),
 }
 
-function Page({ headerSlot = null, compare = false }: { headerSlot?: HTMLElement | null; compare?: boolean }) {
+/** What the Deep Dive screens need from the website: its API, names, strikes, settings and the chart of the renderer Analysis & Patterns uses. */
+export function useWebsiteDeepDiveHost(headerSlot: HTMLElement | null = null): DeepDiveHost {
   const env = useAnalysisEnvironment()
   const renderer = useAnalysisChartRenderer()
   const mode = loadMaxPriceMode(), ceCap = loadMaxPriceThresholdCE(), peCap = loadMaxPriceThresholdPE(), historicalDays = loadHistoricalDays()
-  const host = useMemo<DeepDiveHost>(() => ({
+  return useMemo<DeepDiveHost>(() => ({
     api: deepDiveApi,
     names: {
       categories: async () => (await api.patternListCategories()).categories,
@@ -37,6 +38,10 @@ function Page({ headerSlot = null, compare = false }: { headerSlot?: HTMLElement
     Chart: (renderer === 'kline' && env.charts?.AnalysisChart ? env.charts.AnalysisChart : DeepDiveLightChart) as DeepDiveHost['Chart'] & ((props: DiveChartProps) => unknown),
     headerSlot,
   }), [renderer, env.charts, mode, ceCap, peCap, historicalDays, headerSlot])
+}
+
+function Page({ headerSlot = null, compare = false }: { headerSlot?: HTMLElement | null; compare?: boolean }) {
+  const host = useWebsiteDeepDiveHost(headerSlot)
   return <div className="dd-web">{compare ? <Compare host={host} /> : <DeepDive host={host} />}</div>
 }
 

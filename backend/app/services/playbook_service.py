@@ -206,17 +206,39 @@ def _mean(values: list[float]) -> Optional[float]:
     return round(sum(values) / len(values), 3) if values else None
 
 
+BUCKETS = ("matched", "misjudged", "unexpected", "unlabelled")
+
+
+def bucket_of(how: str, expected: dict, actual: dict) -> str:
+    """How a trade of this strategy relates to what the trader expected.
+
+    matched      expected and actual are both this strategy: how well it is executed;
+    misjudged    expected this strategy, it turned out another one: the thesis was called wrong;
+    unexpected   it was this strategy, another one was expected: a setup not recognised or planned wrongly;
+    unlabelled   the other side has no strategy yet (the trade is not fully labelled), so nothing can be said.
+    """
+    if how == "both":
+        return "matched"
+    other = actual if how == "expected" else expected
+    if not other.get("strategy"):
+        return "unlabelled"
+    return "misjudged" if how == "expected" else "unexpected"
+
+
 def trade_row(cycle: dict, how: str) -> dict:
+    from app.services.traded_patterns_service import setup_side
     risk = cycle.get("risk") or {}
     label = cycle.get("label") or {}
+    expected = {"category": label.get("expected_category"), "strategy": label.get("expected_strategy")}
+    actual = {"category": label.get("actual_category"), "strategy": label.get("actual_strategy")}
     return {
         "cycle_id": cycle["cycle_id"], "session_id": cycle["session_id"], "round_trip_index": cycle.get("index"),
         "date": cycle["date"], "run_date": run_date(cycle), "mode": cycle["mode"], "practice": bool(cycle.get("practice")),
         "symbol": cycle["symbol"], "right": cycle.get("right"), "direction": cycle["direction"], "state": cycle["state"],
         "entry_time": cycle["entry_time"], "exit_time": cycle.get("exit_time"),
         "net_pnl": cycle["net_pnl"], "pnl_pct": cycle.get("pnl_pct"), "matched_as": how,
-        "expected": {"category": label.get("expected_category"), "strategy": label.get("expected_strategy")},
-        "actual": {"category": label.get("actual_category"), "strategy": label.get("actual_strategy")},
+        "side": setup_side(cycle.get("right"), "BUY" if cycle["direction"] == "LONG" else "SELL"),
+        "expected": expected, "actual": actual, "bucket": bucket_of(how, expected, actual),
         "r": _r_of(cycle), "risk": risk or None,
     }
 
@@ -366,12 +388,24 @@ def _series_by_run_date(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _matrix(rows: list[dict], category: str, strategy: str) -> dict:
-    """Expected against actual for the trades that name this strategy on either side."""
-    counts = {"both": 0, "expected_only": 0, "actual_only": 0}
-    for row in rows:
-        counts["expected_only" if row["matched_as"] == "expected" else "actual_only" if row["matched_as"] == "actual" else "both"] += 1
-    return {"matched": counts["both"], "expected_only": counts["expected_only"], "actual_only": counts["actual_only"]}
+def _buckets(rows: list[dict]) -> dict:
+    """Trades, wins, win %, net P&L and mean R per bucket (all four always present), so the cost of misjudging shows."""
+    out = {}
+    for name in BUCKETS:
+        items = [r for r in rows if r["bucket"] == name and r["state"] == "closed"]
+        wins = sum(1 for r in items if r["net_pnl"] > 0)
+        rs = [r["r"] for r in items if r["r"] is not None]
+        out[name] = {"trades": len(items), "wins": wins, "win_pct": round(100 * wins / len(items), 1) if items else None,
+                     "net_pnl": round(sum(r["net_pnl"] for r in items), 2), "mean_r": _mean(rs), "r_measured": len(rs)}
+    return out
+
+
+def missed_setups(setups: list[dict], traded: set[tuple]) -> list[dict]:
+    """Deep Dive examples that worked (a success of any grade) on a day, symbol and side where no trade of this strategy was taken."""
+    rows = [{"date": s["date"], "symbol": s["symbol"], "side": s["side"], "setup_no": s.get("setup_no", 1), "outcome": s["outcome"],
+             "strength": s.get("strength"), "risk_ratio": s.get("risk_ratio")}
+            for s in setups if s.get("outcome") == "success" and (s["date"], s["symbol"], s["side"]) not in traded]
+    return sorted(rows, key=lambda r: (r["date"], r["symbol"], r["side"], r["setup_no"]), reverse=True)
 
 
 def strategy_detail(user_id: str, category: str, strategy: str, filters: Optional[dict] = None) -> dict:
@@ -393,6 +427,10 @@ def strategy_detail(user_id: str, category: str, strategy: str, filters: Optiona
         cycles = [c for c in cycles if setup_side(c.get("right"), "BUY" if c["direction"] == "LONG" else "SELL") == filters["side"]]
     rows = [trade_row(c, matched_as(c, category, strategy)) for c in cycles]
     rows.sort(key=lambda r: (r["run_date"] or "", r["entry_time"]), reverse=True)
+    # "Missed" is read against every trade of the strategy (practice as chosen) whatever the run-date and session filters, since a day
+    # marked in the Deep Dive has no run date: a trade taken any time on that day and symbol, on that side, means it was not missed.
+    everything = _cycles_cached(user_id, {"include_practice": filters.get("include_practice", True)})
+    traded = {(r["date"], r["symbol"], r["side"]) for r in (trade_row(c, "both") for c in everything if matched_as(c, category, strategy))}
     return {
         "category": category, "strategy": strategy, "entry": entry, "in_playbook": bool(entry and not entry["retired"]),
         "readiness": readiness(*_outcome_counts({"setups": setups})),
@@ -402,8 +440,8 @@ def strategy_detail(user_id: str, category: str, strategy: str, filters: Optiona
                        for s in setups],
             "tags": [t for t in tags if t["status"] == "active"],
         },
-        "trades": {"headline": _trade_headline(rows), "rows": rows, "matrix": _matrix(rows, category, strategy),
-                   "by_run_date": _series_by_run_date(rows)},
+        "trades": {"headline": _trade_headline(rows), "rows": rows, "buckets": _buckets(rows),
+                   "by_run_date": _series_by_run_date(rows), "missed": missed_setups(setups, traded)},
         "report": cached_report(cycles) if cycles else None,
         "risk": risk_summary(cycles),
         "filters": {k: v for k, v in filters.items() if v not in (None, "")},
