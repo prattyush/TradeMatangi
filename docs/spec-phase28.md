@@ -1,3 +1,54 @@
+### Risk Reward Measurement
+
+Can you add support for each trade taken the first stoploss mentioned by user when entering the trade, let say while using Use As SL.
+Or if added later, just take risks as the first stoploss added.
+
+Now, if the user exits the trade in profit, measure what is the R:R against that first stoploss. Take the average profit if multiple exits and also max profitable exit and worst profitable exit and R:R of 3 of them. Record it per round trip trade. Store it.
+
+What about multiple entries ?
+First entry stoploss counts and while exiting (average, best and worst exit) R:R.
+
+The idea is to show the stats to user and also force them to rethink about stoploss and exit points. If the user is entering multiple times and exiting at early profit prices but just too wide stoploss intially, it means usesr has a risk of price movement and psychologiccal issue if they cannot follow the stoploss. And exit at a larger loss than intially set. So, that is a potential issue even if user exits at a profit. 
+
+
+Add stats for the risk reward in stats section, also show this at each label trades, or wallkthrough and when from your trades in pattern library or below requirement of playbook.
+
+We can also consider better ways to calculate R:R, like what if user shifts stoploss to bigger gap, how to show that, and also show stats for those cases and whether they are resulting in Profit or losses in overall cases.
+
+Open to suggestions.
+
+### Playbook
+
+This is probably the most important requirement for a trader. This section will be separate like Analysis and Structure and Pattern Library. Though it will take data from all of them.
+
+What is a Playbook ?
+
+A playbook is a list of strategies that a trader has researched and they know end of end of when you use that strategy in trading, when to exit, when to enter, how much to risk etc etc. Essentially it is an arrow in the quiver of the trader.
+
+What it should have ?
+1. A collection of strategies, with few required details regarding each strategy as listed below.
+2. Each strategy would be having a name, same one as present while labelling or adding in deep dive etc.
+3. Each strategy listed in this playbook, should have a deep dive present for it. With at least 20 examples and at least 10% failed examples of that 20. So, at least 2 failed. If total exmaples is 30, then at least 3 failed. User should be able to see the deep dive charts with markers and aggregate stats for tags and browse lets say only ideal, or failed or etc.
+4. For all trades taken in that strategy, expected, details from stat for that strategy, all the stats for that strategy from the stats section.
+5. Notes section, or may be just description, with 4 sections, 
+  a) when to enter (Defined by variables and preconditions), like valid if in trend, or valid in first 1 hour.
+  b) Where the thesis Failed :- when to exit early in loss, first pullbacck, if pullback goes below signal bar,
+  c) Where to add :- how to know this particular occurence of the setup is a great one (with R:R highest as covered in deep dive).
+  d) Where to Trim :- When to know this particular occurence is an average of poor type.
+6. It should have the walkthrough and what-if section of all trades taken in that expected strategy and actual strategy. Basically, for expected strategy, what if will help to know how to improve maximum R:R or when to exit if got it wrong. For actual and if expected and actual are different, how to detect it early and if in opposite direction when to quickly fix it. A real, stepwise, paper and replay filter with dates can be present, to review latest usages. May be run-date makes sense for replay and stepwise rather than trade date.
+7. Essentially, breaking down a playbook into 3 sections:- 
+  a) Defining it (Deep Dive, Charts), 
+  b) Measuring Performance (Performance of Actual Trades taken), Actual Buy and sell in charts (walkthrough) 
+  c) Improving it (What Ifs).
+
+
+One thought while designing the UI for playbook, this is a place for user to review the strategy or setup itself, across days, so make it too date specific, I mean it should be easy to browse days like next prev style, rather than choosing everytime and going through it one at a time, like we have for walkthrough and what if in Analysis section.
+
+All stats and performance data for executed trades should be for run-date. In this section how a user performed at a particular date doesn't matter, it matters whether the user is improving for that setup, which is practiced in replay.
+
+Also, include the stats generated from Risk Reward Measurement Requirement above for each strategy.
+
+
 ### Trade Review
 
 The main intention of this requirement, to review specific trades, or behaviors to kind of mentally train. They may 3 months old, or yesterday. For example:- 
@@ -473,3 +524,18 @@ S26 Deep Dive setups backend and model, S27 Deep Dive setups UI, S28 Deep Dive V
 **Requirement as stated by the owner (2026-12-10):** "Can you add a setting in Guardrails for BAN Averaging with its 2 options (User selects one of them). If in settings it is enabled, it is enabled for all CE/PE for options, for equity anyways only 1 is there. If disabled it is default disabled, user can enable it per symbol (CE/PE) as it is right now." (It followed the question whether a BAN Averaging switched on once stays on: it stays on for that session, including a resume, but every new session started with it off.)
 **Decisions:** two new user settings, `guardrail_averaging_enabled` (default off) and `guardrail_averaging_mode` (`block` = refuse an add while in loss, the default; `cap` = trim the add to the first entry size). They are a **default for new sessions**, like every other guardrail setting: at create, with the setting on, BAN Averaging starts in that mode on CE and PE of an options session (the underlying holds no position and never gets it) or on the one chart of an equity session; with it off nothing changes and the per-chart **Guards ▾** dropdown works as before. With the setting on, the dropdown still shows it on and the Sprint 24 rule stays: a chart with a position open cannot be switched off or change mode, a flat chart can be turned off. A resume restores the session's own saved per-chart state (a chart the owner turned off stays off; the setting is not re-applied). Editing the setting does not change a running session. Applies to Replay, Stepwise, Paper and Real.
 **Built:** `user_settings_service` defaults; `GuardRailSettingsResponse` / `GuardRailSettingsUpdateRequest` (`mode` is `block` or `cap`, anything else is a 422); `routers/guardrails.py` (status, GET and POST settings; the desktop route reuses it, no allowlist change); `guardrail_service.seed_chart_averaging` called from `initialize_guardrails`; `SimulationSession.guardrail_averaging_enabled/mode`; `create_session` saves the session again when charts were started on (its first save runs before the guardrails are applied, so a resume before any other write would have lost them). UI: website `SettingsModal.tsx` (a **BAN AVERAGING** block: Enabled and two radios), `api.ts`; Windows app `GuardrailSettings.tsx` (a **BAN Averaging** card with the switch and a two-choice mode select). The Windows app needs a rebuild. The phone has no Guardrail settings. **Tests:** `backend/tests/test_guardrail_averaging_setting.py` (23), `windowsapp/src/guardrailSettings.test.ts`, `settingsUi.test.tsx`. **Not built:** a Playwright spec for the website Settings block; applying a changed setting to a running session. Acceptance: section AB of `docs/phase28-manual-acceptance.md`.
+
+---
+
+## Risk Reward Measurement and Playbook: decisions (owner, 2026-12-11; Sprints 39 to 48 planned, nothing built yet)
+
+Plan: `~/.claude/plans/` (session plan); these are Phase 28 sprints, not a new phase. Requirement text is at the top of this file.
+
+**Owner decisions**
+- **Playbook gate:** a strategy is added by the user at any time. A **Ready / Developing** badge shows progress to the rule: `with_outcome >= 20` and `failed >= ceil(10% x with_outcome)` (20 gives 2, 30 gives 3). Nothing is blocked.
+- **R:R baseline:** risk is the first entry's distance to the first stoploss. Reward is measured from the **first entry** (Plan R:R: average, best and worst profitable exit). **Realized R** (trade P&L / initial risk) is shown beside it, so averaging and added size are visible.
+- **Storage:** an append-only **SL log** (`StopLossLog`) records the first SL and every change; R:R, widening and stop-breach numbers are derived from it when read. Edits overwrite the price today, so only trades after S39 have a full history; older trades get R:R only where an entry SL ("Use as SL", `entry_sl_price` / `initial_stop`) exists.
+- **Playbook notes** (four sections, the owner's item 5): When to enter, Where the thesis failed, Where to add, Where to trim; each paired with the matching Deep Dive outcomes.
+- **Hosts:** website, webapp and Windows app first (Windows: its own main tab). Phone deferred (S48, optional): it has no Patterns or Deep Dive screens today.
+
+**Sprints:** S39 SL log (**real-trading order path, dev only until the owner's replay, paper, real try**) / S40 R:R in cycles and `RoundTripOut` / S41 Stats Risk view / S42 R:R in Label Trades, Walkthrough, day card and From your trades / S43 Playbook backend (`PlaybookEntries`, `/api/playbook`) / S44 Quiver home, icon, website and webapp / S45 strategy page, Define / S46 Measure and Improve (run-date stats, Walkthrough and What-If day browsing, Leaks, Drill this) / S47 Windows app / S48 phone (optional). Acceptance sections: AC (R:R), AD (Playbook).
