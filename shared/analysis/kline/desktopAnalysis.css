@@ -114,6 +114,8 @@
 }
 .analysis-navigation-message { position: absolute; top: 42px; right: 12px; margin: 0; padding: 8px; background: #24334c; z-index: 3100; font-size: 12px; }
 .desktop-analysis-chart header { display: flex; align-items: center; gap: 6px; }
+/* The Windows app's global `header { overflow-x: auto }` also makes the header scroll vertically, which clipped the Indicators (ƒx) popover that hangs below it and showed a tiny scroll bar instead. The title already shrinks with an ellipsis, so the header never needs to scroll. */
+.desktop-analysis-chart header { overflow: visible; }
 .desktop-analysis-chart header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop-analysis-chart header button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .desktop-analysis-chart > small { position: absolute; bottom: 2px; left: 6px; background: #10131a; pointer-events: none; }

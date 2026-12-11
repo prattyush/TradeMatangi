@@ -89,20 +89,34 @@ function deepDive(path: string, method: string, body: any, query: Record<string,
 w.tradedSaves = [] as any[];
 w.strikeFinds = [] as any[];
 const tradeBase = Date.parse("2026-10-16T09:00:00Z") / 1000;
-const tradedSummary = [
-  { category: "Breakout", strategy: "Opening range", trades: 2, expected: 1, actual: 1, last_date: "2026-10-16", sessions: 2 },
-  { category: "Reversal", strategy: "Double top", trades: 1, expected: 1, actual: 0, last_date: "2026-10-09", sessions: 1 },
-];
 const tradedTrade = (index: number, extra: any) => ({
   session_id: "s" + index, round_trip_index: index, date: "2026-10-16", symbol: "NIFTY", session_type: "paper", instrument_type: "options",
   right: "CE", strike: 24500, expiry: "2026-10-20", action: "BUY", side: "buy", state: "closed", pnl: 1950, pnl_pct: 1.9,
   entry: { time: tradeBase + 21 * 60 + 5, price: 100, quantity: 65 }, exit: { time: tradeBase + 48 * 60, price: 130, quantity: 65 },
   expected: { category: "Breakout", strategy: "Opening range" }, actual: { category: "", strategy: "" }, matched_as: "expected", ...extra,
 });
-const tradedList = { category: "Breakout", strategy: "Opening range", total: 2, truncated: false, unavailable: 0, trades: [
+const tradedTrades = [
   tradedTrade(1, {}),
   tradedTrade(2, { right: "PE", strike: 24400, action: "SELL", side: "buy", pnl: -300, matched_as: "actual", entry: { time: tradeBase + 100 * 60, price: 90, quantity: 65 }, exit: { time: tradeBase + 130 * 60, price: 96, quantity: 65 } }),
-] };
+];
+// ?tradedmore=1: two more trades of other days and kinds of session (a real one labelled both ways, a Replay one) for ordering and modes.
+if (params.get("tradedmore") === "1") tradedTrades.push(
+  tradedTrade(3, { date: "2026-10-15", session_type: "real", matched_as: "both", pnl: 400, risk: { has_stop: true, rr_avg: 1.5, realized_r: 1.2, first_sl: 90, first_entry_price: 100 } }),
+  tradedTrade(4, { date: "2026-10-14", session_type: "sim", matched_as: "expected", pnl: -100, strike: 24300, entry: { time: tradeBase + 10 * 60, price: 80, quantity: 65 }, exit: { time: tradeBase + 25 * 60, price: 78, quantity: 65 } }),
+);
+const doubleTop = tradedTrade(9, { date: "2026-10-09", session_type: "stepwise", expected: { category: "Reversal", strategy: "Double top" } });
+w.tradedRequests = [] as any[];
+const typesOf = (query: Record<string, string>) => (query.session_types ? query.session_types.split(",") : null);
+const keep = (list: any[], query: Record<string, string>) => { const types = typesOf(query); return types ? list.filter((t) => types.includes(t.session_type)) : list; };
+const summaryOf = (name: string, category: string, list: any[]) => ({ category, strategy: name, trades: list.length, expected: list.filter((t) => t.matched_as !== "actual").length, actual: list.filter((t) => t.matched_as !== "expected").length,
+  last_date: list.map((t) => t.date).sort().pop(), sessions: new Set(list.map((t) => t.session_id)).size });
+const tradedSummaryFor = (query: Record<string, string>) => [summaryOf("Opening range", "Breakout", keep(tradedTrades, query)), summaryOf("Double top", "Reversal", keep([doubleTop], query))].filter((r) => r.trades > 0);
+const tradedListFor = (query: Record<string, string>) => {
+  const trades = keep(tradedTrades, query);
+  const limit = Number(query.limit || 50);
+  const cut = params.get("truncated") === "1" && limit < 200 ? trades.slice(0, 2) : trades; // ?truncated=1: only the first two come back until "Show more"
+  return { category: "Breakout", strategy: "Opening range", total: trades.length, truncated: cut.length < trades.length, unavailable: 0, trades: cut };
+};
 const savedTradedChart = { chart_id: "chart-9", user_id: "owner", symbol: "NIFTY", date: "2026-10-16", instrument_type: "options", right: "CE", strike: 24500,
   notes: "", interval_minutes: 3, top_patterns: {}, risk_reward_ratios: {}, created_at: "", updated_at: "", can_delete: true,
   annotations: [{ id: "m1", time: tradeBase + 21 * 60, price: 100, type: "entry", instrument: "CE", strategy_name: "Opening range", category: "Breakout", text: "" }] };
@@ -175,8 +189,8 @@ window.fetch = async (input: any, options: any = {}) => {
   try {
     if (path.startsWith("/api/deep-dive/practice/")) { const out = practice(path.replace("/api/deep-dive/", ""), body, query); return out instanceof Response ? out : json(out); }
     if (path.startsWith("/api/deep-dive/")) return json(deepDive(path.replace("/api/deep-dive/", ""), method, body, query));
-    if (path === "/api/pattern/traded/summary") return json({ strategies: tradedSummary });
-    if (path === "/api/pattern/traded") return json(tradedList);
+    if (path === "/api/pattern/traded/summary") { w.tradedRequests.push({ path, query }); return json({ strategies: tradedSummaryFor(query) }); }
+    if (path === "/api/pattern/traded") { w.tradedRequests.push({ path, query }); return json(tradedListFor(query)); }
     if (path === "/api/pattern/traded/save") { w.tradedSaves.push(body); return json({ chart_id: "chart-9", merged: w.tradedSaves.length > 1, added: 2 }); }
     if (path === "/api/pattern/chart/chart-9") return json(savedTradedChart);
     if (path === "/api/pattern/strategies") return json({ strategies: ["Opening range"] });

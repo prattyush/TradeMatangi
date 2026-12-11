@@ -353,19 +353,21 @@ async def _traded(fn, *args, **kwargs):
 
 @router.get("/traded/summary")
 async def traded_summary(start_date: Optional[str] = Query(None), end_date: Optional[str] = Query(None),
+                         session_types: Optional[str] = Query(None, description="Comma list of real, paper, stepwise, sim (Replay); none = all"),
                          user_id: str = Depends(get_request_user_id)):
     """Every strategy the user has labelled a trade with (expected or actual): counts and the last day. Reads labels only."""
     from app.services import traded_patterns_service
-    return {"strategies": await _traded(traded_patterns_service.summary, user_id, start_date, end_date)}
+    return {"strategies": await _traded(traded_patterns_service.summary, user_id, start_date, end_date, session_types)}
 
 
 @router.get("/traded")
 async def traded_trades(category: str = Query(...), strategy: str = Query(...), start_date: Optional[str] = Query(None),
                         end_date: Optional[str] = Query(None), limit: int = Query(50, ge=1, le=200),
+                        session_types: Optional[str] = Query(None, description="Comma list of real, paper, stepwise, sim (Replay); none = all"),
                         user_id: str = Depends(get_request_user_id)):
     """The user's trades labelled with one strategy, newest first, each with its entry and exit."""
     from app.services import traded_patterns_service
-    return await _traded(traded_patterns_service.list_traded, user_id, category, strategy, start_date, end_date, limit)
+    return await _traded(traded_patterns_service.list_traded, user_id, category, strategy, start_date, end_date, limit, session_types)
 
 
 @router.post("/traded/save")

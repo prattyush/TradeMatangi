@@ -13,6 +13,26 @@ export const MARKER_COLORS: Record<string, { color: string; shape: 'arrowUp' | '
 /** The colour of a mark that is an actual order, not a marked pattern. */
 export const TRADED_MARK_COLOR = '#d29922'
 
+/**
+ * Where a mark of a real order (`source: 'traded'`) is drawn: at the price it was filled, not on the bar's low or high. A BUY's arrow
+ * sits below that price and points up at it, a SELL's sits above and points down at it. Both chart renderers use this.
+ */
+export function tradedPlacement(mark: Pick<PatternAnnotation, 'action' | 'type' | 'price' | 'text'>) {
+  const buy = mark.action === 'BUY'
+  return { price: mark.price, position: buy ? 'belowBar' as const : 'aboveBar' as const, shape: buy ? 'arrowUp' as const : 'arrowDown' as const, color: TRADED_MARK_COLOR, text: mark.text || `${mark.action ?? mark.type}` }
+}
+
+/** The line from a trade's entry fill to its exit fill, for each trade whose marks include both (`traded:<session>:<index>:entry|exit`). */
+export function tradedSegments(marks: readonly Pick<PatternAnnotation, 'id' | 'time' | 'price' | 'type' | 'source'>[]): Array<{ id: string; from: { time: number; price: number }; to: { time: number; price: number } }> {
+  const byTrade = new Map<string, { entry?: { time: number; price: number }; exit?: { time: number; price: number } }>()
+  for (const m of marks) {
+    if (m.source !== 'traded' || (m.type !== 'entry' && m.type !== 'exit')) continue
+    const trade = m.id.replace(/:(entry|exit)$/, '')
+    byTrade.set(trade, { ...byTrade.get(trade), [m.type]: { time: m.time, price: m.price } })
+  }
+  return [...byTrade].flatMap(([id, legs]) => (legs.entry && legs.exit ? [{ id, from: legs.entry, to: legs.exit }] : []))
+}
+
 export function markerKey(type: string, instrument: string) { return `${type}-${instrument}` }
 
 export function patternIdentity(ann: { strategy_name: string; category?: string }): string {

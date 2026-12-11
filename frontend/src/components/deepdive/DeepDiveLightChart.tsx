@@ -3,6 +3,7 @@ import { applyDefaultView } from '../chartViewport'
 import { createChart, type CandlestickData, type IChartApi, type ISeriesApi, type LineData, type Time } from 'lightweight-charts'
 import api, { type OHLCCandle } from '../../services/api'
 import { buildMarkers } from '../../../../shared/analysis/patternMarkers'
+import TradedPriceMarks from './TradedPriceMarks'
 import { useAnalysisEnvironment } from '../../../../shared/analysis/environment'
 import type { DiveChartProps } from '../../../../shared/deepdive/ui/host'
 import { LightweightChartTools, useLightweightTools } from '../analysis/LightweightChartTools'
@@ -134,7 +135,8 @@ export default function DeepDiveLightChart({ symbol, date, title, strike, right,
   }, [symbol, date, strike, right, expiry, interval, historicalDays, env.drawingRequest])
 
   useEffect(() => {
-    candleSeries.current?.setMarkers(buildMarkers(annotations, activeStrategy ?? null, activeCategory ?? null) as never)
+    // Marks of real orders (From your trades) are drawn by TradedPriceMarks at the price they were filled; the rest are series markers.
+    candleSeries.current?.setMarkers(buildMarkers(annotations.filter(a => a.source !== 'traded'), activeStrategy ?? null, activeCategory ?? null) as never)
   }, [annotations, activeStrategy, activeCategory, state.status])
 
   return <div className="dd-light" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
@@ -155,6 +157,9 @@ export default function DeepDiveLightChart({ symbol, date, title, strike, right,
       {state.status === 'ready' && state.empty && <span className="dd-light-note" role="status">No candles for this day.</span>}
       {state.status === 'error' && <span className="dd-light-error" role="alert">{state.message}</span>}
     </div>
-    <div ref={container} className="dd-light-canvas" style={{ flex: 1, minHeight: 0, cursor: (pickMode && !coarseView) || tools.state.mode !== 'none' ? 'crosshair' : 'default' }} />
+    <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: 0, display: 'flex' }}>
+      <div ref={container} className="dd-light-canvas" style={{ flex: 1, minHeight: 0, minWidth: 0, cursor: (pickMode && !coarseView) || tools.state.mode !== 'none' ? 'crosshair' : 'default' }} />
+      <TradedPriceMarks chartRef={chartRef} seriesRef={candleSeries} host={container} marks={annotations} interval={interval} version={`${state.status}:${rows.current.length}:${interval}`} />
+    </div>
   </div>
 }
