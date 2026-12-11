@@ -701,6 +701,7 @@ def behavior_groups(cycles):
 
 def report(cycles):
     from app.services.day_journey import journeys
+    from app.services.risk_reward_service import risk_summary
     closed = [c for c in cycles if c["state"] == "closed"]
     behavior = behavior_groups(cycles)
     peak = balance = drawdown = 0.0
@@ -805,6 +806,7 @@ def report(cycles):
             ),
         ),
         insights=insights[:5],
+        risk=risk_summary(cycles),
         distributions=[
             dict(
                 cycle_id=c["cycle_id"],
@@ -1131,7 +1133,8 @@ def load_cycles(user_id, **filters):
         if owner in owners:
             continue
         owners.add(owner)
-        for c in load_session_cycles(session):
+        from app.services.risk_reward_service import attach_risk
+        for c in attach_risk(session, load_session_cycles(session)):
             if session.get("trading_style")=="swing" and ((filters.get("start_date") and c["date"]<filters["start_date"]) or (filters.get("end_date") and c["date"]>filters["end_date"])):
                 continue
             c.update(shared=session.get("shared",False),owner_email=session.get("owner_email"))

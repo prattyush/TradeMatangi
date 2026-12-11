@@ -153,8 +153,9 @@ async def cycle_detail(
         from app.services.analysis_sharing import can_read
         if not can_read(session,user_id):
             return None
+        from app.services.risk_reward_service import attach_risk
         return next(
-            (c for c in svc.load_session_cycles(session) if c["cycle_id"] == cycle_id),
+            (c for c in attach_risk(session, svc.load_session_cycles(session)) if c["cycle_id"] == cycle_id),
             None,
         )
 
