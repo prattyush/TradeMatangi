@@ -45,6 +45,7 @@ import type { PracticeMode, PracticePlan } from '../../shared/practice/types'
 import { practiceStartConfig } from '../../shared/practice/startConfig'
 import { snapStartTime } from '../../shared/practice/model'
 import ChartStructures from './pages/ChartStructures'
+import Playbook from './pages/Playbook'
 import type { ChartVisibleRange, PaneType } from './components/Chart'
 import ChartContextMenu, { ContextMenuAction } from './components/ChartContextMenu'
 import SessionControls, { OptionsReadyConfig, START_STEPWISE_KEY, todayIST } from './components/SessionControls'
@@ -95,7 +96,7 @@ interface PaneConfig {
 type LayoutPreset = 1 | 2 | 3 | 4 | 5 | 6 | 7
 const INTERVAL_OPTIONS = [1, 2, 3, 5, 15, 30]
 let nextPaneId = 10
-type WorkspaceView = 'trading' | 'analysis' | 'patterns' | 'structures'
+type WorkspaceView = 'trading' | 'analysis' | 'patterns' | 'structures' | 'playbook'
 
 interface WorkspaceSnapshot {
   view?: WorkspaceView
@@ -379,6 +380,8 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   // Strategy Practice: the run whose review the Pattern Library's Practice tab should open (set by the Review button after Stop).
   const [practiceReviewId, setPracticeReviewId] = useState<string | null>(null)
   const [showChartStructures, setShowChartStructures] = useState(false)
+  // The Playbook (Phase 28): the researched strategies, a full page like the Pattern Library.
+  const [showPlaybook, setShowPlaybook] = useState(false)
   const [sessionControlsVisible, setSessionControlsVisible] = useState(true)
   const [addingSession, setAddingSession] = useState(false)
   const [addSessionSymbol, setAddSessionSymbol] = useState('NIFTY')
@@ -657,6 +660,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const resetWorkspaceToIdle = useCallback(() => {
     setShowPatternLibrary(false)
     setShowChartStructures(false)
+    setShowPlaybook(false)
     setShowAnalysis(false)
     setSessionControlsVisible(true)
     setLayoutPreset(2)
@@ -705,6 +709,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
         setShowBrowse(false) // a session is running: Trading, never hidden behind Browse
         if (saved.view === 'patterns') setShowPatternLibrary(true)
         if (saved.view === 'structures') setShowChartStructures(true)
+        if (saved.view === 'playbook') setShowPlaybook(true)
         if (saved.analysisOpen || saved.view === 'analysis') setShowAnalysis(true)
         if (typeof saved.sessionControlsVisible === 'boolean') {
           setSessionControlsVisible(saved.sessionControlsVisible)
@@ -744,7 +749,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       ? 'patterns'
       : showChartStructures
         ? 'structures'
-        : showAnalysis
+        : showPlaybook
+          ? 'playbook'
+          : showAnalysis
           ? 'analysis'
           : 'trading'
     const snapshot: WorkspaceSnapshot = {
@@ -765,7 +772,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       localStorage.setItem(`${workspaceStorageKey}:paper:${sim.sessionId}`, JSON.stringify(snapshot))
     }
   }, [
-    workspaceStorageKey, showPatternLibrary, showChartStructures, showAnalysis,
+    workspaceStorageKey, showPatternLibrary, showChartStructures, showPlaybook, showAnalysis,
     sim.sessionId, sim.sessionType, sim.sessionInstrumentType, panes, layoutPreset, activePaneId, maximizedPaneId,
     instrumentType, optionsReady, sessionControlsVisible, addingSession,
   ])
@@ -890,12 +897,12 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   }, [])
 
   useEffect(() => {
-    if (!showPatternLibrary && !showChartStructures) {
+    if (!showPatternLibrary && !showChartStructures && !showPlaybook) {
       measureChartArea()
       const raf = requestAnimationFrame(measureChartArea)
       return () => cancelAnimationFrame(raf)
     }
-  }, [showPatternLibrary, showChartStructures, measureChartArea])
+  }, [showPatternLibrary, showChartStructures, showPlaybook, measureChartArea])
 
   // ── Options ready: switch to 3-pane options default ─────────────────────────
   const handleOptionsReady = useCallback((cfg: OptionsReadyConfig | null) => {
@@ -2182,6 +2189,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     return <ChartStructures onClose={() => setShowChartStructures(false)} />
   }
 
+  if (showPlaybook) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', height: 'var(--app-height, 100vh)', overflow: 'hidden', background: '#0d1117' }}>
+        <Playbook onClose={() => setShowPlaybook(false)} />
+      </div>
+    )
+  }
+
   const renderLayout = () => {
     const gap = 4
     const maxH = chartPaneHeight(columnHeight, websiteChartRenderer, 1)
@@ -2478,6 +2493,8 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           label="Pattern Library — annotate and study trade setups" />
         <NavIconButton icon="structures" active={showChartStructures} onClick={() => setShowChartStructures(p => !p)}
           label="Chart Structures — browse daily market structure classifications" />
+        <NavIconButton icon="playbook" active={showPlaybook} onClick={() => setShowPlaybook(p => !p)}
+          label="Playbook — your researched strategies: define, measure, improve" />
         {/* Show/hide session controls — only when session is active */}
         {(sim.sessionState === 'running' || sim.sessionState === 'paused') && (
           <>

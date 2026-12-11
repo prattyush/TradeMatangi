@@ -1,0 +1,113 @@
+import type { Addable, Drift, PlaybookCard, Readiness } from './types'
+
+/** A strategy is Ready with this many examples that have an outcome ... */
+export const MIN_EXAMPLES = 20
+/** ... and at least this share (percent) of them failed. */
+export const MIN_FAILED_PERCENT = 10
+
+/**
+ * The twin of `playbook_service.readiness` (Python). Both are held to `readinessFixture.json`, so the badge on the screen and the
+ * server's answer agree figure for figure. `needed_failed` rounds up and never drops below the 20-example figure.
+ */
+export function readiness(withOutcome: number, failed: number): Readiness {
+  const examples = Math.max(Math.trunc(withOutcome) || 0, 0)
+  const failures = Math.max(Math.trunc(failed) || 0, 0)
+  const neededFailed = Math.ceil((Math.max(examples, MIN_EXAMPLES) * MIN_FAILED_PERCENT) / 100)
+  return {
+    ready: examples >= MIN_EXAMPLES && failures >= neededFailed, examples, failed: failures,
+    needed_examples: MIN_EXAMPLES, needed_failed: neededFailed,
+    more_examples: Math.max(MIN_EXAMPLES - examples, 0), more_failed: Math.max(neededFailed - failures, 0),
+  }
+}
+
+/** What a strategy still needs, in words: "Ready", or "2 more examples, 1 more failed". */
+export function readinessText(r: Readiness): string {
+  if (r.ready) return 'Ready'
+  const parts: string[] = []
+  if (r.more_examples) parts.push(`${r.more_examples} more example${r.more_examples === 1 ? '' : 's'}`)
+  if (r.more_failed) parts.push(`${r.more_failed} more failed`)
+  return parts.join(', ')
+}
+
+export const strategyKey = (category: string, strategy: string) => `${category}::${strategy}`
+export const strategyName = (category: string, strategy: string) => `${category} · ${strategy}`
+
+/** Whole days from an ISO date to `today` (both YYYY-MM-DD, taken as UTC calendar days); null when there is no date. */
+export function daysSince(date: string | null | undefined, today: string): number | null {
+  if (!date) return null
+  const ms = Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)
+  return Number.isFinite(ms) ? Math.max(Math.round(ms / 86_400_000), 0) : null
+}
+
+export type Staleness = 'fresh' | 'warm' | 'stale' | 'never'
+/** How long since the strategy was last practised: green up to 3 days, amber to 10, red beyond, and "never". */
+export function staleness(days: number | null): Staleness {
+  return days === null ? 'never' : days <= 3 ? 'fresh' : days <= 10 ? 'warm' : 'stale'
+}
+
+export function practicedText(days: number | null): string {
+  return days === null ? 'Never practised' : days === 0 ? 'Practised today' : days === 1 ? 'Practised yesterday' : `Practised ${days} days ago`
+}
+
+export const DRIFT_GLYPH: Record<NonNullable<Drift['direction']>, string> = { up: '↗', flat: '→', down: '↘' }
+export function driftText(drift: Drift): string {
+  if (!drift.direction || drift.last === null || drift.prior === null) return 'Not enough measured trades for a trend yet (10 and 10 more are compared)'
+  const word = drift.direction === 'up' ? 'better than' : drift.direction === 'down' ? 'worse than' : 'about the same as'
+  return `Last 10 trades average ${r2(drift.last)}R, ${word} the 10 before (${r2(drift.prior)}R)`
+}
+
+export const r2 = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${(Math.round(value * 100) / 100).toFixed(2)}`)
+export const pct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${Math.round(value)}%`)
+
+export type SortMode = 'ready' | 'practiced' | 'expectancy'
+export const SORT_LABELS: Record<SortMode, string> = { ready: 'Ready first', practiced: 'Last practised', expectancy: 'Best expectancy' }
+
+/** The Quiver's order. Ties fall back to the name so the order never jumps between reloads. */
+export function sortCards(cards: PlaybookCard[], mode: SortMode): PlaybookCard[] {
+  const name = (c: PlaybookCard) => strategyName(c.category, c.strategy).toLowerCase()
+  const last = (c: PlaybookCard) => c.trades.last_run_date ?? ''
+  const expectancy = (c: PlaybookCard) => c.trades.mean_r ?? -Infinity
+  const order = {
+    ready: (a: PlaybookCard, b: PlaybookCard) => Number(b.readiness.ready) - Number(a.readiness.ready),
+    practiced: (a: PlaybookCard, b: PlaybookCard) => last(b).localeCompare(last(a)),
+    expectancy: (a: PlaybookCard, b: PlaybookCard) => expectancy(b) - expectancy(a),
+  }[mode]
+  return [...cards].sort((a, b) => order(a, b) || name(a).localeCompare(name(b)))
+}
+
+export interface TopStrip { ready: number; developing: number; notThisWeek: PlaybookCard[]; weakest: PlaybookCard | null }
+/** The strip over the Quiver: how many are Ready, which were not practised this week, and the weakest by measured R (at least 5 measured). */
+export function topStrip(cards: PlaybookCard[], today: string): TopStrip {
+  const measured = cards.filter(c => c.trades.r_measured >= 5 && c.trades.mean_r !== null)
+  const weakest = measured.length > 1 ? [...measured].sort((a, b) => (a.trades.mean_r as number) - (b.trades.mean_r as number))[0] : null
+  return {
+    ready: cards.filter(c => c.readiness.ready).length, developing: cards.filter(c => !c.readiness.ready).length,
+    notThisWeek: cards.filter(c => { const days = daysSince(c.trades.last_run_date, today); return days === null || days > 7 }),
+    weakest,
+  }
+}
+
+/** Addable strategies, those closest to Ready first. */
+export function sortAddable(list: Addable[]): Addable[] {
+  return [...list].sort((a, b) => Number(b.readiness.ready) - Number(a.readiness.ready) || a.readiness.more_examples - b.readiness.more_examples
+    || `${a.category} ${a.strategy}`.localeCompare(`${b.category} ${b.strategy}`))
+}
+
+/** An SVG polyline path for a series; gaps (null) break the line, a lone point becomes a short dash. Values are scaled to fit `width` x `height`. */
+export function sparkPath(values: (number | null)[], width: number, height: number, pad = 2): { path: string; zeroY: number | null; last: { x: number; y: number } | null } {
+  const real = values.filter((v): v is number => v !== null)
+  if (!real.length) return { path: '', zeroY: null, last: null }
+  const lo = Math.min(...real, 0), hi = Math.max(...real, 0), span = hi - lo || 1
+  const x = (i: number) => (values.length === 1 ? width / 2 : pad + (i * (width - 2 * pad)) / (values.length - 1))
+  const y = (v: number) => pad + ((hi - v) * (height - 2 * pad)) / span
+  let path = '', pen = false, last: { x: number; y: number } | null = null
+  values.forEach((v, i) => {
+    if (v === null) { pen = false; return }
+    const px = Math.round(x(i) * 10) / 10, py = Math.round(y(v) * 10) / 10
+    path += `${pen ? 'L' : 'M'}${px} ${py}`
+    if (!pen && (i === values.length - 1 || values[i + 1] === null)) path += `h0.01`
+    pen = true
+    last = { x: px, y: py }
+  })
+  return { path, zeroY: lo < 0 && hi > 0 ? Math.round(y(0) * 10) / 10 : null, last }
+}

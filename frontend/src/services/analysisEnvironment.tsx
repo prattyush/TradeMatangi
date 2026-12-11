@@ -21,6 +21,7 @@ import { loadHistoricalDays } from '../components/SettingsModal'
 import { createDayNotesSource } from '../../../shared/analysis/notes/source'
 import { createDayScoreSource } from '../../../shared/analysis/dayScore/source'
 import { createReviewSource } from '../../../shared/analysis/review/source'
+import { createPlaybookSource } from '../../../shared/playbook/source'
 import { createDaySummarySource } from '../../../shared/analysis/summary/source'
 const swingRequest:SwingRequest=async<T,>(path:string,method:string,body?:Record<string,unknown>)=>{const response=await fetch(`${BACKEND_URL}/api/swing/portfolios/${path}`,{method,headers:{..._authHeaders(),'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body)});if(!response.ok)throw new Error('Swing history could not load');return response.json() as Promise<T>}
 const lightweightCharts = {
@@ -48,7 +49,9 @@ const dayScore = createDayScoreSource(notesRequest)
 const daySummary = createDaySummarySource(notesRequest)
 // Trade Review themes (Phase 28): /api/review/..., GET and POST only, over the same transport.
 const review = createReviewSource(notesRequest)
-const base = { swingRequest, api, performance, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, reportError: flashError }
+// The Playbook (Phase 28): /api/playbook, GET, POST and DELETE, over the same transport.
+const playbook = createPlaybookSource(notesRequest)
+const base = { swingRequest, api, performance, videoLinks, whatIf, dayNotes, dayScore, daySummary, review, playbook, reportError: flashError }
 // Strategy Practice: the review of a practice run on the same chart the Pattern Library's Practice tab uses for each renderer.
 const practiceFor = (Chart: ComponentType<any>) => ({ api: practiceApi, Chart, historicalDays: loadHistoricalDays() })
 // The Lightweight charts save their drawings to the database through the same service and instrument identity as KLine, so both share them.

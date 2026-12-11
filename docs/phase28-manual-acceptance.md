@@ -384,3 +384,13 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 - [ ] A strategy with 20 examples that have an outcome and 2 failed is `ready: true`; 19 examples, or 20 with 1 failed, is not. 21 examples need 3 failed.
 - [ ] `GET /api/playbook/strategy?category=…&strategy=…` lists the trades whose expected or actual strategy it is, with R, newest first; `created_from` / `created_to` filter by the day the session was run, `session_types=real,paper` by type, `include_practice=false` drops practice runs.
 - [ ] After a Windows rebuild the same data comes through the Windows app (no screen until Sprint 47).
+
+### Playbook home: the Quiver (Sprint 44; website and webapp)
+- [ ] The header has a new **Playbook** icon (an X, a dashed route and an arrow into an O) beside Analysis, Patterns and Structures; hover shows "Playbook".
+- [ ] With nothing added the page explains how a strategy becomes Ready (20 examples, at least 10% failed) and offers **Add your first strategy**.
+- [ ] **Add strategy** lists your Deep Dive strategies with what each still needs; adding one makes a card. A strategy with no Deep Dive can be added by name.
+- [ ] Each card shows a ring (examples against 20 outside, failed examples against the failed needed inside), the Ready or Developing badge, Buy / Sell, a sparkline of your R by run date, an arrow (up, flat, down) once you have 20 measured trades, Trades, Win, Avg R, Planned R and when you last practised (green up to 3 days, amber to 10, red beyond).
+- [ ] A strategy with 20 examples that have an outcome and 2 failed turns **Ready** (green); one more example needs a third failed.
+- [ ] The strip shows Ready, Developing, how many were not practised this week and the weakest strategy. Sort changes the order and is remembered after a reload.
+- [ ] **Remove** asks first; the strategy leaves the Playbook, and adding it again brings back its notes. Your Deep Dive and labels are untouched.
+- [ ] Open shows the strategy's numbers with a Back button (the full page comes in the next sprint). Reload while on the Playbook with a session running returns to it.
