@@ -34,7 +34,7 @@ MIN_EXAMPLES = 20          # a strategy is "Ready" with at least this many examp
 MIN_FAILED_PERCENT = 10    # ... and at least this share of them failed (the strategy is studied honestly, not only its wins)
 SPARK_POINTS = 30
 DRIFT_WINDOW = 10
-OVERVIEW_TTL_SECONDS = 20.0
+OVERVIEW_TTL_SECONDS = 60.0
 SESSION_TYPES = ("real", "stepwise", "paper", "sim")
 
 _ENSURED = False
@@ -268,10 +268,6 @@ def _trade_headline(rows: list[dict]) -> dict:
     }
 
 
-def _filters_key(filters: dict) -> tuple:
-    return tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in filters.items() if v not in (None, "")))
-
-
 def _clean_filters(filters: Optional[dict]) -> dict:
     filters = dict(filters or {})
     for name in ("created_from", "created_to"):
@@ -292,28 +288,39 @@ def _clean_filters(filters: Optional[dict]) -> dict:
     return filters
 
 
-def _load(user_id: str, filters: dict) -> list[dict]:
-    """The user's cycles with practice runs included (replay practice is the point) unless the filter drops them."""
+def _load_all(user_id: str) -> list[dict]:
+    """Every intraday cycle of the user, practice runs included: one slow read (every session's orders and stops) for any filters."""
     from app.services import performance_service as perf
-    types = filters.get("session_types") or [None]
-    cycles: list[dict] = []
-    for session_type in types:
-        cycles.extend(perf.load_cycles(
-            user_id, include_practice=filters.get("include_practice", True), created_from=filters.get("created_from"),
-            created_to=filters.get("created_to"), session_type=session_type, trading_style="intraday"))
-    return cycles
+    return perf.load_cycles(user_id, include_practice=True, trading_style="intraday")
+
+
+def _keeps(cycle: dict, filters: dict) -> bool:
+    """The session filters, applied to a loaded cycle: the same rules `load_cycles` applies to a session before it reads it."""
+    from app.services.performance_service import created_date_ist
+    if cycle.get("practice") and filters.get("include_practice", True) is False:
+        return False
+    types = filters.get("session_types")
+    if types and (cycle.get("mode") or "sim") not in types:
+        return False
+    if filters.get("created_from") or filters.get("created_to"):
+        run = created_date_ist(cycle.get("created_at"))
+        if run is None or (filters.get("created_from") and run < filters["created_from"]) or (filters.get("created_to") and run > filters["created_to"]):
+            return False
+    return True
 
 
 def _cycles_cached(user_id: str, filters: dict) -> list[dict]:
-    key = (user_id, _filters_key(filters))
+    """The cycles the filters keep. The slow read happens once per `OVERVIEW_TTL_SECONDS` whatever the filters, so changing the
+    session types or the run dates in the screen is answered from memory after the first read."""
+    key = (user_id, "all")
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and hit[0] > time.monotonic():
-            return copy.deepcopy(hit[1])
-    cycles = _load(user_id, filters)
-    with _cache_lock:
-        _cache[key] = (time.monotonic() + OVERVIEW_TTL_SECONDS, cycles)
-    return copy.deepcopy(cycles)
+        cycles = hit[1] if hit and hit[0] > time.monotonic() else None
+    if cycles is None:
+        cycles = _load_all(user_id)
+        with _cache_lock:
+            _cache[key] = (time.monotonic() + OVERVIEW_TTL_SECONDS, cycles)
+    return [copy.deepcopy(c) for c in cycles if _keeps(c, filters)]
 
 
 # ── Overview (the Quiver) ────────────────────────────────────────────────────

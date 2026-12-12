@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Dive } from '../../deepdive/types'
 import DeepDiveView from '../../deepdive/ui/DeepDiveView'
 import { DeepDiveHostProvider, type DeepDiveHost } from '../../deepdive/ui/host'
-import { BUCKETS, BUCKET_TEXT, cumulativeR, pct, r2, sparkPath, stepList, type StepFilter } from '../model'
+import { BUCKETS, BUCKET_TEXT, cumulativeR, filterSummary, pct, r2, sparkPath, stepList, type StepFilter } from '../model'
 import type { Bucket, MissedSetup, PlaybookFilters, StrategyDetail } from '../types'
 import { FilterBar, StepFilterBar } from './TradeFilters'
 import TradeStepper from './TradeStepper'
@@ -101,10 +101,10 @@ function Missed({ missed, dive, host, today: _today }: { missed: MissedSetup[]; 
  * Measure: what you actually did with the strategy. The scoreboard and expected-against-actual matrix, how the exits paid against the
  * stop, the examples you missed, and then your own trades one after another across days in the Walkthrough.
  */
-export default function Measure({ detail, filters, onFilters, stepFilter, onStepFilter, historicalDays, deepDiveHost, dive, today, onShowDefine, loading }: {
+export default function Measure({ detail, filters, onFilters, stepFilter, onStepFilter, historicalDays, deepDiveHost, dive, today, onShowDefine, loading, error }: {
   detail: StrategyDetail; filters: PlaybookFilters; onFilters: (next: PlaybookFilters) => void
   stepFilter: StepFilter; onStepFilter: (next: StepFilter) => void
-  historicalDays: number; deepDiveHost?: DeepDiveHost; dive: Dive | null; today: string; onShowDefine: () => void; loading: boolean
+  historicalDays: number; deepDiveHost?: DeepDiveHost; dive: Dive | null; today: string; onShowDefine: () => void; loading: boolean; error?: string
 }) {
   const t = detail.trades.headline
   const rows = detail.trades.rows
@@ -113,7 +113,7 @@ export default function Measure({ detail, filters, onFilters, stepFilter, onStep
   const byRun = detail.trades.by_run_date
   return (
     <div className="pb-measure" data-testid="pb-measure" aria-busy={loading}>
-      <FilterBar value={filters} onChange={onFilters} />
+      <FilterBar value={filters} onChange={onFilters} loading={loading} error={error} summary={filterSummary((detail.filters ?? {}) as PlaybookFilters, t.trades)} />
       <div className="pb-score" data-testid="pb-score">
         <div className="pb-stat"><b>{t.trades}</b><span>trades</span></div>
         <div className="pb-stat"><b>{pct(t.win_pct)}</b><span>win rate</span></div>
@@ -141,7 +141,7 @@ export default function Measure({ detail, filters, onFilters, stepFilter, onStep
       </section>
       <section className="pb-panel pb-panel-wide"><h3>Your trades, one after another</h3>
         <StepFilterBar value={stepFilter} buckets={detail.trades.buckets} onChange={onStepFilter} />
-        <TradeStepper rows={list} mode="walkthrough" historicalDays={historicalDays} onShowDefine={onShowDefine}
+        <TradeStepper rows={list} dayRows={rows} mode="walkthrough" historicalDays={historicalDays} onShowDefine={onShowDefine}
           emptyText="No trades match. Choose another kind of trade above, or widen the filters." />
       </section>
     </div>

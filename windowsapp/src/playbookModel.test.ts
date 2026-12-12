@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { cleanFilters, filterProblem, filterSummary, filtersEqual } from '../../shared/playbook/model'
 import { BUCKET_TEXT, BUCKETS, DEFAULT_STEP_FILTER, DRIFT_GLYPH, NOTE_CARDS, bucketBanner, cumulativeR, exampleCount, daysSince, driftText, leaks, readiness, readinessText, sortAddable, sortCards, sparkPath, staleness, stepList, stepTitle, topStrip } from '../../shared/playbook/model'
 import { createPlaybookSource, filterQuery } from '../../shared/playbook/source'
 import type { PlaybookCard, Readiness, StrategyTrade } from '../../shared/playbook/types'
@@ -196,5 +197,31 @@ describe('the strategy trade stepper', () => {
     expect(bucketBanner(rows[1])).toBe('You expected this strategy, it was Breakout · ORB.')
     expect(bucketBanner(rows[2])).toBe('It was this strategy, you expected Breakout · ORB.')
     expect(bucketBanner({ ...rows[2], bucket: 'unlabelled' })).toMatch(/not labelled yet/)
+  })
+})
+
+describe('the filters of Measure and Improve', () => {
+  it('writes the same filters one way, so staged choices compare equal to what is applied', () => {
+    expect(filtersEqual({}, { include_practice: true, session_types: [] })).toBe(true)
+    expect(filtersEqual({ session_types: ['paper', 'real'] }, { session_types: ['real', 'paper'] })).toBe(true)
+    expect(filtersEqual({ session_types: ['real', 'paper', 'stepwise', 'sim'] }, {})).toBe(true) // every kind is no filter
+    expect(filtersEqual({ created_from: '' }, {})).toBe(true)
+    expect(filtersEqual({ include_practice: false }, {})).toBe(false)
+    expect(filtersEqual({ side: 'buy' }, { side: 'sell' })).toBe(false)
+    expect(filtersEqual({ created_to: '2026-12-01' }, {})).toBe(false)
+    expect(cleanFilters({ session_types: ['sim', 'real'], created_from: '2026-12-01', include_practice: true })).toEqual({ session_types: ['real', 'sim'], created_from: '2026-12-01' })
+  })
+  it('refuses a start date after the end date before asking the server', () => {
+    expect(filterProblem({ created_from: '2026-12-10', created_to: '2026-12-01' })).toMatch(/after the end date/)
+    expect(filterProblem({ created_from: '2026-12-01', created_to: '2026-12-01' })).toBeNull()
+    expect(filterProblem({ created_from: '2026-12-10' })).toBeNull()
+  })
+  it('says what the numbers are made of', () => {
+    expect(filterSummary({}, 42)).toBe('Showing 42 trades · all session types')
+    expect(filterSummary({}, 1)).toBe('Showing 1 trade · all session types')
+    expect(filterSummary({ session_types: ['paper', 'real'], created_from: '2026-12-01', created_to: '2026-12-10', side: 'buy', include_practice: false }, 12))
+      .toBe('Showing 12 trades · Real + Paper · sessions run 2026-12-01 to 2026-12-10 · Buy side · without practice runs')
+    expect(filterSummary({ created_from: '2026-12-01' }, 6)).toBe('Showing 6 trades · all session types · sessions run from 2026-12-01')
+    expect(filterSummary({ created_to: '2026-12-01', session_types: ['sim'], side: 'sell' }, 0)).toBe('Showing 0 trades · Replay · sessions run up to 2026-12-01 · Sell side')
   })
 })

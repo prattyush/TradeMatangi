@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { BUCKETS, leaks, r2, pct, stepList, type Leak, type StepFilter } from '../model'
+import { BUCKETS, filterSummary, leaks, r2, pct, stepList, type Leak, type StepFilter } from '../model'
 import type { PlaybookFilters, StrategyDetail } from '../types'
 import { FilterBar, StepFilterBar } from './TradeFilters'
 import TradeStepper from './TradeStepper'
@@ -10,10 +10,10 @@ const money = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString
  * Improve: the same trades, one after another across days, in What If (move an exit, cut a wrong trade early), and what costs you the
  * most. A leak opens its trades in the stepper; Drill this starts a Strategy Practice run on the strategy.
  */
-export default function Improve({ detail, filters, onFilters, stepFilter, onStepFilter, historicalDays, onShowDefine, onDrill, loading }: {
+export default function Improve({ detail, filters, onFilters, stepFilter, onStepFilter, historicalDays, onShowDefine, onDrill, loading, error }: {
   detail: StrategyDetail; filters: PlaybookFilters; onFilters: (next: PlaybookFilters) => void
   stepFilter: StepFilter; onStepFilter: (next: StepFilter) => void
-  historicalDays: number; onShowDefine: () => void; onDrill?: () => void; loading: boolean
+  historicalDays: number; onShowDefine: () => void; onDrill?: () => void; loading: boolean; error?: string
 }) {
   const rows = detail.trades.rows
   const found = useMemo(() => leaks(rows), [rows])
@@ -25,7 +25,7 @@ export default function Improve({ detail, filters, onFilters, stepFilter, onStep
   const flagLabel = found.find(l => l.key === stepFilter.flag)?.label ?? null
   return (
     <div className="pb-improve" data-testid="pb-improve" aria-busy={loading}>
-      <FilterBar value={filters} onChange={onFilters} />
+      <FilterBar value={filters} onChange={onFilters} loading={loading} error={error} summary={filterSummary((detail.filters ?? {}) as PlaybookFilters, detail.trades.headline.trades)} />
       <div className="pb-two">
         <section className="pb-panel" data-testid="pb-leaks"><h3>What costs you most</h3>
           {found.length === 0 ? <p className="pb-muted">No habit shows up in these trades yet. Leaks appear as trades with a recorded stop, and wrong guesses, build up.</p> : (
@@ -45,7 +45,7 @@ export default function Improve({ detail, filters, onFilters, stepFilter, onStep
       </div>
       <section className="pb-panel pb-panel-wide"><h3>Try the trades again</h3>
         <StepFilterBar value={stepFilter} buckets={detail.trades.buckets} onChange={onStepFilter} flagLabel={flagLabel} />
-        <TradeStepper rows={list} mode="whatif" historicalDays={historicalDays} onShowDefine={onShowDefine}
+        <TradeStepper rows={list} dayRows={rows} mode="whatif" historicalDays={historicalDays} onShowDefine={onShowDefine}
           emptyText="No trades match. Choose another kind of trade above, or widen the filters." />
       </section>
     </div>

@@ -63,8 +63,9 @@ const sessionOf = (id: string, date: string) => ({ session_id: id, user_id: "own
     { trade_id: id + "-s", session_id: id, user_id: "owner", symbol: "NIFTY", side: "SELL", quantity: 50, price: 24520, timestamp: when(date, 60), instrument_type: "equity", right: null, strike: null, expiry: null, commission: 0 }] });
 const sessionDates: Record<string, string> = { s1: weekdays[0], s2: weekdays[1], s3: weekdays[3] };
 w.sessionReads = [] as string[];
-const tripsOf = (id: string) => (id === "s2" ? [1, 2] : [1]).map((index) => ({ index, state: "closed", right: null, pnl: 100, entry_trades: [{ trade_id: id + "-b" + index, side: "BUY", quantity: 50, price: 24500, timestamp: when(sessionDates[id], 30 * index) }],
-  exit_trades: [{ trade_id: id + "-s" + index, side: "SELL", quantity: 50, price: 24520, timestamp: when(sessionDates[id], 30 * index + 20) }] }));
+// Every day also holds a trade of another strategy (index 9): the Playbook must not walk through it.
+const tripsOf = (id: string) => (id === "s2" ? [1, 2, 9] : [1, 9]).map((index) => ({ index, state: "closed", right: null, pnl: 100, entry_trades: [{ trade_id: id + "-b" + index, side: "BUY", quantity: 50, price: 24500, timestamp: when(sessionDates[id], index === 9 ? 200 : 30 * index) }],
+  exit_trades: [{ trade_id: id + "-s" + index, side: "SELL", quantity: 50, price: 24520, timestamp: when(sessionDates[id], index === 9 ? 220 : 30 * index + 20) }] }));
 const savedNotes: Record<string, string> = { notes_enter: "Opening range break with volume", notes_thesis_failed: "", notes_add: "", notes_trim: "" };
 const original = window.fetch.bind(window);
 window.fetch = async (input: any, options: any = {}) => {
@@ -89,6 +90,17 @@ window.fetch = async (input: any, options: any = {}) => {
     return json({ retired: true });
   }
   if (url.pathname === "/api/playbook/strategy") {
+    // ?slowfilter=<ms> delays a read that has a filter; ?filterfail=1 refuses one (a server error).
+    const q = url.searchParams;
+    const echo: any = {};
+    if (q.get("created_from")) echo.created_from = q.get("created_from");
+    if (q.get("created_to")) echo.created_to = q.get("created_to");
+    if (q.get("session_types")) echo.session_types = q.get("session_types")!.split(",");
+    if (q.get("include_practice") === "false") echo.include_practice = false;
+    if (q.get("side")) echo.side = q.get("side");
+    const filtered = Object.keys(echo).length > 0;
+    if (filtered && params.get("slowfilter")) await new Promise((resolve) => setTimeout(resolve, Number(params.get("slowfilter"))));
+    if (filtered && params.get("filterfail") === "1") return json({ detail: "Run-on start date must not follow its end date" }, 400);
     const e = entries.find((x) => x.strategy === url.searchParams.get("strategy"))!;
     const opening = e.strategy === "Opening range";
     return json({ category: e.category, strategy: e.strategy, entry: { ...e, ...(opening ? savedNotes : {}) }, in_playbook: true, readiness: e.readiness,
@@ -97,7 +109,7 @@ window.fetch = async (input: any, options: any = {}) => {
       trades: opening ? { headline: { ...e.trades, trades: 4, wins: 3, win_pct: 75, net_pnl: -10, mean_r: 0.07, r_measured: 3 }, rows: tradeRows, buckets: bucketStats,
         by_run_date: [{ run_date: ago(5), trades: 1, wins: 1, net_pnl: 90, mean_r: null, modes: ["sim"] }, { run_date: ago(3), trades: 2, wins: 1, net_pnl: -600, mean_r: -0.5, modes: ["sim"] }, { run_date: ago(1), trades: 1, wins: 1, net_pnl: 500, mean_r: 1.2, modes: ["sim"] }],
         missed: [{ date: weekdays[2], symbol: "NIFTY", side: "buy", setup_no: 1, outcome: "success", strength: "ideal", risk_ratio: 1.5 }] }
-        : { headline: e.trades, rows: [], buckets: {}, by_run_date: [], missed: [] }, report: null, risk: opening ? riskBlock : {}, filters: {} });
+        : { headline: e.trades, rows: [], buckets: {}, by_run_date: [], missed: [] }, report: null, risk: opening ? riskBlock : {}, filters: echo });
   }
   const sessionRead = url.pathname.match(/^\/api\/analysis\/sessions\/([^/]+)$/);
   if (sessionRead) { w.sessionReads.push(sessionRead[1]); return json(sessionOf(sessionRead[1], sessionDates[sessionRead[1]])); }
