@@ -136,6 +136,15 @@
 .pb-filter-group { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .pb-filter { display: inline-flex; align-items: center; gap: 5px; }
 .pb-filter input[type="date"], .pb-filter select { background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+.pb-filter-block { display: flex; flex-direction: column; gap: 6px; }
+.pb-apply { background: #238636; border: 1px solid #2ea043; color: #fff; border-radius: 6px; padding: 3px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.pb-apply:hover:not(:disabled) { background: #2ea043; }
+.pb-apply:disabled { background: #161b22; border-color: #30363d; color: #6e7681; cursor: default; }
+.pb-filter-status { margin: 0; font-size: 12px; color: #8b949e; }
+.pb-filter-dirty { color: #d29922; }
+.pb-filter-bad { color: #f85149; }
+.pb-filter-busy { color: #58a6ff; }
+.pb-measure[aria-busy="true"] > :not(.pb-filter-block), .pb-improve[aria-busy="true"] > :not(.pb-filter-block) { opacity: 0.45; transition: opacity 0.15s; pointer-events: none; }
 .pb-chip { background: #161b22; border: 1px solid #30363d; color: #8b949e; border-radius: 12px; padding: 3px 11px; font-size: 12px; cursor: pointer; }
 .pb-chip:hover { border-color: #58a6ff; color: #e6edf3; }
 .pb-chip-on { background: #12243a; border-color: #388bfd; color: #e6edf3; }

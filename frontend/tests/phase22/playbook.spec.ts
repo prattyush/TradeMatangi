@@ -197,20 +197,108 @@ test("choosing a kind of trade in the matrix, or a chip, changes what the steppe
   await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 2");
 });
 
-test("the filters read the trades again by run date, session type, practice and side", async ({ page }) => {
+test("a day's walkthrough and What If step only through this strategy's trades, not the other trades of the day", async ({ page }) => {
+  const errors = watch(page);
   await openMeasure(page);
+  const body = page.getByTestId("pb-stepper").locator(".pb-step-body");
+  // The newest trade is on a day with two more trades of other strategies in the session: one is this strategy's, one is not.
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 1 of 3");
+  await expect(body).toContainText("Trade 1 of 1");
+  await expect(body.getByRole("button", { name: "Next trade" })).toBeDisabled();
+  await page.getByRole("button", { name: "Next trade of this strategy" }).click();
+  await expect(page.getByTestId("pb-step-title")).toContainText("Trade 2 of 3");
+  await expect(body).toContainText(/Trade \d of 2/); // s2 has two of this strategy's trades (and a third of another strategy)
+  await expect(body).not.toContainText(/of 3/);
+  await page.getByRole("tab", { name: "Improve" }).click();
+  await expect(page.getByTestId("pb-improve")).toBeVisible();
+  const improve = page.getByTestId("pb-stepper").locator(".pb-step-body");
+  await expect(improve).toContainText(/Trade 1 of 1/);
+  await expect(improve.getByRole("button", { name: "Next trade" })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+const strategyReads = (page: any) => page.evaluate(() => ((window as any).requests as string[]).filter((r) => r.startsWith("GET /api/playbook/strategy")));
+
+test("the filters are staged: nothing is read until Apply, then one read with every choice (run date, session types, practice, side)", async ({ page }) => {
+  const errors = watch(page);
+  await openMeasure(page);
+  const before = (await strategyReads(page)).length;
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await expect(apply).toBeDisabled(); // nothing to apply yet
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Showing 4 trades · all session types");
   await page.getByRole("button", { name: "Paper", exact: true }).click();
+  await page.getByRole("button", { name: "Real", exact: true }).click();
   await page.getByLabel("Run from").fill("2026-01-01");
   await page.getByLabel("Side").selectOption("buy");
   await page.getByLabel("Include practice runs").uncheck();
-  await expect.poll(async () => (await page.evaluate(() => (window as any).requests as string[])).filter((r) => r.startsWith("GET /api/playbook/strategy")).pop())
-    .toContain("include_practice=false");
-  const last = (await page.evaluate(() => (window as any).requests as string[])).filter((r) => r.startsWith("GET /api/playbook/strategy")).pop()!;
-  expect(last).toContain("session_types=paper");
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Changes not applied yet");
+  await expect(apply).toBeEnabled();
+  expect((await strategyReads(page)).length).toBe(before); // no read for any of those clicks
+  await apply.click();
+  await expect.poll(async () => (await strategyReads(page)).length).toBe(before + 1);
+  const last = (await strategyReads(page)).pop()!;
+  expect(last).toContain("session_types=real,paper");
   expect(last).toContain("created_from=2026-01-01");
   expect(last).toContain("side=buy");
+  expect(last).toContain("include_practice=false");
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Showing 4 trades · Real + Paper · sessions run from 2026-01-01 · Buy side · without practice runs");
+  await expect(apply).toBeDisabled(); // what is shown uses these choices
+  // Changing a choice back to what is applied needs no Apply either.
+  await page.getByRole("button", { name: "Paper", exact: true }).click();
+  await expect(apply).toBeEnabled();
+  await page.getByRole("button", { name: "Paper", exact: true }).click();
+  await expect(apply).toBeDisabled();
+  // Enter in a date field applies; Clear applies at once and takes the choices away.
+  await page.getByLabel("Run to").fill("2026-12-31");
+  await page.getByLabel("Run to").press("Enter");
+  await expect.poll(async () => (await strategyReads(page)).pop()).toContain("created_to=2026-12-31");
   await page.getByRole("button", { name: "Clear" }).click();
+  await expect.poll(async () => (await strategyReads(page)).pop()).not.toContain("created_from");
   await expect(page.getByTestId("pb-filters").getByRole("button", { name: "Clear" })).toHaveCount(0);
+  await expect(page.getByTestId("pb-filter-status")).toContainText("all session types");
+  expect(errors).toEqual([]);
+});
+
+test("a start date after the end date cannot be applied and says so, with no read", async ({ page }) => {
+  await openMeasure(page);
+  const before = (await strategyReads(page)).length;
+  await page.getByLabel("Run from").fill("2026-12-10");
+  await page.getByLabel("Run to").fill("2026-12-01");
+  await expect(page.getByTestId("pb-filter-status")).toContainText("The start date is after the end date.");
+  await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
+  await page.getByLabel("Run to").press("Enter");
+  expect((await strategyReads(page)).length).toBe(before);
+  await page.getByLabel("Run to").fill("2026-12-20");
+  await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
+});
+
+test("while the trades are read again the bar says Updating and the numbers below are dimmed, then the line says what they are made of", async ({ page }) => {
+  await openOpeningRange(page, "?slowfilter=1200");
+  await page.getByRole("tab", { name: "Measure" }).click();
+  await expect(page.getByTestId("pb-measure")).toBeVisible();
+  await page.getByRole("button", { name: "Real", exact: true }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByTestId("pb-filter-status")).toHaveText("Updating…");
+  await expect(page.getByTestId("pb-measure")).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
+  await expect.poll(async () => Number(await page.getByTestId("pb-score").evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(0.6);
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Showing 4 trades · Real", { timeout: 5000 });
+  await expect(page.getByTestId("pb-measure")).toHaveAttribute("aria-busy", "false");
+  await expect.poll(async () => Number(await page.getByTestId("pb-score").evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
+});
+
+test("a read the server refuses is said next to the filters and clears on the next good Apply (Measure and Improve)", async ({ page }) => {
+  await openOpeningRange(page, "?filterfail=1");
+  await page.getByRole("tab", { name: "Improve" }).click();
+  await expect(page.getByTestId("pb-improve")).toBeVisible();
+  await page.getByRole("button", { name: "Paper", exact: true }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Could not apply: Run-on start date must not follow its end date. The numbers below are from before.");
+  await expect(page.getByTestId("pb-improve")).toBeVisible(); // the earlier numbers stay
+  await page.getByRole("button", { name: "Clear" }).click(); // no filter left: the read works again
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Showing 4 trades · all session types");
+  await page.getByRole("tab", { name: "Measure" }).click();
+  await expect(page.getByTestId("pb-filter-status")).toContainText("Showing 4 trades");
 });
 
 test("a missed example opens that day in the Deep Dive's own view", async ({ page }) => {

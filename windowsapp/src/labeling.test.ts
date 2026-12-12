@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisTrade, TradeLabel } from '../../shared/analysis/api'
 import { LabelSaver } from '../../shared/analysis/labeling/saver'
-import { blankLabel, contractName, finalizeLabel, isLabeled, orderRoundTrips, roundTripMarkerText, tradesForRoundTrip, type LabeledRoundTrip } from '../../shared/analysis/labeling/model'
+import { blankLabel, contractName, finalizeLabel, isLabeled, orderRoundTrips, pickRoundTrips, roundTripMarkerText, tradesForRoundTrip, tradesOfRoundTrips, type LabeledRoundTrip } from '../../shared/analysis/labeling/model'
 
 const leg = (trade_id: string, side: 'BUY' | 'SELL', extra: Record<string, unknown> = {}) => ({ trade_id, side, quantity: 65, price: 100, timestamp: 1, ...extra })
 const trip = (session_id: string, index: number, entry: string[], exit: string[], right: string | null = null, strike?: number): LabeledRoundTrip => ({
@@ -120,5 +120,23 @@ describe('LabelSaver', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(save).not.toHaveBeenCalled()
     expect(saver.snapshot().pending).toBe(0)
+  })
+})
+
+describe('only some round trips of the day (the Playbook shows one strategy\'s trades)', () => {
+  const day = [trip('a', 1, ['1'], ['2']), trip('a', 2, ['3'], ['4']), trip('a', 5, ['5'], ['6'])]
+  it('keeps the chosen indexes in the day\'s order, or everything when none are chosen', () => {
+    expect(pickRoundTrips(day, [5, 1]).map(t => t.index)).toEqual([1, 5])
+    expect(pickRoundTrips(day).map(t => t.index)).toEqual([1, 2, 5])
+    expect(pickRoundTrips(day, []).map(t => t.index)).toEqual([1, 2, 5])
+  })
+  it('never ends up empty: indexes that match nothing show the day', () => {
+    expect(pickRoundTrips(day, [9]).map(t => t.index)).toEqual([1, 2, 5])
+    expect(pickRoundTrips([], [1])).toEqual([])
+  })
+  it('limits the executions to those of the chosen trips', () => {
+    const all = ['1', '2', '3', '4', '5', '6'].map(id => trade('a', id))
+    expect(tradesOfRoundTrips(pickRoundTrips(day, [2]), all).map(t => t.trade_id)).toEqual(['3', '4'])
+    expect(tradesOfRoundTrips(pickRoundTrips(day, [1, 5]), all).map(t => t.trade_id)).toEqual(['1', '2', '5', '6'])
   })
 })

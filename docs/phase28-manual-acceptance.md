@@ -433,3 +433,14 @@ Sprint 33 (the Windows app; **needs a rebuild**):
 ### Indicators (ƒx) on the Windows app (needs the rebuilt Windows app)
 - [ ] In Analysis > Sessions, open a day, click **ƒx** in a chart's header: the list of indicators (MA, EMA, BOLL, Volume, VWAP, …) appears below it, with Clear indicators; no scroll bar shows at the right edge of the header. Ticking one draws it.
 
+## AF. Playbook: filters you apply, and the walkthrough of the strategy's own trades (Sprint 50)
+### Filters in Measure and Improve
+- [ ] Tick **Real** (and **Paper**), set "Sessions run from" and press **Apply**: the bar says "Updating…", the numbers below dim, then the line under the bar reads "Showing N trades · Real + Paper · sessions run from ...". Before you press Apply nothing below changes and the line says "Changes not applied yet".
+- [ ] Enter in a date field applies; **Clear** applies at once. A start date after the end date disables Apply and says so.
+- [ ] The first Apply after opening a strategy may take a few seconds; changing the filters again straight after is quick.
+- [ ] Measure and Improve keep the same applied filters when you switch between them.
+### The walkthrough of the strategy's own trades
+- [ ] Measure > "Your trades, one after another": on a day with many trades, the Walkthrough steps only through the trades of this strategy (expected or actual), for example "Trade 1 of 1", not the whole day. "All markers" shows only those trades. The day's P&L figures still count the whole day.
+- [ ] Improve > "Try the trades again": What If steps through the same trades only; the day result still includes the other trades.
+- [ ] Analysis > Walkthrough and What If (outside the Playbook) still step through every trade of the day.
+

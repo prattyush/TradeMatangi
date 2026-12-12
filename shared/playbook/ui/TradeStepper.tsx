@@ -27,8 +27,10 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement && 
  * day, and each step shows that trade in the Walkthrough (Measure) or What If (Improve), on its own day and session. The next trade's
  * day is read ahead so a step does not wait.
  */
-export default function TradeStepper({ rows, mode, historicalDays, onShowDefine, emptyText }: {
+export default function TradeStepper({ rows, dayRows, mode, historicalDays, onShowDefine, emptyText }: {
   rows: StrategyTrade[]
+  /** Every trade of the strategy (before the kind-of-trade choice): a day shows these and no other trade of that day. */
+  dayRows?: StrategyTrade[]
   mode: 'walkthrough' | 'whatif'
   historicalDays: number
   /** Opens the note this kind of trade feeds (the Define step), when the host wants a link. */
@@ -76,6 +78,9 @@ export default function TradeStepper({ rows, mode, historicalDays, onShowDefine,
   if (!row) return <p className="pb-empty" data-testid="pb-stepper-empty">{emptyText}</p>
   const day = days.get(row.session_id)
   const banner = bucketBanner(row)
+  // Only the strategy's own trades of this day are walked (a day of 30 trades may have one or two of them); null when a row has no index.
+  const dayIndexes = (dayRows ?? rows).filter(r => r.session_id === row.session_id).map(r => r.round_trip_index)
+  const onlyIndexes = dayIndexes.length > 0 && dayIndexes.every(i => i !== null) ? (dayIndexes as number[]) : undefined
   const sameDay = day ? day.detail.trades : []
   return (
     <section className="pb-stepper" data-testid="pb-stepper">
@@ -98,10 +103,10 @@ export default function TradeStepper({ rows, mode, historicalDays, onShowDefine,
       <div className="pb-step-body">
         {!day ? <p role="status" className="pb-muted">Loading the day…</p> : mode === 'walkthrough' ? (
           <TradeWalkthrough key={row.session_id} symbol={row.symbol} date={row.date} sessionIds={day.sessionIds} allTrades={sameDay}
-            historicalDays={historicalDays} cycles={day.detail.cycles ?? []} capitals={day.capitals} focusIndex={row.round_trip_index ?? undefined} />
+            historicalDays={historicalDays} cycles={day.detail.cycles ?? []} capitals={day.capitals} focusIndex={row.round_trip_index ?? undefined} onlyIndexes={onlyIndexes} />
         ) : (
           <TradeWhatIf key={row.session_id} readOnly={!!day.detail.shared} symbol={row.symbol} date={row.date} sessionIds={day.sessionIds} allTrades={sameDay}
-            historicalDays={historicalDays} cycles={day.detail.cycles ?? []} capitals={day.capitals} sessionTypes={day.sessionTypes} focusIndex={row.round_trip_index ?? undefined} />
+            historicalDays={historicalDays} cycles={day.detail.cycles ?? []} capitals={day.capitals} sessionTypes={day.sessionTypes} focusIndex={row.round_trip_index ?? undefined} onlyIndexes={onlyIndexes} />
         )}
       </div>
     </section>

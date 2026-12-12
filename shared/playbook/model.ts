@@ -1,5 +1,5 @@
 import { matchesOutcome, type ViewOutcome } from '../deepdive/model'
-import type { Addable, Bucket, Drift, NoteField, PlaybookCard, Readiness, StrategyTrade } from './types'
+import type { Addable, Bucket, Drift, NoteField, PlaybookCard, PlaybookFilters, Readiness, SessionType, StrategyTrade } from './types'
 
 /** A strategy is Ready with this many examples that have an outcome ... */
 export const MIN_EXAMPLES = 20
@@ -215,4 +215,43 @@ export function bucketBanner(row: StrategyTrade): string {
   if (row.bucket === 'unexpected') return `It was this strategy, you expected ${nameOf(row.expected)}.`
   if (row.bucket === 'unlabelled') return 'Expected or actual is not labelled yet, so this trade says little about the thesis.'
   return ''
+}
+
+
+// ── Which trades count: the filters of Measure and Improve ───────────────────
+
+export const SESSION_TYPE_LABELS: Record<SessionType, string> = { real: 'Real', paper: 'Paper', stepwise: 'Stepwise', sim: 'Replay' }
+const SESSION_TYPE_ORDER: readonly SessionType[] = ['real', 'paper', 'stepwise', 'sim']
+
+/** The same filters written one way: empty dates and "all kinds" are nothing, practice runs count unless switched off, kinds in a fixed order. */
+export function cleanFilters(value: PlaybookFilters): PlaybookFilters {
+  const kinds = SESSION_TYPE_ORDER.filter(t => value.session_types?.includes(t))
+  const out: PlaybookFilters = {}
+  if (value.created_from) out.created_from = value.created_from
+  if (value.created_to) out.created_to = value.created_to
+  if (kinds.length && kinds.length < SESSION_TYPE_ORDER.length) out.session_types = kinds
+  if (value.include_practice === false) out.include_practice = false
+  if (value.side) out.side = value.side
+  return out
+}
+
+export const filtersEqual = (a: PlaybookFilters, b: PlaybookFilters): boolean => JSON.stringify(cleanFilters(a)) === JSON.stringify(cleanFilters(b))
+
+/** A problem the server would refuse, said before asking it (null when the filters can be applied). */
+export function filterProblem(value: PlaybookFilters): string | null {
+  if (value.created_from && value.created_to && value.created_from > value.created_to) return 'The start date is after the end date.'
+  return null
+}
+
+/** One line saying which trades the numbers below are made of ("Showing 12 trades · Real + Paper · sessions run 2026-12-01 to 2026-12-10"). */
+export function filterSummary(value: PlaybookFilters, trades: number): string {
+  const f = cleanFilters(value)
+  const parts = [`Showing ${trades} ${trades === 1 ? 'trade' : 'trades'}`]
+  parts.push(f.session_types ? f.session_types.map(t => SESSION_TYPE_LABELS[t]).join(' + ') : 'all session types')
+  if (f.created_from && f.created_to) parts.push(`sessions run ${f.created_from} to ${f.created_to}`)
+  else if (f.created_from) parts.push(`sessions run from ${f.created_from}`)
+  else if (f.created_to) parts.push(`sessions run up to ${f.created_to}`)
+  if (f.side) parts.push(f.side === 'buy' ? 'Buy side' : 'Sell side')
+  if (f.include_practice === false) parts.push('without practice runs')
+  return parts.join(' · ')
 }

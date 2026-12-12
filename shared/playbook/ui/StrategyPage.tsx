@@ -123,6 +123,7 @@ export default function StrategyPage({ card, deepDiveHost, onBack, today, histor
   useEffect(() => {
     let live = true
     setLoading(true)
+    setError('')
     source.strategy(card.category, card.strategy, filters).then(d => {
       if (!live) return
       setDetail(d)
@@ -161,7 +162,7 @@ export default function StrategyPage({ card, deepDiveHost, onBack, today, histor
       <nav className="pb-steps" role="tablist" aria-label="Playbook steps">
         {STEPS.map(name => <button key={name} role="tab" type="button" aria-selected={step === name} className={step === name ? 'pb-step pb-step-on' : 'pb-step'} onClick={() => setStep(name)}>{name}</button>)}
       </nav>
-      {error && <div className="pb-error" role="alert">{error}</div>}
+      {error && !(detail && step !== 'Define') && <div className="pb-error" role="alert">{error}</div>}
       {step === 'Define' && detail && notes && (
         <div className="pb-define" data-testid="pb-define">
           <DiveSummary detail={detail} />
@@ -187,11 +188,11 @@ export default function StrategyPage({ card, deepDiveHost, onBack, today, histor
       )}
       {step === 'Measure' && detail && (
         <Measure detail={detail} filters={filters} onFilters={setFilters} stepFilter={stepFilter} onStepFilter={setStepFilter} historicalDays={historicalDays}
-          deepDiveHost={deepDiveHost} dive={dive} today={today} onShowDefine={() => setStep('Define')} loading={loading} />
+          deepDiveHost={deepDiveHost} dive={dive} today={today} onShowDefine={() => setStep('Define')} loading={loading} error={error} />
       )}
       {step === 'Improve' && detail && (
         <Improve detail={detail} filters={filters} onFilters={setFilters} stepFilter={stepFilter} onStepFilter={setStepFilter} historicalDays={historicalDays}
-          onShowDefine={() => setStep('Define')} onDrill={onDrill ? () => onDrill(card.category, card.strategy) : undefined} loading={loading} />
+          onShowDefine={() => setStep('Define')} onDrill={onDrill ? () => onDrill(card.category, card.strategy) : undefined} loading={loading} error={error} />
       )}
     </div>
   )

@@ -182,13 +182,33 @@ def test_the_series_is_by_run_date_not_trade_date(database, cycles):
     assert (days[0]["trades"], days[0]["wins"], days[0]["net_pnl"]) == (2, 1, 50) and days[1]["modes"] == ["paper"]
 
 
-def test_filters_reach_the_cycle_loader_and_practice_can_be_dropped(database, cycles):
+def test_filters_are_applied_to_the_cycles_and_practice_can_be_dropped(database, cycles):
     cycles += [cycle(1, 100), cycle(2, 100, practice=True), cycle(3, 100, mode="paper")]
     detail = svc.strategy_detail(USER, CAT, STRAT, {"created_from": RUN, "created_to": RUN})
     assert len(detail["trades"]["rows"]) == 3  # practice runs are in by default
-    assert any(f.get("created_from") == RUN and f.get("created_to") == RUN for f in cycles.seen)  # the missed list reads without them
     assert len(svc.strategy_detail(USER, CAT, STRAT, {"include_practice": False})["trades"]["rows"]) == 2
     assert len(svc.strategy_detail(USER, CAT, STRAT, {"session_types": ["paper"]})["trades"]["rows"]) == 1
+    assert len(svc.strategy_detail(USER, CAT, STRAT, {"session_types": ["paper", "sim"]})["trades"]["rows"]) == 3
+    assert svc.strategy_detail(USER, CAT, STRAT, {"created_from": "2099-01-01"})["trades"]["rows"] == []
+    assert svc.strategy_detail(USER, CAT, STRAT, {"created_to": "2000-01-01"})["trades"]["rows"] == []
+
+
+def test_every_filter_is_answered_from_one_read(database, cycles):
+    """The read of every session is the slow part, so a change of filters in the screen must not repeat it."""
+    cycles += [cycle(1, 100), cycle(2, 100, practice=True), cycle(3, 100, mode="paper"), cycle(4, 100, mode="real")]
+    for filters in ({}, {"session_types": ["real"]}, {"session_types": ["paper"]}, {"created_from": RUN}, {"include_practice": False}, {"side": "buy"}):
+        svc.strategy_detail(USER, CAT, STRAT, filters)
+        svc.overview(USER, filters)
+    assert len(cycles.seen) == 1
+    assert cycles.seen[0].get("include_practice") is True and not cycles.seen[0].get("session_type")
+    other = svc.strategy_detail("someone-else", CAT, STRAT)  # another user reads for themselves
+    assert len(cycles.seen) == 2 and other["trades"]["headline"]["trades"] == 4
+
+
+def test_a_cycle_with_no_run_time_is_left_out_of_a_run_date_range(database, cycles):
+    cycles += [{**cycle(1, 100), "created_at": 0}, cycle(2, 100)]
+    assert len(svc.strategy_detail(USER, CAT, STRAT)["trades"]["rows"]) == 2
+    assert [r["cycle_id"] for r in svc.strategy_detail(USER, CAT, STRAT, {"created_from": RUN})["trades"]["rows"]] == ["c2"]
 
 
 def test_side_filter_uses_the_direction_the_trade_profits_from(database, cycles):
