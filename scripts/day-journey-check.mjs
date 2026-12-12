@@ -14,11 +14,12 @@ const cycles=[c(0,800),c(1,-400),c(2,800,'two')]
 const statsCycles=[4,-5,-4,7,8].map((pnl,i)=>({...c(i,pnl),starting_capital:100}))
 const paths=JSON.parse(execFileSync(process.env.PYTHON_BIN||'python3',['-c','import sys,json;from app.services.day_journey import journeys;print(json.dumps(journeys(json.load(sys.stdin))))'],{input:JSON.stringify(statsCycles),env:{...process.env,PYTHONPATH:root+'/backend'},encoding:'utf8'}))
 await build({stdin:{contents:`
+// desktopAnalysis.css first, as in the built app (dayJourney.css loads after it); the other order hid a collapsed trades list (Phase 28 Sprint 21).
+import '${root}/shared/analysis/kline/desktopAnalysis.css';
 import React from 'react';import{createRoot}from'react-dom/client';
 import{AnalysisProvider}from'${root}/shared/analysis/environment';
 import{GroupCard}from'${root}/shared/analysis/TradeAnalysis';
 import DayPathBehavior from '${root}/shared/analysis/DayPathBehavior';
-import '${root}/windowsapp/src/desktopAnalysis.css';
 const cycles=${JSON.stringify(cycles)},paths=${JSON.stringify(paths)};
 const sessions=['one','two'].map((id,i)=>({session_id:id,user_id:'u',symbol:'NIFTY',date:'2026-10-15',start_time:'09:15',instrument_type:'options',session_type:'paper',session_capital:i?30000:10000,net_pnl:i?800:400,pnl_pct:4,total_commission:0,trade_count:2,round_trip_count:1,buy_count:1,sell_count:1}));
 const group={key:'group',date:'2026-10-15',symbol:'NIFTY',instrument_type:'options',session_type:'paper',sessions,totalPnl:1200,totalTrades:3,totalCommission:0,sessionCapital:10000};
@@ -54,6 +55,8 @@ try{
    const journeyBox=await journey.boundingBox()
    assert.ok(Math.abs(listBox.height-journeyBox.height)<1,'Desktop journey matches trades height')
    assert.ok(Math.abs(listBox.y-journeyBox.y)<1,'Desktop top panels align')
+   assert.ok(listBox.height>=220,'Desktop trades table is not collapsed')
+   await page.locator('.analysis-trades-list tbody tr').first().waitFor({state:'visible'})
    const chartBox=await page.getByTestId('price-charts').boundingBox()
    assert.ok(chartBox.y>=listBox.y+listBox.height&&chartBox.y<=listBox.y+listBox.height+13,'Journey does not push charts down')
   }

@@ -226,6 +226,14 @@ def test_a_session_without_a_saved_limit_uses_the_fixed_legacy_limit():
     assert svc.LEGACY_GUARDRAIL_LIMIT_PCT == 12.0
 
 
+def test_the_max_win_percent_is_saved_with_the_session_or_estimated_from_the_setting():
+    assert svc.session_max_win({"guardrail_limit_snapshot": {"ban_capital_pct": 8, "max_win_pct": Decimal("6.5")}}) == (6.5, "saved")
+    older = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5")}}  # created before the Max Win percent was saved
+    assert svc.session_max_win(older, current=7.0) == (7.0, "estimated")
+    assert svc.session_max_win({}, current=None) == (10.0, "estimated")
+    assert svc.session_max_win({"guardrail_limit_snapshot": {"max_win_pct": Decimal("0")}}, current=9) == (9.0, "estimated")
+
+
 @pytest.fixture
 def database(behavior_database, monkeypatch):
     monkeypatch.setattr(svc, "_ENSURED", False)
@@ -233,7 +241,7 @@ def database(behavior_database, monkeypatch):
 
 
 def stub_day(monkeypatch, sessions, cycles_by_session):
-    monkeypatch.setattr(svc, "_day_sessions", lambda user, date, mode=None: [s for s in sessions if s["date"] == date and (mode is None or s.get("session_type", "sim") == mode)])
+    monkeypatch.setattr(svc, "_day_sessions", lambda user, date, mode=None, symbol=None: [s for s in sessions if s["date"] == date and (mode is None or s.get("session_type", "sim") == mode) and (symbol is None or s["symbol"] == symbol)])
     monkeypatch.setattr(performance_service, "load_session_cycles", lambda session, **kw: cycles_by_session[session["session_id"]])
 
 
@@ -427,9 +435,9 @@ def test_api_and_desktop_routes_are_owner_only_and_read_only(database, monkeypat
 def test_the_snapshot_reads_the_users_limit_and_never_raises(monkeypatch):
     from app.services import guardrail_service, user_settings_service
     monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {"guardrail_ban_capital_pct": 8.0, "guardrail_ban_enabled": True})
-    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 8.0, "ban_enabled": True}
-    monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {})
-    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 10.0, "ban_enabled": False}
+    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 8.0, "ban_enabled": True, "max_win_pct": 10.0}
+    monkeypatch.setattr(user_settings_service, "get_settings", lambda user: {"pnl_max_win_pct": 7.5})
+    assert guardrail_service.guardrail_limit_snapshot("alice") == {"ban_capital_pct": 10.0, "ban_enabled": False, "max_win_pct": 7.5}
     def boom(user): raise RuntimeError("no settings table")
     monkeypatch.setattr(user_settings_service, "get_settings", boom)
     assert guardrail_service.guardrail_limit_snapshot("alice") is None
@@ -446,10 +454,10 @@ def test_the_snapshot_is_written_with_the_session_and_read_back_on_resume(monkey
     monkeypatch.setattr("app.services.db.get_dynamodb_resource", lambda: SimpleNamespace(Table=lambda name: table))
     session = sim.SimulationSession(session_id="x1", symbol="NIFTY", date="2026-11-16", start_time="09:15:00", speed=1.0)
     session.user_id = "alice"
-    session.guardrail_limit_snapshot = {"ban_capital_pct": 8.0, "ban_enabled": True}
+    session.guardrail_limit_snapshot = {"ban_capital_pct": 8.0, "ban_enabled": True, "max_win_pct": 6.0}
     sim._upsert_session_to_db(session)
     saved = table.items[-1]["guardrail_limit_snapshot"]
-    assert saved == {"ban_capital_pct": Decimal("8.0"), "ban_enabled": True}
+    assert saved == {"ban_capital_pct": Decimal("8.0"), "ban_enabled": True, "max_win_pct": Decimal("6.0")}
     # a session without a snapshot (created before this change) writes no such field
     older = sim.SimulationSession(session_id="x2", symbol="NIFTY", date="2026-11-16", start_time="09:15:00", speed=1.0)
     older.user_id = "alice"
@@ -460,7 +468,9 @@ def test_the_snapshot_is_written_with_the_session_and_read_back_on_resume(monkey
 def test_a_resumed_session_reads_its_saved_limit_back_and_keeps_writing_it(monkeypatch):
     from app.services import simulation as sim
     row = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5"), "ban_enabled": True}}
-    assert sim.limit_snapshot_from_record(row) == {"ban_capital_pct": 8.5, "ban_enabled": True}
+    assert sim.limit_snapshot_from_record(row) == {"ban_capital_pct": 8.5, "ban_enabled": True}  # a session from before Phase 28 has no Max Win percent
+    with_win = {"guardrail_limit_snapshot": {"ban_capital_pct": Decimal("8.5"), "ban_enabled": True, "max_win_pct": Decimal("6")}}
+    assert sim.limit_snapshot_from_record(with_win) == {"ban_capital_pct": 8.5, "ban_enabled": True, "max_win_pct": 6.0}
     assert sim.limit_snapshot_from_record({}) is None
     assert sim.limit_snapshot_from_record({"guardrail_limit_snapshot": "junk"}) is None
     assert sim.limit_snapshot_from_record({"guardrail_limit_snapshot": {"ban_capital_pct": "x"}}) is None
@@ -496,3 +506,29 @@ def test_notes_tab_rule_numbers_match_the_config():
     assert shown["cleanDayTiers"] == [list(tier) for tier in config["clean_day_tiers"]]
     assert shown["wipeMinWins"] == config["wipe_min_wins"]
     assert shown["wipeTiers"] == [list(tier) for tier in config["wipe_tiers"]]
+
+
+def test_an_analysis_card_is_scored_on_its_own_symbol_and_type(database, monkeypatch):
+    # Two Real sessions of one date: NIFTY fully labelled, SENSEX not labelled at all. NIFTY's card must not wait for SENSEX.
+    nifty_session = {**SESSION, "session_id": "n1", "symbol": "NIFTY", "session_type": "real", "created_at": 1}
+    sensex_session = {**SESSION, "session_id": "x1", "symbol": "SENSEX", "session_type": "real", "created_at": 2}
+    nifty = labelled(cycles_of(*[f for g in [trade(n, n * 600, 3) for n in range(1, 6)] for f in g], session=nifty_session))
+    sensex = cycles_of(*[f for g in [trade(n, n * 600, 3) for n in range(11, 14)] for f in g], session=sensex_session)
+    stub_day(monkeypatch, [nifty_session, sensex_session], {"n1": nifty, "x1": sensex})
+    monkeypatch.setattr(svc, "_user_session_rows", lambda user: [nifty_session, sensex_session])
+    original = svc.score_day
+    monkeypatch.setattr(svc, "score_day", lambda *a, **k: original(*a, **{**k, "load_frame": NO_CANDLES}))
+    # the whole type is still waiting for SENSEX (the Stats trend and the Summary read this one)
+    whole = svc.get_day_score("alice", "2026-11-16", "real")
+    assert whole["status"] == "pending_labels" and [r["symbol"] for r in whole["unlabelled"]] == ["SENSEX"] and "symbol" not in whole
+    card = svc.get_day_score("alice", "2026-11-16", "real", symbol="NIFTY")
+    assert card["status"] == "scored" and card["symbol"] == "NIFTY" and card["closed"] == len(nifty) == card["labelled"]
+    other = svc.get_day_score("alice", "2026-11-16", "real", symbol="SENSEX")
+    assert other["status"] == "pending_labels" and other["closed"] == len(sensex) and [r["symbol"] for r in other["unlabelled"]] == ["SENSEX"]
+    # stored on its own key; the date-wide lists never show it, the one-symbol list shows only it
+    assert [row["date"] for row in svc._table().scan()["Items"]] == ["2026-11-16#real#NIFTY"]
+    assert svc.list_scores("alice") == []
+    assert [(r["date"], r["mode"], r["symbol"]) for r in svc.list_scores("alice", by_symbol=True)] == [("2026-11-16", "real", "NIFTY")]
+    assert svc.get_day_score("alice", "2026-11-16", "real", symbol="NIFTY")["fingerprint"] == card["fingerprint"]
+    with pytest.raises(ValueError):
+        svc.clean_symbol("NIFTY#1")

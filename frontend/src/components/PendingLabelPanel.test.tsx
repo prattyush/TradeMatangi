@@ -18,6 +18,8 @@ vi.mock('../services/api', () => {
       getEntryTags: vi.fn().mockResolvedValue(['AS_PER_PATTERN', 'FOMO_ENTRY']),
       getExitTags: vi.fn().mockResolvedValue(['AS_PER_PATTERN', 'TARGET_HIT']),
       saveLabels,
+      getLabels: vi.fn().mockResolvedValue([]),
+      getRoundTrips: vi.fn().mockResolvedValue([]),
     },
   }
 })

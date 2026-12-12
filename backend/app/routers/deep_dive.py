@@ -36,6 +36,14 @@ class SetupRef(DiveRef):
     symbol: str
     date: str
     side: Side
+    setup_no: int = Field(default=1, ge=1, le=10)  # 1 is the first setup of the day; older clients never send it
+
+
+class DayRef(DiveRef):
+    """A marked day (its first setup or any later one): the day, symbol and side a new setup is added to."""
+    symbol: str
+    date: str
+    side: Side
 
 
 class SetupIn(SetupRef):
@@ -47,6 +55,7 @@ class SetupIn(SetupRef):
     annotations: Optional[list[AnnotationItem]] = None
     outcome: Optional[Literal["success", "failed"]] = None
     strength: Optional[Literal["ideal", "average", "poor"]] = None  # only with a success; grading a day makes it a success
+    risk_ratio: Optional[float] = None  # 1 : x, 0.25 to 2.5 in steps of 0.25; only a success has one (a failure has none)
     notes: Optional[str] = None
 
 
@@ -90,6 +99,14 @@ async def _run(fn, *args, **kwargs):
 @router.get("/dives")
 async def list_dives(user_id: str = Depends(get_request_user_id)):
     return {"dives": await _run(svc.list_dives, user_id)}
+
+
+@router.get("/holidays")
+async def get_holidays(user_id: str = Depends(get_request_user_id)):
+    """Market holidays (built-in NSE list plus the ones an operator added), so the Mark days calendar can show them as closed."""
+    from app.utils import NSE_HOLIDAYS, extra_holidays
+    days = {d.isoformat() for d in NSE_HOLIDAYS} | {d.isoformat() for d in extra_holidays()}
+    return {"holidays": sorted(days)}
 
 
 @router.get("/dive")
@@ -162,25 +179,35 @@ async def get_stats_all(user_id: str = Depends(get_request_user_id)):
 
 @router.put("/setup")
 async def put_setup(req: SetupIn, user_id: str = Depends(get_request_user_id)):
-    fields = req.model_dump(exclude_unset=True, exclude={"category", "strategy", "symbol", "date", "side"})
-    return await _run(svc.upsert_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side, fields)
+    fields = req.model_dump(exclude_unset=True, exclude={"category", "strategy", "symbol", "date", "side", "setup_no"})
+    return await _run(svc.upsert_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side, fields,
+                      req.setup_no)
 
 
 @router.delete("/setup")
 async def delete_setup(category: str = Query(...), strategy: str = Query(...), symbol: str = Query(...),
-                       date: str = Query(...), side: Side = Query(...), user_id: str = Depends(get_request_user_id)):
-    deleted = await _run(svc.delete_setup, user_id, category, strategy, symbol, date, side)
+                       date: str = Query(...), side: Side = Query(...), setup_no: int = Query(1, ge=1, le=10),
+                       user_id: str = Depends(get_request_user_id)):
+    deleted = await _run(svc.delete_setup, user_id, category, strategy, symbol, date, side, setup_no)
     return {"status": "deleted" if deleted else "not_found"}
+
+
+@router.post("/setup/add")
+async def add_setup(req: DayRef, user_id: str = Depends(get_request_user_id)):
+    """Add the next setup to a marked day (an empty one with the next number); returns it."""
+    return await _run(svc.add_setup, user_id, req.category, req.strategy, req.symbol, req.date, req.side)
 
 
 @router.put("/setup/tag-values")
 async def put_tag_values(req: TagValuesIn, user_id: str = Depends(get_request_user_id)):
-    return await _run(svc.set_tag_values, user_id, req.category, req.strategy, req.symbol, req.date, req.side, req.tag_values)
+    return await _run(svc.set_tag_values, user_id, req.category, req.strategy, req.symbol, req.date, req.side, req.tag_values,
+                      req.setup_no)
 
 
 @router.post("/setup/save-to-patterns")
 async def save_to_patterns(req: SetupRef, user_id: str = Depends(get_request_user_id)):
-    return await _run(svc.save_to_patterns, user_id, req.category, req.strategy, req.symbol, req.date, req.side)
+    return await _run(svc.save_to_patterns, user_id, req.category, req.strategy, req.symbol, req.date, req.side,
+                      req.setup_no)
 
 
 # ── Tags ────────────────────────────────────────────────────────────────

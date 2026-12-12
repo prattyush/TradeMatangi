@@ -6,7 +6,7 @@ import type { Dive, DiveSummary } from '../types'
 import ChartFrame from './ChartFrame'
 import { comparableDives, dayKey, dayOptionLabel, daysNewestFirst, diveKey, legOrUnderlying, legsFor, sideLeg, type CompareLeg } from './compareModel'
 import { DeepDiveHostProvider, useDeepDiveHost, type DeepDiveHost } from './host'
-import { markCount } from './inDepthModel'
+import { dayChartMarks, markCount } from './inDepthModel'
 import { useFillWindow } from './useFillWindow'
 import { useViewStrikes } from './useViewStrikes'
 import './deepdive.css'
@@ -103,18 +103,18 @@ function ComparePane({ id, dives, initial, maximized, hidden, onToggle }: PanePr
       <AnalysisIntervalScope key={dayKey(setup)} initial={setup.interval_minutes}>
         {shownLeg === 'underlying'
           ? <Chart key={`${dayKey(setup)}-ul`} symbol={setup.symbol} date={setup.date} title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`}
-            historicalDays={settings.historicalDays} annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={summary.strategy} activeCategory={summary.category} />
+            historicalDays={settings.historicalDays} dayWeek annotations={dayChartMarks(setup, days, 'underlying')} activeStrategy={summary.strategy} activeCategory={summary.category} />
           : strikes.state === 'ready' && strike !== undefined
             ? <Chart key={`${dayKey(setup)}-${shownLeg}-${strike}`} symbol={setup.symbol} date={setup.date} title={`${setup.symbol} ${shownLeg} ${strike} · ${formatDay(setup.date)} · ${markCount(setup, shownLeg)} marks`}
               strike={strike} right={shownLeg} expiry={strikes.expiry} historicalDays={settings.historicalDays}
-              annotations={setup.annotations.filter(a => a.instrument === shownLeg)} activeStrategy={summary.strategy} activeCategory={summary.category} />
+              annotations={dayChartMarks(setup, days, shownLeg)} activeStrategy={summary.strategy} activeCategory={summary.category} />
             : strikes.state === 'error'
               ? <p className="pl-error" role="alert">Could not pick the {shownLeg} strike: {strikes.error}</p>
               : <p className="pl-muted dd-empty">Picking the {shownLeg} strike…</p>}
       </AnalysisIntervalScope>
     </ChartFrame>}
     {dive && setup && <p className="pl-muted dd-compare-note">
-      {setup.outcome === 'failed' ? 'Failed' : setup.outcome === 'success' ? `Success${setup.strength ? ` (${setup.strength})` : ''}` : 'No outcome marked'}
+      {setup.outcome === 'failed' ? 'Failed' : setup.outcome === 'success' ? `Success${setup.strength ? ` (${setup.strength})` : ''}${setup.risk_ratio != null ? ` · 1 : ${setup.risk_ratio}` : ''}` : 'No outcome marked'}
       {shownLeg !== 'underlying' && strikes.state === 'ready' ? ` · strike ${strikes.source === 'saved' ? 'saved with the day' : 'picked for a look (Max Price at 09:30, premium at most 75)'}` : ''}
       {setup.notes ? ` · ${setup.notes}` : ''}
     </p>}

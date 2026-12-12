@@ -22,4 +22,21 @@
 .td-charts { display: flex; flex-direction: row; gap: 8px; flex: 1 1 0; min-height: 0; }
 .td-chartbox { flex: 1 1 0; min-width: 0; min-height: 400px; display: flex; flex-direction: column; border: 1px solid #293142; border-radius: 6px; overflow: hidden; }
 .td-chartbox > :not(.dd-frame-bar) { flex: 1; min-height: 0; }
+/* The Charts: switch. Side by side is the default here; stacked puts the underlying above the contract chart, each at least 300px high (the area scrolls if the window is short). */
+.td-layout-row { display: flex; }
+.td-actions .dd-layout, .td-layout-row .dd-layout { margin-left: 0; }
+.td-charts[data-layout="stacked"] { flex-direction: column; overflow-y: auto; }
+.td-charts[data-layout="stacked"] .td-chartbox { min-height: 300px; }
 @media (max-width: 1000px) { .td { flex-direction: column; } .td-strategies { flex: none; } .td-charts { flex-direction: column; flex: none; } .td-chartbox { flex: none; height: 340px; } }
+
+/* Session modes, sortable headers and the Strategy-as filter (Phase 28) */
+.td-modes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.td-chip { background: #161b22; border: 1px solid #30363d; color: #8b949e; border-radius: 12px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.td-chip:hover { border-color: #58a6ff; color: #e6edf3; }
+.td-chip.on { background: #12243a; border-color: #388bfd; color: #e6edf3; }
+.td-clear, .td-more { background: none; border: none; color: #58a6ff; font-size: 12px; cursor: pointer; padding: 0 4px; }
+.td-tablebar { white-space: nowrap; }
+.td-tablebar select { height: 18px; margin: -2px 0; padding: 0 2px; font-size: 11px; vertical-align: middle; }
+.td-sort { background: none; border: none; color: inherit; font: inherit; line-height: inherit; font-weight: 600; cursor: pointer; padding: 0; text-align: left; }
+.td-sort:hover { color: #58a6ff; }
+.td-tablebar select { background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 4px; }

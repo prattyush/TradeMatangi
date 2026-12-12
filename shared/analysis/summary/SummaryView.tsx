@@ -44,7 +44,7 @@ export default function SummaryView(props: Props) {
     const mine = ++generation.current
     setLoading(true); setError('')
     source.days(filters).then(
-      value => { if (mine !== generation.current) return; for (const day of value.days) for (const item of day.symbols) symbols.current.add(item.symbol); setResult(value); setLoading(false) },
+      value => { if (mine !== generation.current) return; for (const day of value.days) if (day.symbol) symbols.current.add(day.symbol); setResult(value); setLoading(false) },
       cause => { if (mine !== generation.current) return; setError(cause instanceof Error ? cause.message : String(cause)); setResult(null); setLoading(false) },
     )
   }, [source, filters, environment.dataRevision])
@@ -81,12 +81,12 @@ export default function SummaryView(props: Props) {
     {loading && !result && <p className="sm-muted" role="status">Loading the Summary…</p>}
     {result && <p className="sm-headline" data-testid="summary-headline" aria-live="polite">
       {totals.days} {totals.days === 1 ? 'day' : 'days'} · {totals.trades} closed trades · net {money(totals.net_pnl)} · {totals.winning_days} up, {totals.losing_days} down
-      {result.truncated && <span className="sm-warn"> · showing the newest {result.days.length} of {result.total_days} days: narrow the dates to see the rest</span>}
+      {result.truncated && <span className="sm-warn"> · showing the newest {totals.days} of {result.total_days} days: narrow the dates to see the rest</span>}
       {loading && <span className="sm-muted"> · updating…</span>}
     </p>}
     {result && result.days.length === 0 && !loading && <p className="sm-muted" role="status">No trading days match these filters. Widen the dates or clear a filter.</p>}
     {result && result.days.length > 0 && (layout === 'deck'
       ? <SummaryDeck days={result.days} start={deckStart} onList={() => choose('list')} />
-      : <div className="sm-list">{result.days.map(day => <SummaryDayCard key={day.date} day={day} onDeck={date => { setDeckStart(date); choose('deck') }} />)}</div>)}
+      : <div className="sm-list">{result.days.map(day => <SummaryDayCard key={day.key} day={day} onDeck={key => { setDeckStart(key); choose('deck') }} />)}</div>)}
   </div>
 }

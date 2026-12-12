@@ -1,4 +1,5 @@
 import { feedNotice } from '../../shared/liveFeedNotice'
+import type { TargetSize } from '../../shared/charts/targetSize'
 import { shouldResetLabelTracking } from './hooks/roundTripIndexer'
 import { AppWindowControls } from '../../shared/AppWindowControls'
 import { InstallAppControl } from '../../webapp/src/InstallApp'
@@ -10,6 +11,7 @@ import { useWebsiteChartRenderer } from "./hooks/useWebsiteChartRenderer";
 import { chartEntryError, chartMarketPrice, matchesChartContract } from "./services/chartOrderContext";
 import TradingChartHost from './components/TradingChartHost'
 import { useTradingDisplaySettings } from './hooks/useTradingDisplaySettings'
+import { historyToolsAllowed } from '../../shared/charts/historyTools'
 import { useCandleAlert, type CandleAlertClock } from '../../shared/useCandleAlert'
 import { headerAlertColor, maxSizeAlertActive, type SizedPosition } from '../../shared/maxSizeAlert'
 import { effectiveDisplayMode } from '../../shared/pnlMilestone'
@@ -24,7 +26,7 @@ import ChartEntryTicket, { type EntryTicket as ContextMenuEntryTicket } from './
 import TradingSafetyActions from './components/TradingSafetyActions'
 import NotificationCenter, { NotificationHeadline, type HistoryRequest } from './components/NotificationCenter'
 import { useFlashError } from './hooks/useFlashError'
-import { flashError, flashMessage, flashPatternAlert, setNotificationAccount, setNotificationContext } from './services/notifications'
+import { flashError, flashGuardrail, flashMessage, flashPatternAlert, setNotificationAccount, setNotificationContext } from './services/notifications'
 import { BACKEND_URL } from './config'
 import { contractPosition, unrealizedPnl } from './services/positionAccounting'
 import { applyRecoveryEvent, pruneRecoveryNotices, RecoveryNotices } from './services/protectionRecoveryState'
@@ -43,15 +45,19 @@ import type { PracticeMode, PracticePlan } from '../../shared/practice/types'
 import { practiceStartConfig } from '../../shared/practice/startConfig'
 import { snapStartTime } from '../../shared/practice/model'
 import ChartStructures from './pages/ChartStructures'
+import Playbook from './pages/Playbook'
 import type { ChartVisibleRange, PaneType } from './components/Chart'
 import ChartContextMenu, { ContextMenuAction } from './components/ChartContextMenu'
-import SessionControls, { OptionsReadyConfig } from './components/SessionControls'
+import SessionControls, { OptionsReadyConfig, START_STEPWISE_KEY, todayIST } from './components/SessionControls'
 import TradePanel from './components/TradePanel'
 import TradeHistory from './components/TradeHistory'
 import OrderPanel from './components/OrderPanel'
 import WalletWidget from './components/WalletWidget'
 import SessionSwitcher from './components/SessionSwitcher'
 import GuardRailPopup from './components/GuardRailPopup'
+import GuardrailMenu from '../../shared/GuardrailMenu'
+import ChartGuardrailMenu, { chartGuardrailKey, type AveragingMode, type BarLockWant, type ChartGuardrailKey, type ChartGuardrailsState } from '../../shared/ChartGuardrailMenu'
+import { armBlockRect, blockRectBounds, blockRectTarget, disarmBlockRect, isBlockRectArmed, onBlockRectArmChange } from '../../shared/charts/blockRectArm'
 import SettingsModal, { loadFundsRatios, loadTargetDeviationPct, loadBrokeragePerOrder, loadStrategyIntervalSecs, loadAutostopTriggerType, loadAutostopDeviationPct, loadHistoricalDays, loadBreakevenMode, loadTargetProfitBufferTicks, loadAggrSlOnlyInProfit, loadAutoStartEventSnapshots, loadStepwiseLabelingPopupEnabled, loadLabelingModeByType, loadTradingRocRatioMode, FundsRatios, SizingMode, RiskRatios, QuantityTiers, GuardRailSettingsLocal, loadSizingMode, loadRiskRatios, loadQuantityTiers, loadDefaultSlPct } from './components/SettingsModal'
 import { StrategyResponse, StartStrategyRequest, OpenOptionContract, BrokerOrder } from './services/api'
 import LoginScreen from './components/LoginScreen'
@@ -90,7 +96,7 @@ interface PaneConfig {
 type LayoutPreset = 1 | 2 | 3 | 4 | 5 | 6 | 7
 const INTERVAL_OPTIONS = [1, 2, 3, 5, 15, 30]
 let nextPaneId = 10
-type WorkspaceView = 'trading' | 'analysis' | 'patterns' | 'structures'
+type WorkspaceView = 'trading' | 'analysis' | 'patterns' | 'structures' | 'playbook'
 
 interface WorkspaceSnapshot {
   view?: WorkspaceView
@@ -218,6 +224,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const sim = useSimulation()
   const websiteChartRenderer = useWebsiteChartRenderer()
   const [showSwing, setShowSwing] = useState(false)
+  // The Replay / Stepwise start switch: the wallet shown (and reset in Settings) before a session starts is that mode's own wallet.
+  const [startStepwise, setStartStepwise] = useState(() => localStorage.getItem(START_STEPWISE_KEY) === 'true')
+  const walletMode: 'stepwise' | undefined = sim.sessionId ? (sim.sessionType === 'stepwise' ? 'stepwise' : undefined) : (startStepwise && sim.date !== todayIST() ? 'stepwise' : undefined)
   const [showSwingKotakLogin,setShowSwingKotakLogin]=useState(false),[swingBrokerRevision,setSwingBrokerRevision]=useState(0)
   const swingRequest = useCallback<SwingRequest>(async <T,>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: Record<string, unknown>) => {
     const response = await fetch(`${BACKEND_URL}/api/swing/portfolios${path ? '/' + path : ''}`, {
@@ -255,6 +264,8 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     candleSeconds: stratIntervalSecsRef.current, speed: sim.group?.speed, stepwise: sim.stepwise,
   }), [sim.sessionId, sim.sessionState, sim.sessionType, sim.symbol, sim.date, sim.latestEquityTick, sim.latestCETick, sim.latestPETick, sim.group?.speed, sim.stepwise])
   const { recordingState, recordingError, recordingNotice, startRecording, pauseRecording, resumeRecording, stopRecording } = useRecording(recordingClock, 'website')
+  // The "start screen recording when a session starts" setting (kept from the user's settings, read when Start is pressed).
+  const [autoStartRecording, setAutoStartRecording] = useState(false)
   const simRef = useRef(sim)
   const { snapshotActive, startSnapshots, stopSnapshots, captureSnapshot, notifyCommit } = useSnapshot(simRef)
   // Keep simRef in sync with latest sim state for useSnapshot; tell it a commit has landed so
@@ -274,7 +285,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       const gap = (event as CustomEvent<{ target_deviation_pct?: number }>).detail?.target_deviation_pct
       if (!disposed && gap != null) setTargetDeviationPct(gap)
     }
-    const refresh = () => { void api.getUserSettings().catch(error => console.warn('Could not load execution gaps', error)) }
+    const refresh = () => { void api.getUserSettings().then(settings => setAutoStartRecording(Boolean(settings.auto_start_recording))).catch(error => console.warn('Could not load execution gaps', error)) }
     window.addEventListener('execution-gap-settings', sync)
     window.addEventListener('focus', refresh)
     refresh()
@@ -309,7 +320,33 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [, setProtectionRecovery] = useState<RecoveryNotices>({})
   useEffect(() => { setProtectionRecovery({}) }, [sim.sessionId])
   const [isRealTradingUser, setIsRealTradingUser] = useState(false)
-  const [guardrailPopup, setGuardrailPopup] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN'; reason: string } | null>(null)
+  // Live on / off of the guardrails that can be switched during a session (the header Guardrails menu), read from the backend session.
+  const [guardrailFlags, setGuardrailFlags] = useState<Record<string, boolean>>({})
+  const [blockRect, setBlockRect] = useState<import('./services/api').BlockRect | null>(null)
+  // Per-chart guardrails (BAN Averaging): the dropdown beside each chart's Maximize button.
+  const [chartGuardrails, setChartGuardrails] = useState<ChartGuardrailsState>({})
+  const [blockRectArmed, setBlockRectArmed] = useState(isBlockRectArmed)
+  useEffect(() => onBlockRectArmChange(() => setBlockRectArmed(isBlockRectArmed())), [])
+  const [guardrailPopup, setGuardrailPopupState] = useState<{ type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING' | 'RECTANGLE' | 'AVERAGING' | 'BARLOCK'; reason: string } | null>(null)
+  // A BAN lasts the session and keeps its corner notice; a BLOCK or COOLDOWN is a toast that vanishes by itself (and never replaces a BAN).
+  const setGuardrailPopup = useCallback((next: { type: 'BLOCK' | 'COOLDOWN' | 'BAN' | 'TIMING' | 'RECTANGLE' | 'AVERAGING' | 'BARLOCK'; reason: string } | null) => {
+    if (next && next.type !== 'BAN') { flashGuardrail(next.type, next.reason); return }
+    setGuardrailPopupState(next)
+  }, [])
+  // Read the session's live guardrail flags when a session is running, and again whenever a guardrail fires (a BAN locks its own toggle).
+  const guardrailEventTick = guardrailPopup?.type
+  const guardrailSessionId = sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null
+  useEffect(() => {
+    if (!guardrailSessionId) { setGuardrailFlags({}); setBlockRect(null); setChartGuardrails({}); disarmBlockRect(); return }
+    let cancelled = false
+    api.getGuardRailStatus(guardrailSessionId).then(status => {
+      if (cancelled) return
+      setGuardrailFlags(status.active ?? {})
+      setBlockRect(status.block_rect ?? null)
+      setChartGuardrails(status.chart_guardrails ?? {})
+    }).catch(() => { /* the menu keeps its last state; a failed read is not worth a toast */ })
+    return () => { cancelled = true }
+  }, [guardrailSessionId, guardrailEventTick])
   const [combinedPnlOpen, setCombinedPnlOpen] = useState(false)
   const [autoStartSnapshots, setAutoStartSnapshots] = useState(loadAutoStartEventSnapshots)
   const [stepwiseLabelingPopup, setStepwiseLabelingPopup] = useState(loadStepwiseLabelingPopupEnabled)
@@ -342,7 +379,11 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const [showPatternLibrary, setShowPatternLibrary] = useState(false)
   // Strategy Practice: the run whose review the Pattern Library's Practice tab should open (set by the Review button after Stop).
   const [practiceReviewId, setPracticeReviewId] = useState<string | null>(null)
+  // The Playbook's Drill this: opens the Pattern Library on the Practice tab with that strategy chosen.
+  const [practiceDrill, setPracticeDrill] = useState<{ category: string; strategy: string } | null>(null)
   const [showChartStructures, setShowChartStructures] = useState(false)
+  // The Playbook (Phase 28): the researched strategies, a full page like the Pattern Library.
+  const [showPlaybook, setShowPlaybook] = useState(false)
   const [sessionControlsVisible, setSessionControlsVisible] = useState(true)
   const [addingSession, setAddingSession] = useState(false)
   const [addSessionSymbol, setAddSessionSymbol] = useState('NIFTY')
@@ -517,7 +558,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const handleSaveExit = useCallback(async (
     rtIndex: number,
     right: string | null,
-    fields: { actual_category: string; actual_strategy: string; exit_tag: string },
+    fields: { actual_category: string; actual_strategy: string; exit_tag: string; expected_category?: string; expected_strategy?: string; entry_tag?: string },
   ) => {
     if (!sim.sessionId) return
     // Fetch existing label for this RT so we preserve expected_* and entry_tag
@@ -540,17 +581,21 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       }
     } catch { /* ignore — proceed with empty defaults */ }
 
+    const expectedCategory = fields.expected_category ?? existingExpected.expected_category
+    const expectedStrategy = fields.expected_strategy ?? existingExpected.expected_strategy
     await api.saveLabels([{
       session_id: sim.sessionId,
       round_trip_index: rtIndex,
-      expected_category: existingExpected.expected_category,
-      expected_strategy: existingExpected.expected_strategy,
+      // An Expected entered in the exit popup (Phase 28 Sprint 17) replaces the blank one saved at entry.
+      expected_category: expectedCategory,
+      expected_strategy: expectedStrategy,
       actual_category: fields.actual_category,
       actual_strategy: fields.actual_strategy,
-      entry_tag: existingExpected.entry_tag,
+      entry_tag: fields.entry_tag ?? existingExpected.entry_tag,
       exit_tag: fields.exit_tag,
     }])
-    sim.recordSavedExit(sim.sessionId, rtIndex, right)
+    // The pending exit row goes only when the Expected pattern is there too; with just the Actual it stays until the Expected is entered.
+    sim.recordSavedExit(sim.sessionId, rtIndex, right, Boolean(expectedCategory || expectedStrategy))
   }, [sim.sessionId, sim.recordSavedExit])
 
   // ── Pane state ──────────────────────────────────────────────────────────────
@@ -617,6 +662,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   const resetWorkspaceToIdle = useCallback(() => {
     setShowPatternLibrary(false)
     setShowChartStructures(false)
+    setShowPlaybook(false)
     setShowAnalysis(false)
     setSessionControlsVisible(true)
     setLayoutPreset(2)
@@ -665,6 +711,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
         setShowBrowse(false) // a session is running: Trading, never hidden behind Browse
         if (saved.view === 'patterns') setShowPatternLibrary(true)
         if (saved.view === 'structures') setShowChartStructures(true)
+        if (saved.view === 'playbook') setShowPlaybook(true)
         if (saved.analysisOpen || saved.view === 'analysis') setShowAnalysis(true)
         if (typeof saved.sessionControlsVisible === 'boolean') {
           setSessionControlsVisible(saved.sessionControlsVisible)
@@ -704,7 +751,9 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       ? 'patterns'
       : showChartStructures
         ? 'structures'
-        : showAnalysis
+        : showPlaybook
+          ? 'playbook'
+          : showAnalysis
           ? 'analysis'
           : 'trading'
     const snapshot: WorkspaceSnapshot = {
@@ -725,7 +774,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       localStorage.setItem(`${workspaceStorageKey}:paper:${sim.sessionId}`, JSON.stringify(snapshot))
     }
   }, [
-    workspaceStorageKey, showPatternLibrary, showChartStructures, showAnalysis,
+    workspaceStorageKey, showPatternLibrary, showChartStructures, showPlaybook, showAnalysis,
     sim.sessionId, sim.sessionType, sim.sessionInstrumentType, panes, layoutPreset, activePaneId, maximizedPaneId,
     instrumentType, optionsReady, sessionControlsVisible, addingSession,
   ])
@@ -850,12 +899,12 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   }, [])
 
   useEffect(() => {
-    if (!showPatternLibrary && !showChartStructures) {
+    if (!showPatternLibrary && !showChartStructures && !showPlaybook) {
       measureChartArea()
       const raf = requestAnimationFrame(measureChartArea)
       return () => cancelAnimationFrame(raf)
     }
-  }, [showPatternLibrary, showChartStructures, measureChartArea])
+  }, [showPatternLibrary, showChartStructures, showPlaybook, measureChartArea])
 
   // ── Options ready: switch to 3-pane options default ─────────────────────────
   const handleOptionsReady = useCallback((cfg: OptionsReadyConfig | null) => {
@@ -1495,6 +1544,13 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       setGuardrailPopup(null)
     } else if (!isActiveSessionEvent && event.type !== 'bar_paused') {
       return
+    } else if (event.type === 'bar_lock_lifted') {
+      const chart = String(event.chart) as ChartGuardrailKey
+      setChartGuardrails(current => { const { [chart]: _lifted, ...rest } = current.bar_locks ?? {}; return { ...current, bar_locks: rest } })
+      flashMessage(`Bar lock lifted: a ${String(event.want)} ${Math.round(Number(event.interval_secs) / 60)}-min bar closed${chart === 'UL' ? ' on the underlying' : ` on ${chart}`}. Entries are open again.`, 'success', 'Guardrails')
+    } else if (event.type === 'block_rect_lifted') {
+      setBlockRect(null)
+      flashMessage('Block rectangle lifted: a bar closed outside the box. Trading is open again.', 'success', 'Guardrails')
     } else if (event.type === 'guardrail_activated') {
       const grType = (event.guardrail_type as string ?? 'BLOCK').toUpperCase() as 'BLOCK' | 'COOLDOWN' | 'BAN'
       const grReason = (event.reason as string) ?? 'Trading paused by guardrail'
@@ -1627,14 +1683,27 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   }, [sim.sessionId, sim.trades.length])
 
   const handleStart = useCallback(async (startTime: string, speed: number, instrumentConfig: InstrumentConfig) => {
+    // Recording first, before any await: the browser only opens the screen picker for a recent click. The first session of a screen only
+    // (a session added to the group, or a recording already running, leaves it alone).
+    const autoRecording = autoStartRecording && !addingSession && recordingState === 'idle'
+    if (autoRecording) {
+      void startRecording(`TradeMatangi_${instrumentConfig.symbol ?? sim.symbol}_${instrumentConfig.date ?? sim.date}_${instrumentConfig.session_type ?? 'sim'}.webm`, { automatic: true })
+    }
     setRunningStrategies([])
     const effectiveSpeed = sim.group?.speed ?? speed
-    const startedSessionId = await sim.startSession(startTime, effectiveSpeed, {
-      ...instrumentConfig,
-      brokerage_per_order: brokeragePerOrder,
-      strategy_interval_secs: stratIntervalSecs,
-      ...(addingSession && sim.groupId ? { group_id: sim.groupId } : {}),
-    })
+    let startedSessionId: string
+    try {
+      startedSessionId = await sim.startSession(startTime, effectiveSpeed, {
+        ...instrumentConfig,
+        brokerage_per_order: brokeragePerOrder,
+        strategy_interval_secs: stratIntervalSecs,
+        ...(addingSession && sim.groupId ? { group_id: sim.groupId } : {}),
+      })
+    } catch (error) {
+      // The session never started: do not leave a recording of nothing running.
+      if (autoRecording) stopRecording()
+      throw error
+    }
     if (instrumentConfig.session_type === 'real') {
       const guardrails = await api.getGuardRailStatus(startedSessionId).catch(() => null)
       if (guardrails) setGuardrailPopup(guardrails.ban_active
@@ -1643,7 +1712,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
     }
     setAddingSession(false)
     if (autoStartSnapshots) startSnapshots()
-  }, [sim.startSession, sim.groupId, sim.group?.speed, addingSession, brokeragePerOrder, stratIntervalSecs, autoStartSnapshots, startSnapshots])
+  }, [sim.startSession, sim.groupId, sim.group?.speed, addingSession, brokeragePerOrder, stratIntervalSecs, autoStartSnapshots, startSnapshots, autoStartRecording, recordingState, startRecording, stopRecording, sim.symbol, sim.date])
 
   // ── Strategy Practice (Phase 26): a replay on a day marked in a Deep Dive, started from the Pattern Library's Practice tab ──
   // The day, start minute and strikes come from the server's pick; the trading screen is the ordinary replay screen.
@@ -1765,13 +1834,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       breakeven_mode: breakevenMode,
       target_profit_value: opts.targetProfitValue as number | undefined,
       target_profit_is_pct: (opts.targetProfitIsPct as boolean) ?? false,
-      target_profit_size: (opts.targetProfitSize as 'full' | 'half') ?? 'full',
+      target_profit_size: (opts.targetProfitSize as TargetSize) ?? 'full',
       target_profit_buffer_ticks: targetProfitBufferTicks,
       lock_profit_value: opts.lockProfitValue as number | undefined,
       lock_profit_is_pct: (opts.lockProfitIsPct as boolean) ?? false,
+      risk_free_target_price: opts.riskFreeTargetPrice as number | undefined,
       entry_sl_price: opts.entry_sl_price as number | undefined,
       underlying_sl_price: opts.underlyingSlPrice as number | undefined,
-      underlying_stoploss_size: opts.underlyingStoplossSize as 'full' | 'half' | undefined,
+      underlying_stoploss_size: opts.underlyingStoplossSize as TargetSize | undefined,
     })
     addStartedStrategy(resp)
   }, [sim.sessionId, autostopTriggerType, autostopDeviationPct, breakevenMode, targetProfitBufferTicks, aggrSlOnlyInProfit, addStartedStrategy])
@@ -1942,6 +2012,19 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
   // ── Layout rendering helpers ──────────────────────────────────────────────────
   const rowHeight = chartPaneHeight(columnHeight, websiteChartRenderer, 2)
 
+  const setChartAveraging = async (chart: ChartGuardrailKey, enabled: boolean, mode: AveragingMode) => {
+    if (!sim.sessionId) return
+    try { setChartGuardrails(await api.setChartAveraging(sim.sessionId, chart, enabled, mode)) } catch (e) { flashError(e, 'Guardrails') }
+  }
+
+  const armChartBarLock = async (chart: ChartGuardrailKey, want: BarLockWant, intervalMin: number) => {
+    if (!sim.sessionId) return
+    try {
+      setChartGuardrails(await api.armBarLock(sim.sessionId, chart, want, intervalMin))
+      flashMessage(`Bar lock on: new ${chart === 'UL' ? '' : `${chart} `}entries are refused until a ${want} ${intervalMin}-min bar closes${chart === 'UL' ? ' on the underlying' : ''}.`, 'warning', 'Guardrails')
+    } catch (e) { flashError(e, 'Guardrails') }
+  }
+
   const renderPane = (pane: PaneConfig, height: number, style?: React.CSSProperties) => {
     const isMaximized = maximizedPaneId === pane.id
     const paneIndex = panes.findIndex(p => p.id === pane.id)
@@ -2008,6 +2091,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           realTrading={sim.sessionType==='real'}
           onBrokerSnapshot={(sessionId,snapshot)=>{if(simRef.current.sessionId!==sessionId)return;sim.applyBrokerSnapshot(sessionId,snapshot);setBrokerOrdersSnapshot({sessionId,orders:snapshot.orders});setBrokerError(snapshot.wallet_error??null)}}
           onOrderDrag={async (order,price)=>{ if(order.session_id!==simRef.current.sessionId)throw new Error('Session changed'); return await sim.updateOrder(order.order_id,order.order_type==='LIMIT'?undefined:price,order.order_type==='LIMIT'?price:undefined,targetDeviationPct) }}
+          historyEnabled={!draft && historyToolsAllowed(tradingDisplay.historyTools, sim.sessionType)}
           pendingStrategyIds={chartPendingStrategyIds}
           onStrategyDrag={handleUpdateStrategyPrice}
           onStrategyCancel={handleCancelStrategy}
@@ -2060,6 +2144,15 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           historicalDays={historicalDays}
           onMaximize={() => setMaximizedPaneId(isMaximized ? null : pane.id)}
           isMaximized={isMaximized}
+          headerEnd={!draft && guardrailSessionId ? (
+            <ChartGuardrailMenu
+              chart={chartGuardrailKey(pane.type === 'options' ? pane.right : null)}
+              optionsSession={sim.sessionInstrumentType === 'options'}
+              state={chartGuardrails}
+              onSetAveraging={(enabled, mode) => setChartAveraging(chartGuardrailKey(pane.type === 'options' ? pane.right : null), enabled, mode)}
+              onArmBarLock={(want, intervalMin) => armChartBarLock(chartGuardrailKey(pane.type === 'options' ? pane.right : null), want, intervalMin)}
+            />
+          ) : undefined}
           swapTargets={swapTargets.length > 0 ? swapTargets : undefined}
           position={draft ? undefined : getPositionForPane(pane)}
           positionLevelsMatch={!draft && (pane.type === 'equity'
@@ -2096,6 +2189,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
 
   if (showChartStructures) {
     return <ChartStructures onClose={() => setShowChartStructures(false)} />
+  }
+
+  if (showPlaybook) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', height: 'var(--app-height, 100vh)', overflow: 'hidden', background: '#0d1117' }}>
+        <Playbook onClose={() => setShowPlaybook(false)} onDrill={(category, strategy) => { setPracticeDrill({ category, strategy }); setShowPlaybook(false); setShowPatternLibrary(true) }} />
+      </div>
+    )
   }
 
   const renderLayout = () => {
@@ -2274,7 +2375,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           </button>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <PatternLibrary practice={{ startPractice, blockedReason: practiceBlockedReason, reviewSessionId: practiceReviewId, onReviewOpened: () => setPracticeReviewId(null) }} />
+          <PatternLibrary practice={{ startPractice, blockedReason: practiceBlockedReason, reviewSessionId: practiceReviewId, onReviewOpened: () => setPracticeReviewId(null), drill: practiceDrill, onDrillUsed: () => setPracticeDrill(null) }} />
         </div>
       </div>
     )
@@ -2342,6 +2443,30 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           label={showGames ? 'Close Games' : 'Games — practice tools for speed, memory, attention and trading skills'} />
         <NavIconButton icon="swing" onClick={() => setShowSwing(true)} label="Swing portfolio — hold positions across days" />
         {sim.sessionId && (sim.sessionState === 'running' || sim.sessionState === 'paused') && <TradingSafetyActions sessionId={sim.sessionId} sessionType={sim.sessionType} onOrdersRequested={async sessionId => { if (simRef.current.sessionId === sessionId) await simRef.current.refreshOpenOrders(sessionId) }} />}
+        {(sim.sessionState === 'running' || sim.sessionState === 'paused') && sim.sessionId && (
+          <GuardrailMenu
+            flags={guardrailFlags}
+            onToggle={async (name, active) => {
+              try { setGuardrailFlags(await api.setSessionGuardrails(sim.sessionId!, { [name]: active })) } catch (e) { flashError(e, 'Guardrails') }
+            }}
+            blockRect={blockRect}
+            blockRectArmed={blockRectArmed}
+            onDrawBlockRect={() => {
+              const sessionId = sim.sessionId!
+              armBlockRect(async drawn => {
+                try {
+                  setBlockRect(await api.setBlockRect(sessionId, { ...blockRectTarget(drawn.instrument), ...blockRectBounds(drawn.points), interval_secs: drawn.intervalSecs }))
+                  flashMessage('Block rectangle on: orders are blocked until a bar closes outside the box.', 'warning', 'Guardrails')
+                } catch (e) { flashError(e, 'Guardrails') }
+              })
+              flashMessage('Block rectangle: pick the Rectangle tool and draw the box on a chart, around the current price.', 'info', 'Guardrails')
+            }}
+            onCancelBlockRect={disarmBlockRect}
+            onClearBlockRect={async () => {
+              try { await api.clearBlockRect(sim.sessionId!); setBlockRect(null) } catch (e) { flashError(e, 'Guardrails') }
+            }}
+          />
+        )}
         {(sim.sessionState === 'running' || sim.sessionState === 'paused') && !guardrailPopup?.type && (
           <button
             onClick={async () => {
@@ -2364,12 +2489,14 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
             BLOCK
           </button>
         )}
-        <WalletWidget date={sim.date} sessionId={sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null} refreshKey={sim.walletRefreshKey} onWalletSnapshot={sim.applyWalletSnapshot} />
+        <WalletWidget date={sim.date} mode={walletMode} sessionId={sim.sessionState === 'running' || sim.sessionState === 'paused' ? sim.sessionId : null} refreshKey={sim.walletRefreshKey} onWalletSnapshot={sim.applyWalletSnapshot} />
         <NavIconButton icon="analysis" onClick={() => setShowAnalysis(true)} label="Trade Analysis" />
         <NavIconButton icon="patterns" active={showPatternLibrary} onClick={() => setShowPatternLibrary(p => !p)}
           label="Pattern Library — annotate and study trade setups" />
         <NavIconButton icon="structures" active={showChartStructures} onClick={() => setShowChartStructures(p => !p)}
           label="Chart Structures — browse daily market structure classifications" />
+        <NavIconButton icon="playbook" active={showPlaybook} onClick={() => setShowPlaybook(p => !p)}
+          label="Playbook — your researched strategies: define, measure, improve" />
         {/* Show/hide session controls — only when session is active */}
         {(sim.sessionState === 'running' || sim.sessionState === 'paused') && (
           <>
@@ -2526,6 +2653,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           isRealTradingUser={isRealTradingUser}
           sessionActive={sim.sessionState === 'running' || sim.sessionState === 'paused'}
           onWalletReset={sim.incrementWalletRefreshKey}
+          walletMode={walletMode}
           onAttachRealSession={async id => { await sim.attachToActiveSession(id, true) }}
           onSizingModeChange={(mode, fr, rr, slPct, qt) => {
             setSizingMode(mode)
@@ -2547,6 +2675,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
           onHistoricalDaysChange={setHistoricalDays}
           onGuardRailSettingsChange={setGuardRailSettings}
           onAutoStartSnapshotsChange={setAutoStartSnapshots}
+          onAutoStartRecordingChange={setAutoStartRecording}
           onStepwiseLabelingPopupChange={setStepwiseLabelingPopup}
           onLabelingModeChange={setLabelModeByType}
           onTradingIndicatorSettingsChange={(ratioMode) => {
@@ -2592,6 +2721,7 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
       {/* Session Controls — layout/pane controls injected inline via extraControls */}
       <div style={{ display: sessionControlsVisible ? 'block' : 'none' }}>
       <SessionControls
+        onStepwiseModeChange={setStartStepwise}
         key={addingSession ? `add:${addSessionSymbol}` : `active:${sim.sessionId ?? 'idle'}:${sim.symbol}`}
         sessionState={addingSession ? 'idle' : sim.sessionState}
         activeSessionType={addingSession ? undefined : sim.sessionType}
@@ -2715,7 +2845,6 @@ function AppInner({ authUser, onLogout, onOpenMessages, showInstall }: { showIns
         <GuardRailPopup
           type={guardrailPopup.type}
           reason={guardrailPopup.reason}
-          onClose={guardrailPopup.type !== 'BAN' ? () => setGuardrailPopup(null) : undefined}
         />
       )}
 

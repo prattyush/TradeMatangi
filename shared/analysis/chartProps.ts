@@ -1,4 +1,5 @@
 import type { AnalysisTrade, PatternAnnotation, TopPatterns } from './api'
+import type { ExtraContract } from './kline/analysisContracts'
 import type { WhatIfMarker } from './whatif/whatIfModel'
 
 /** What If on a chart (KLine only; other renderers ignore these): listen for a price pick and draw the edited legs. */
@@ -31,6 +32,8 @@ export type AnalysisChartProps = {
   drawingScope?: string
   /** Show the saved drawings only (the Summary). */
   drawingsReadOnly?: boolean
+  /** A trading chart's History view: starts on Day, offers only Day and Week (not live; the host passes the day before the session). */
+  historyView?: boolean
 } & WhatIfChartProps
 
 export type OptionsChartProps = {
@@ -57,6 +60,10 @@ export type AnalysisChartPanelProps = {
   historicalDays?: number
   drawingScope?: string
   drawingsReadOnly?: boolean
+  /** CE / PE contracts to chart even though nothing was traded on them (the day's Notes chart shows both sides). */
+  extraContracts?: ExtraContract[]
+  /** The Underlying chart offers Day and Week (Notes and Summary). */
+  dayWeek?: boolean
 }
 
 export type SnapshotChartProps = {

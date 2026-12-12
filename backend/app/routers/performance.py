@@ -32,6 +32,9 @@ def filters(
     exit_tag: str | None = None,
     expected_strategy: str | None = None,
     actual_strategy: str | None = None,
+    expected_pattern: str | None = None,
+    actual_pattern: str | None = None,
+    pattern_match: Literal["Right guess", "Wrong guess"] | None = None,
     include_shared: bool = False,
     data_quality: Literal["known", "executions"] | None = None,
 ):
@@ -60,6 +63,9 @@ def filters(
         exit_tag=exit_tag,
         expected_strategy=expected_strategy,
         actual_strategy=actual_strategy,
+        expected_pattern=expected_pattern,
+        actual_pattern=actual_pattern,
+        pattern_match=pattern_match,
         data_quality=data_quality,
     )
 
@@ -147,8 +153,9 @@ async def cycle_detail(
         from app.services.analysis_sharing import can_read
         if not can_read(session,user_id):
             return None
+        from app.services.risk_reward_service import attach_risk
         return next(
-            (c for c in svc.load_session_cycles(session) if c["cycle_id"] == cycle_id),
+            (c for c in attach_risk(session, svc.load_session_cycles(session)) if c["cycle_id"] == cycle_id),
             None,
         )
 

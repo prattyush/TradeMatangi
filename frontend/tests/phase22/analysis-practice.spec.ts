@@ -15,7 +15,7 @@ for (const renderer of ["lightweight", "kline"] as const) {
     await open(page);
     // The ordinary replay and the two practice runs are separate cards (a practice run never merges into the replay of that day).
     await expect(page.getByTestId("practice-badge")).toHaveCount(2);
-    await expect(page.getByTestId("practice-badge").first()).toContainText("Practice: Opening range");
+    await expect(page.getByTestId("practice-badge").first()).toContainText("Practice: Breakout Opening range");
     await expect(page.getByRole("button", { name: /Practice review/ })).toHaveCount(2);
     // The no-trade practice run is listed (staying out is a result); an ordinary run with no trade would not be.
     await expect(page.getByText("2026-10-14")).toBeVisible();

@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
 import { toggleAnnotation } from '../marking'
-import { formatDay, optionRight, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
+import { formatDay, optionRight, RISK_RATIOS, riskRatioLabel, setupId, setupNo, setupTimings, sideLabel, STRENGTHS, strengthLabel, strikeLabel } from '../model'
 import type { DeepDiveTag, DiveSetup, SetupFields, Strength, TagValue } from '../types'
 import DayIntervalBridge from './DayIntervalBridge'
 import { useDeepDiveHost } from './host'
 import TagPanel from './TagPanel'
-import { markCount, optionEligible, strikeForSide, strikeModeFor, toolsFor } from './inDepthModel'
+import { dayChartMarks, markCount, optionEligible, strikeForSide, strikeModeFor, toolsFor } from './inDepthModel'
 import { useChartLayout } from './useChartLayout'
+import { ChartLayoutSwitch } from './ChartLayoutSwitch'
 import { useDayStrikes } from './useDayStrikes'
 import { useFillWindow } from './useFillWindow'
 import ChartFrame, { useMaximizedChart } from './ChartFrame'
@@ -52,10 +53,12 @@ export default function DayWorkspace(props: Props) {
   const clear = () => change({ annotations: [] }, { annotations: [] })
   // One choice per day: Ideal, Average or Poor (each a success) or Failed; the same choice again clears it. The server drops a grade with a failure.
   const choose = (choice: Strength | 'failed' | 'success') => {
-    if (choice === 'failed') return setup.outcome === 'failed' ? change({ outcome: null, strength: null }, { outcome: null }) : change({ outcome: 'failed', strength: null }, { outcome: 'failed' })
-    if (choice === 'success' || setup.strength === choice) return change({ outcome: null, strength: null }, { outcome: null }) // an old, ungraded success is cleared by its own button
-    change({ outcome: 'success', strength: choice }, { outcome: 'success', strength: choice })
+    // A failure and a cleared day have no ratio, so the server drops the stored Risk : Reward with either (the screen does too).
+    if (choice === 'failed') return setup.outcome === 'failed' ? change({ outcome: null, strength: null, risk_ratio: null }, { outcome: null }) : change({ outcome: 'failed', strength: null, risk_ratio: null }, { outcome: 'failed' })
+    if (choice === 'success' || setup.strength === choice) return change({ outcome: null, strength: null, risk_ratio: null }, { outcome: null }) // an old, ungraded success is cleared by its own button
+    change({ outcome: 'success', strength: choice, ...(setup.outcome === 'success' ? {} : { risk_ratio: null }) }, { outcome: 'success', strength: choice })
   }
+  const chooseRatio = (value: string) => { const ratio = value === '' ? null : Number(value); change({ risk_ratio: ratio }, { risk_ratio: ratio }) }
   const times = setupTimings(setup.annotations)
   const strikeText = strikes.state === 'ready' ? `${right} ${strikeForSide(setup.side, strikes)}` : ''
 
@@ -75,24 +78,20 @@ export default function DayWorkspace(props: Props) {
           <button onClick={clear} disabled={!setup.annotations.length}>Clear marks</button>
           <span className="pl-muted">{tool ? '' : 'no marker selected · '}{setup.annotations.length} marks · candle {setup.interval_minutes}m (set on a chart)</span>
         </>}
-        {optionEligible(setup.symbol) && <span className="dd-layout" role="group" aria-label="Chart layout">
-          <span className="pl-muted">Charts:</span>
-          <button aria-pressed={layout === 'stacked'} onClick={() => setLayout('stacked')} title="The underlying above the option chart">Stacked</button>
-          <button aria-pressed={layout === 'side'} onClick={() => setLayout('side')} title="The underlying and the option chart next to each other">Side by side</button>
-        </span>}
+        {optionEligible(setup.symbol) && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
       </div>}
       <div className="dd-charts" data-layout={layout}>
         <ChartFrame className="dd-chartbox" label={setup.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'option'} onToggle={() => toggle('underlying')}>
           <Chart key={`${setup.symbol}-${setup.date}-ul`} symbol={setup.symbol} date={setup.date}
-            title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`} historicalDays={settings.historicalDays}
-            annotations={setup.annotations.filter(a => a.instrument === 'underlying')} activeStrategy={strategy} activeCategory={category}
+            title={`${setup.symbol} · ${formatDay(setup.date)} · ${markCount(setup, 'underlying')} marks`} historicalDays={settings.historicalDays} dayWeek
+            annotations={dayChartMarks(setup, setups, 'underlying')} activeStrategy={strategy} activeCategory={category}
             pickMode={canEdit && tool?.instrument === 'underlying'} onPick={pick} pickHint={`${tool?.label ?? ''} — click a candle`} />
         </ChartFrame>
         {optionEligible(setup.symbol) && <ChartFrame className="dd-chartbox" label={strikeText || `${right} chart`} isMaximized={maximized === 'option'} isHidden={maximized === 'underlying'} onToggle={() => toggle('option')}>
           {strikes.state === 'ready'
             ? <Chart key={`${setup.symbol}-${setup.date}-${right}-${strikeForSide(setup.side, strikes)}`} symbol={setup.symbol} date={setup.date}
               title={`${strikeText} · ${markCount(setup, right)} marks`} strike={strikeForSide(setup.side, strikes)} right={right} expiry={strikes.expiry}
-              historicalDays={settings.historicalDays} annotations={setup.annotations.filter(a => a.instrument === right)}
+              historicalDays={settings.historicalDays} annotations={dayChartMarks(setup, setups, right)}
               activeStrategy={strategy} activeCategory={category} pickMode={canEdit && tool?.instrument === right} onPick={pick}
               pickHint={`${tool?.label ?? ''} — click a candle`} />
             : strikes.state === 'error'
@@ -101,7 +100,7 @@ export default function DayWorkspace(props: Props) {
         </ChartFrame>}
       </div>
       {optionEligible(setup.symbol) && strikes.state === 'ready' && <div className="pl-bar">
-        <span className="pl-muted">{sideLabel(setup.side)} setup → {strikeText} (CE {strikes.ce} / PE {strikes.pe}{setup.strike_mode ? `, ${strikeLabel(setup.strike_mode)}` : ''})</span>
+        <span className="pl-muted">{sideLabel(setup.side)} setup{setupNo(setup) > 1 ? ` ${setupNo(setup)}` : ''} → {strikeText} (CE {strikes.ce} / PE {strikes.pe}{setup.strike_mode ? `, ${strikeLabel(setup.strike_mode)}` : ''})</span>
         {canEdit && <>
           {strikeModeFor(setup.symbol, settings) === 'otm' && <label className="pl-muted">OTM <input type="number" value={offset} onChange={e => setOffset(Number(e.target.value) || 0)} style={{ width: 56 }} aria-label="OTM offset in strikes" /></label>}
           <button onClick={() => void strikes.repick(offset)} title="Pick the strikes again from the account's strike setting">Pick strikes again</button>
@@ -117,6 +116,15 @@ export default function DayWorkspace(props: Props) {
           {setup.outcome === 'success' && !setup.strength && <button aria-pressed disabled={!canEdit} className="dd-success" title="Marked a success before grades existed: pick Ideal, Average or Poor, or click to clear" onClick={() => choose('success')}>Success (not graded)</button>}
           <button aria-pressed={setup.outcome === 'failed'} disabled={!canEdit} className="dd-failed" onClick={() => choose('failed')}>Failed</button>
         </div>
+        <label className={`dd-rr${setup.outcome === 'success' && setup.risk_ratio == null ? ' unmarked' : ''}`} title={setup.outcome === 'failed' ? 'A failed setup has no Risk : Reward; it is counted as a failure in the figures' : setup.outcome === 'success' ? 'Risk : Reward this setup gave' : 'Pick an outcome first'}>
+          <span>Risk : Reward</span>
+          <select aria-label="Risk : Reward of this setup" disabled={!canEdit || setup.outcome !== 'success'}
+            value={setup.outcome === 'success' && setup.risk_ratio != null ? String(setup.risk_ratio) : ''} onChange={e => chooseRatio(e.target.value)}>
+            <option value="">{setup.outcome === 'success' ? '— not set —' : setup.outcome === 'failed' ? 'n/a (failed)' : 'pick an outcome first'}</option>
+            {RISK_RATIOS.map(ratio => <option key={ratio} value={String(ratio)}>{riskRatioLabel(ratio)}</option>)}
+          </select>
+          {setup.outcome === 'success' && setup.risk_ratio == null && <span className="dd-rr-open" role="status">not chosen on this day</span>}
+        </label>
         <p className="pl-muted dd-times" aria-label="Entry and exit times from the marks">
           {times.entry || times.exit
             ? <>Entry {times.entry ? times.entry.clock : '—'} · Exit {times.exit ? times.exit.clock : '—'} <span title="From the Entry and Exit marks on the charts (the start of the candle, IST)">(from the marks)</span></>
@@ -125,7 +133,7 @@ export default function DayWorkspace(props: Props) {
       </div>
       <TagPanel tags={tags} setups={setups} setup={setup} canEdit={canEdit} onMark={markTags} onAdd={addTag} onRename={renameTag} onArchive={archiveTag} onRestore={restoreTag} />
       <label className="pl-notes">Notes
-        <textarea rows={3} key={`${setup.date}-${setup.side}`} defaultValue={setup.notes} disabled={!canEdit} placeholder="What made this setup work or fail?"
+        <textarea rows={3} key={setupId(setup)} defaultValue={setup.notes} disabled={!canEdit} placeholder="What made this setup work or fail?"
           onBlur={e => { if (e.target.value !== setup.notes) change({ notes: e.target.value }, { notes: e.target.value }) }} />
       </label>
     </aside>

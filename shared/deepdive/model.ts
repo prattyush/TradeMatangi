@@ -1,7 +1,7 @@
 /** Pure Deep Dive logic shared by every host: day marks, tag gaps, navigation and the percentage wording. */
 import type { PatternAnnotation } from '../analysis/api'
 import type {
-  DeepDiveSetup, DeepDiveTag, Dive, DiveSetup, GroupCell, GroupDay, GroupShare, GroupStats, GroupTag, MarkTime, SetupRef, SetupTimings, Side, StatsAllEntry, StatsBlock, Strength, TagState, TagStat, TagValue,
+  DeepDiveSetup, DeepDiveTag, Dive, DiveSetup, RiskRatio, RiskRatioRow, RiskRatioStats, GroupCell, GroupDay, GroupShare, GroupStats, GroupTag, MarkTime, SetupRef, SetupTimings, Side, StatsAllEntry, StatsBlock, Strength, TagState, TagStat, TagValue,
 } from './types'
 
 export const SIDES: Side[] = ['buy', 'sell']
@@ -30,13 +30,21 @@ export function setupSideOfTrade(trade: { right?: string | null; action?: string
   return long !== put ? 'buy' : 'sell'
 }
 
-type DayKey = Pick<SetupRef, 'date' | 'symbol' | 'side'>
-export const setupId = (setup: DayKey) => `${setup.date}|${setup.symbol}|${setup.side}`
+type DayKey = Pick<SetupRef, 'date' | 'symbol' | 'side'> & { setup_no?: number }
 
-/** Date ascending, a day's Buy before its Sell: the order the in-depth step walks. */
+/** A setup's number within its day, symbol and side: 1 for the first (and for a row from an older server). */
+export const setupNo = (setup: { setup_no?: number }) => setup.setup_no ?? 1
+
+/** The marked day a setup belongs to: its date, symbol and side. The setups of one day share it. */
+export const dayId = (setup: Pick<DayKey, 'date' | 'symbol' | 'side'>) => `${setup.date}|${setup.symbol}|${setup.side}`
+
+/** One setup. Setup 1 keeps the id it had before several setups a day (`date|symbol|side`); later ones add `|2`, `|3`. */
+export const setupId = (setup: DayKey) => (setupNo(setup) > 1 ? `${dayId(setup)}|${setupNo(setup)}` : dayId(setup))
+
+/** Date ascending, a day's Buy before its Sell, a day's setups in number order: the order the in-depth step walks. */
 export function orderSetups<T extends DayKey>(setups: readonly T[]): T[] {
   return [...setups].sort((a, b) =>
-    a.date.localeCompare(b.date) || SIDES.indexOf(a.side) - SIDES.indexOf(b.side) || a.symbol.localeCompare(b.symbol))
+    a.date.localeCompare(b.date) || SIDES.indexOf(a.side) - SIDES.indexOf(b.side) || a.symbol.localeCompare(b.symbol) || setupNo(a) - setupNo(b))
 }
 
 // ── Calendar marks ───────────────────────────────────────────────────────────
@@ -46,6 +54,27 @@ export interface DayMarks { buy: boolean; sell: boolean }
 export function dayMarks(setups: readonly DayKey[], date: string, symbol?: string): DayMarks {
   const day = setups.filter(s => s.date === date && (symbol === undefined || s.symbol === symbol))
   return { buy: day.some(s => s.side === 'buy'), sell: day.some(s => s.side === 'sell') }
+}
+
+/** How many setups each side has on each date (a day can hold several): the calendar shows a count beyond one. */
+export function dayCounts(setups: readonly DayKey[]): Map<string, { buy: number; sell: number }> {
+  const counts = new Map<string, { buy: number; sell: number }>()
+  for (const setup of setups) {
+    const current = counts.get(setup.date) ?? { buy: 0, sell: 0 }
+    counts.set(setup.date, { ...current, [setup.side]: current[setup.side] + 1 })
+  }
+  return counts
+}
+
+/** The setups of one day and symbol (any side), in walking order. */
+export const setupsOfDay = <T extends DayKey>(setups: readonly T[], day: Pick<DayKey, 'date' | 'symbol'>): T[] =>
+  orderSetups(setups.filter(s => s.date === day.date && s.symbol === day.symbol))
+
+/** `B` or `S`; with several setups of that side on the day, `B1`, `B2`: the short name of a setup on the day strip and in lists. */
+export function setupTag(setup: DayKey, all: readonly DayKey[]): string {
+  const letter = setup.side === 'buy' ? 'B' : 'S'
+  const sameSide = all.filter(s => s.date === setup.date && s.symbol === setup.symbol && s.side === setup.side).length
+  return sameSide > 1 ? `${letter}${setupNo(setup)}` : letter
 }
 
 export function dayMarksByDate(setups: readonly DayKey[]): Map<string, DayMarks> {
@@ -85,7 +114,11 @@ export function unmarkedTagIds(setup: Pick<DeepDiveSetup, 'tag_values'>, tags: r
   return activeTags(tags).filter(tag => !(tag.tag_id in setup.tag_values)).map(tag => tag.tag_id)
 }
 
-export const isComplete = (setup: Pick<DeepDiveSetup, 'tag_values'>, tags: readonly DeepDiveTag[]) => unmarkedTagIds(setup, tags).length === 0
+/** A success whose Risk : Reward has not been chosen: open work, like a tag nobody marked. */
+export const needsRiskRatio = (setup: Pick<DeepDiveSetup, 'outcome' | 'risk_ratio'>) => setup.outcome === 'success' && setup.risk_ratio == null
+
+export const isComplete = (setup: Pick<DeepDiveSetup, 'tag_values' | 'outcome' | 'risk_ratio'>, tags: readonly DeepDiveTag[]) =>
+  unmarkedTagIds(setup, tags).length === 0 && !needsRiskRatio(setup)
 
 /** The "Mark the rest not valid" shortcut: every unmarked active tag becomes Not valid. */
 export function restNotValid(setup: Pick<DeepDiveSetup, 'tag_values'>, tags: readonly DeepDiveTag[]): Record<string, false> {
@@ -102,15 +135,19 @@ export function applyTagValues<T extends Pick<DeepDiveSetup, 'tag_values'>>(setu
   return { ...setup, tag_values: next }
 }
 
-export interface Gap { id: string; date: string; symbol: string; side: Side; missing: number; tagIds: string[] }
+export interface Gap { id: string; date: string; symbol: string; side: Side; setup_no: number; missing: number; tagIds: string[]; riskRatio: boolean }
 
-/** The "Needs marking" list: every day with unmarked active tags, in walking order. */
+/** The "Needs marking" list: every day with unmarked active tags or a success with no Risk : Reward, in walking order. */
 export function gaps(setups: readonly DeepDiveSetup[], tags: readonly DeepDiveTag[]): Gap[] {
   return orderSetups(setups).flatMap(setup => {
     const tagIds = unmarkedTagIds(setup, tags)
-    return tagIds.length ? [{ id: setupId(setup), date: setup.date, symbol: setup.symbol, side: setup.side, missing: tagIds.length, tagIds }] : []
+    const riskRatio = needsRiskRatio(setup)
+    return tagIds.length || riskRatio ? [{ id: setupId(setup), date: setup.date, symbol: setup.symbol, side: setup.side, setup_no: setupNo(setup), missing: tagIds.length, tagIds, riskRatio }] : []
   })
 }
+
+/** The successful setups that have no Risk : Reward yet, in day order. */
+export const missingRiskRatio = (setups: readonly DeepDiveSetup[]) => orderSetups(setups).filter(needsRiskRatio)
 
 /** How many marked days have not looked at this tag: shown when a tag is added ("leaves 6 earlier days unmarked"). */
 export const unmarkedDaysForTag = (setups: readonly DeepDiveSetup[], tagId: string) => setups.filter(s => !(tagId in s.tag_values)).length
@@ -127,13 +164,14 @@ export function validateTagName(name: string, tags: readonly DeepDiveTag[], excl
 /** A setup as `GET /dive` returns it, computed locally after a save so the screen need not reload the dive. */
 export function toDiveSetup(setup: DeepDiveSetup, tags: readonly DeepDiveTag[]): DiveSetup {
   const missing = unmarkedTagIds(setup, tags)
-  return { ...setup, missing, complete: missing.length === 0 }
+  const noRatio = needsRiskRatio(setup)
+  return { ...setup, missing, missing_risk_ratio: noRatio, complete: missing.length === 0 && !noRatio }
 }
 
 /** The dive with a new list of setups: ordered, with the gap counters recomputed. */
 export function withSetups(dive: Dive, setups: readonly DiveSetup[]): Dive {
   const ordered = orderSetups(setups)
-  return { ...dive, setups: ordered, incomplete_days: ordered.filter(s => !s.complete).length, unmarked_total: ordered.reduce((sum, s) => sum + s.missing.length, 0) }
+  return { ...dive, setups: ordered, incomplete_days: ordered.filter(s => !s.complete).length, unmarked_total: ordered.reduce((sum, s) => sum + s.missing.length, 0), risk_ratio_open: ordered.filter(s => s.missing_risk_ratio).length }
 }
 
 /** The dive with a new tag list (a tag added, archived or restored): every day's gaps are worked out again. */
@@ -167,7 +205,61 @@ export function formatDay(date: string): string {
 export const positionLabel = (index: number, setups: readonly DayKey[], omitYear?: number) => {
   if (!setups.length) return 'No days marked'
   const day = formatDay(setups[index].date)
-  return `${index + 1} / ${setups.length} · ${omitYear !== undefined && day.endsWith(` ${omitYear}`) ? day.slice(0, -5) : day} · ${setups[index].side.toUpperCase()}`
+  const no = setupNo(setups[index])
+  return `${index + 1} / ${setups.length} · ${omitYear !== undefined && day.endsWith(` ${omitYear}`) ? day.slice(0, -5) : day} · ${setups[index].side.toUpperCase()}${no > 1 ? ` #${no}` : ''}`
+}
+
+// ── The View: read-only browsing of the marked setups, with filters ─────────
+
+export type ViewOutcome = 'all' | 'success' | Strength | 'average_poor' | 'failed' | 'open'
+export type ViewTagValue = TagState
+
+export interface ViewFilters {
+  side: Side | 'all'
+  /** A symbol, or `all`. */
+  symbol: string
+  outcome: ViewOutcome
+  /** A tag and the value it must have on a setup (valid, not valid or not marked); `null` for no tag filter. */
+  tagId: string | null
+  tagValue: ViewTagValue
+}
+
+export const NO_VIEW_FILTERS: ViewFilters = { side: 'all', symbol: 'all', outcome: 'all', tagId: null, tagValue: 'valid' }
+
+export const VIEW_OUTCOMES: ReadonlyArray<{ value: ViewOutcome; label: string }> = [
+  { value: 'all', label: 'Any outcome' }, { value: 'success', label: 'Success (any grade)' }, { value: 'ideal', label: 'Ideal' },
+  { value: 'average', label: 'Average' }, { value: 'poor', label: 'Poor' }, { value: 'average_poor', label: 'Average or poor' }, { value: 'failed', label: 'Failed' }, { value: 'open', label: 'No outcome marked' },
+]
+
+export const viewFiltersActive = (filters: ViewFilters) =>
+  filters.side !== 'all' || filters.symbol !== 'all' || filters.outcome !== 'all' || filters.tagId !== null
+
+export function matchesOutcome(setup: Pick<DeepDiveSetup, 'outcome' | 'strength'>, outcome: ViewOutcome): boolean {
+  if (outcome === 'all') return true
+  if (outcome === 'failed') return setup.outcome === 'failed'
+  if (outcome === 'open') return !setup.outcome
+  if (outcome === 'success') return setup.outcome === 'success'
+  if (outcome === 'average_poor') return setup.outcome === 'success' && (setup.strength === 'average' || setup.strength === 'poor')
+  return setup.outcome === 'success' && setup.strength === outcome
+}
+
+/** The setups that pass every filter, in the order given. The tag filter looks at that one tag's value on each setup. */
+export function filterSetups<T extends DeepDiveSetup>(setups: readonly T[], filters: ViewFilters): T[] {
+  return setups.filter(setup =>
+    (filters.side === 'all' || setup.side === filters.side)
+    && (filters.symbol === 'all' || setup.symbol === filters.symbol)
+    && matchesOutcome(setup, filters.outcome)
+    && (filters.tagId === null || tagState(setup, filters.tagId) === filters.tagValue))
+}
+
+/** The symbols the setups use, sorted, for the symbol filter. */
+export const viewSymbols = (setups: readonly Pick<DeepDiveSetup, 'symbol'>[]): string[] => [...new Set(setups.map(s => s.symbol))].sort()
+
+/** Where the setup being looked at lands after the list changes: the same setup if it is still there, else the nearest one. */
+export function keepPosition<T extends DayKey>(previous: T | null, next: readonly T[], oldIndex: number): number {
+  if (!next.length) return 0
+  const same = previous ? next.findIndex(s => setupId(s) === setupId(previous)) : -1
+  return same >= 0 ? same : Math.min(oldIndex, next.length - 1)
 }
 
 // ── Percentages ──────────────────────────────────────────────────────────────
@@ -215,11 +307,81 @@ export function computeStats(setups: readonly DeepDiveSetup[], tags: readonly De
   const graded = { ideal: 0, average: 0, poor: 0 }
   for (const day of successes) if (day.strength) graded[day.strength] += 1
   return {
-    days: days.length, buy_days: days.filter(d => d.side === 'buy').length, sell_days: days.filter(d => d.side === 'sell').length,
+    // A marked day is a date, symbol and side; a day can hold several setups, and every tag's n counts setups.
+    days: new Set(days.map(dayId)).size, setups: days.length,
+    buy_days: new Set(days.filter(d => d.side === 'buy').map(dayId)).size, sell_days: new Set(days.filter(d => d.side === 'sell').map(dayId)).size,
     tags: rows, success, failed: withOutcome.length - success, with_outcome: withOutcome.length,
     success_pct: withOutcome.length ? roundTenth((100 * success) / withOutcome.length) : null, outcome_few_days: withOutcome.length < FEW_DAYS,
     strength: { ...graded, ungraded: success - graded.ideal - graded.average - graded.poor },
+    risk_ratio: computeRiskRatio(days),
   }
+}
+
+// ── Risk : Reward ────────────────────────────────────────────────────────────
+
+/** 1:0.25 to 1:2.5 in steps of 0.25 (the server accepts exactly these). */
+export const RISK_RATIOS: readonly RiskRatio[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5]
+const RISK_QUARTERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+/** `1 : 0.5` */
+export const riskRatioLabel = (ratio: RiskRatio) => `1 : ${ratio}`
+
+/** The ratio chosen on a setup: only a success has one (a failure has none). */
+export const setupRiskRatio = (setup: Pick<DeepDiveSetup, 'outcome' | 'risk_ratio'>): RiskRatio | null =>
+  setup.outcome === 'success' ? setup.risk_ratio ?? null : null
+
+/** n / d rounded to an integer, ties to even and symmetric about zero (the server's `_half_even`). */
+function halfEven(numerator: number, denominator: number): number {
+  const sign = numerator < 0 ? -1 : 1
+  const abs = Math.abs(numerator)
+  let quotient = Math.floor(abs / denominator)
+  const remainder = abs - quotient * denominator
+  if (2 * remainder > denominator || (2 * remainder === denominator && quotient % 2 === 1)) quotient += 1
+  return sign * quotient
+}
+
+/**
+ * The Risk : Reward aggregates of the given setups: the same arithmetic as the server's `risk_ratio_stats` (quarter units, two
+ * decimals ties to even), so a block read from the server and one worked out here are equal. Failures are counted beside the
+ * ratios, not averaged in.
+ */
+export function computeRiskRatio(days: readonly Pick<DeepDiveSetup, 'outcome' | 'risk_ratio'>[]): RiskRatioStats {
+  const successes = days.filter(day => day.outcome === 'success')
+  const chosen = successes.filter(day => day.risk_ratio != null).map(day => Math.round(day.risk_ratio! * 4)).sort((a, b) => a - b)
+  const failed = days.filter(day => day.outcome === 'failed').length
+  const n = chosen.length
+  const hundredths = (numerator: number, denominator: number) => halfEven(numerator, denominator) / 100
+  const sum = chosen.reduce((total, item) => total + item, 0)
+  const counts = new Map(RISK_QUARTERS.map(q => [q, chosen.filter(value => value === q).length]))
+  const pct = (count: number) => (n ? roundTenth((100 * count) / n) : null)
+  let top: number | null = null
+  if (n) for (const q of RISK_QUARTERS) if (top === null || counts.get(q)! >= counts.get(top)!) top = q  // ties: the larger value
+  const decided = n + failed
+  const distribution: RiskRatioRow[] = RISK_QUARTERS.map(q => ({
+    value: q / 4, count: counts.get(q)!, pct: pct(counts.get(q)!),
+    at_least_pct: pct(RISK_QUARTERS.filter(k => k >= q).reduce((total, k) => total + counts.get(k)!, 0)),
+  }))
+  return {
+    n, failed, missing: successes.length - n, few_days: n < FEW_DAYS,
+    median: n ? hundredths(25 * (chosen[Math.floor((n - 1) / 2)] + chosen[Math.floor(n / 2)]), 2) : null,
+    mean: n ? hundredths(25 * sum, n) : null,
+    mode: top === null ? null : top / 4, mode_pct: top === null ? null : pct(counts.get(top)!),
+    highest: n ? chosen[n - 1] / 4 : null, lowest: n ? chosen[0] / 4 : null,
+    expected_r: decided ? hundredths(25 * sum - 100 * failed, decided) : null,
+    break_even: n ? hundredths(100 * failed, n) : null,
+    distribution,
+  }
+}
+
+const rr = (value: number | null) => (value === null ? '—' : riskRatioLabel(value))
+
+/** "Median 1 : 1.25 · most common 1 : 1.5 (50%) · highest 1 : 1.5 · lowest 1 : 0.5 · expected 0.42R (n=4, 1 not marked yet)" or '' when no success has a ratio. */
+export function riskRatioLine(block: { risk_ratio?: RiskRatioStats }): string {
+  const stats = block.risk_ratio
+  if (!stats || !stats.n) return ''
+  const parts = [`Median ${rr(stats.median)}`, `most common ${rr(stats.mode)} (${formatPct(stats.mode_pct)})`, `highest ${rr(stats.highest)}`, `lowest ${rr(stats.lowest)}`]
+  if (stats.expected_r !== null) parts.push(`expected ${stats.expected_r}R`)
+  return `${parts.join(' · ')} (n=${stats.n}${stats.missing ? `, ${stats.missing} not marked yet` : ''})`
 }
 
 const share = (n: number, of: number): GroupShare => ({ n, of, pct: of ? roundTenth((100 * n) / of) : null, few_days: of < FEW_DAYS })

@@ -144,6 +144,24 @@ describe('useSimulation — in-session labeling', () => {
     expect(result.current.pendingExitLabels).toHaveLength(0)
   })
 
+  it('keeps the pending RT when the exit was saved without an Expected pattern', async () => {
+    const { result } = renderHook(() => useSimulation())
+    await act(async () => {
+      await result.current.startSession('09:15', 1, { instrument_type: 'equity' })
+    })
+    act(() => { result.current.addTradeFromSSE(trade({ trade_id: 't1', side: 'BUY', quantity: 50 })) })
+    result.current.onTradesChanged()
+    act(() => { result.current.addTradeFromSSE(trade({ trade_id: 't2', side: 'SELL', quantity: 50 })) })
+    result.current.onTradesChanged()
+    expect(result.current.pendingExitLabels).toHaveLength(1)
+
+    // Actual saved, Expected still missing: the row stays; once the Expected is saved too, it goes.
+    act(() => { result.current.recordSavedExit('sess-1', 0, null, false) })
+    expect(result.current.pendingExitLabels).toHaveLength(1)
+    act(() => { result.current.recordSavedExit('sess-1', 0, null, true) })
+    expect(result.current.pendingExitLabels).toHaveLength(0)
+  })
+
   it('resetLabelTracking clears all state on new session', async () => {
     const { result } = renderHook(() => useSimulation())
     await act(async () => {

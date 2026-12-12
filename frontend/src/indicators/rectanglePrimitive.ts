@@ -3,7 +3,7 @@ import type {
   ISeriesPrimitivePaneView, SeriesAttachedParameter, SeriesType, Time,
 } from 'lightweight-charts'
 import {
-  extrapolateTimeX, formatAxisTime, hexToRgba, normalizeRect, type RectPoint, type RectStyle,
+  extrapolateTimeX, hexToRgba, normalizeRect, type RectPoint, type RectStyle,
 } from './rectangleMath'
 import { getRectStyle, subscribeRectStyle } from './rectangleStyle'
 
@@ -21,13 +21,8 @@ export class RectanglePrimitive implements ISeriesPrimitive<Time>, ISeriesPrimit
   private unsubscribe: (() => void) | null = null
   private selected = false
   private readonly paneViewList: ISeriesPrimitivePaneView[] = [{ zOrder: () => 'bottom', renderer: () => this }]
-  private readonly priceViews: ISeriesPrimitiveAxisView[]
-  private readonly timeViews: ISeriesPrimitiveAxisView[]
 
-  constructor(readonly p1: RectPoint, readonly p2: RectPoint) {
-    this.priceViews = [this.priceView(() => p1.price), this.priceView(() => p2.price)]
-    this.timeViews = [this.timeView(() => p1.time), this.timeView(() => p2.time)]
-  }
+  constructor(readonly p1: RectPoint, readonly p2: RectPoint) {}
 
   attached(attachment: SeriesAttachedParameter<Time>): void {
     this.attachment = attachment
@@ -47,8 +42,9 @@ export class RectanglePrimitive implements ISeriesPrimitive<Time>, ISeriesPrimit
 
   updateAllViews(): void { /* coordinates are resolved lazily at draw time */ }
   paneViews(): readonly ISeriesPrimitivePaneView[] { return this.paneViewList }
-  priceAxisViews(): readonly ISeriesPrimitiveAxisView[] { return this.priceViews }
-  timeAxisViews(): readonly ISeriesPrimitiveAxisView[] { return this.timeViews }
+  /** A drawing never highlights the price scale or the time axis. */
+  priceAxisViews(): readonly ISeriesPrimitiveAxisView[] { return [] }
+  timeAxisViews(): readonly ISeriesPrimitiveAxisView[] { return [] }
 
   toJSON(): { p1: RectPoint; p2: RectPoint } { return { p1: this.p1, p2: this.p2 } }
 
@@ -98,29 +94,6 @@ export class RectanglePrimitive implements ISeriesPrimitive<Time>, ISeriesPrimit
     })
   }
 
-  private labelColors() {
-    return { back: hexToRgba(this.style.fillColor, 0.85), text: '#ffffff' }
-  }
-
-  private priceView(price: () => number): ISeriesPrimitiveAxisView {
-    return {
-      coordinate: () => this.attachment?.series.priceToCoordinate(price()) ?? -1,
-      visible: () => this.attachment?.series.priceToCoordinate(price()) != null,
-      text: () => this.attachment?.series.priceFormatter().format(price()) ?? '',
-      textColor: () => this.labelColors().text,
-      backColor: () => this.labelColors().back,
-    }
-  }
-
-  private timeView(time: () => number): ISeriesPrimitiveAxisView {
-    return {
-      coordinate: () => this.xFor(time()) ?? -1,
-      visible: () => this.xFor(time()) !== null,
-      text: () => formatAxisTime(time()),
-      textColor: () => this.labelColors().text,
-      backColor: () => this.labelColors().back,
-    }
-  }
 }
 
 /** Create a rectangle and attach it to `series`; detach with `series.detachPrimitive(rect)`. */

@@ -390,6 +390,62 @@ test("Lightweight Analysis: a drawing is picked with a click, deleted on its own
   expect(errors).toEqual([]);
 });
 
+test("Lightweight Analysis: Shift moves a picked Text to the next click; Escape leaves it where it was", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page, "lightweight");
+  await page.waitForSelector("canvas");
+  const saved = async () => {
+    await page.waitForTimeout(300);
+    return (await serverDrawings(page)).map((d) => ({ type: TOOL_KIND[d.tool], text: d.text, time: d.points[0].timestamp, price: d.points[0].price }));
+  };
+  const c = await chartPoint(page, "canvas");
+  const click = async (dx: number, dy: number) => {
+    const p = { x: c.x + dx, y: c.y + dy };
+    await page.mouse.move(p.x - 3, p.y - 3, { steps: 6 });
+    await page.waitForTimeout(150);
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+    await page.waitForTimeout(150);
+    await page.mouse.down(); await page.waitForTimeout(40); await page.mouse.up();
+  };
+  const popup = page.getByRole("toolbar", { name: "Text selected" });
+  await page.getByRole("button", { name: "Draw ▾" }).click();
+  await page.getByRole("menuitem", { name: "T Text" }).click();
+  await page.waitForTimeout(250);
+  await click(-120, 40);
+  await page.getByLabel("Text to show on the chart").fill("Support");
+  await page.keyboard.press("Enter");
+  const first = (await saved())[0];
+  expect(first.text).toBe("Support");
+
+  // Pick it, Shift, Escape: nothing moves and the hint goes.
+  await click(-100, 40);
+  await expect(popup.getByRole("button", { name: "Shift" })).toBeVisible();
+  await popup.getByRole("button", { name: "Shift" }).click();
+  await expect(page.getByText("click the new position")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("click the new position")).toHaveCount(0);
+  expect((await saved())[0]).toEqual(first);
+
+  // Pick it, Shift, click elsewhere: the same text, saved at the clicked time and price (a change of the same record, not a new drawing).
+  await click(-100, 40);
+  await popup.getByRole("button", { name: "Shift" }).click();
+  await page.waitForTimeout(250);
+  await click(120, -60);
+  const moved = await saved();
+  expect(moved).toHaveLength(1);
+  expect(moved[0].text).toBe("Support");
+  expect(moved[0].time).toBeGreaterThan(first.time);
+  expect(moved[0].price).toBeGreaterThan(first.price);
+  await expect(page.getByRole("toolbar")).toHaveCount(0);
+
+  // Straight after a Shift the Text can be deleted (no stale-revision error), and nothing is left.
+  await click(140, -60);
+  await popup.getByRole("button", { name: "Delete" }).click();
+  expect(await saved()).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("KLine Analysis: Risk Reward (stop, then entry) and Buy / Sell markers are saved drawings that come back after a reload and can be deleted", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

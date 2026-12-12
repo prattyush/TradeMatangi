@@ -1,6 +1,6 @@
 import { strikeRuleFromStart, type StrikeRule } from '../strikeRule'
 import { SymbolSearch } from '../../../shared/SymbolSearch'
-import { premiumPresetsFor as thresholdValuesFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
+import { premiumPresetsFor as thresholdValuesFor, defaultPremiumFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { useFlashError } from '../hooks/useFlashError'
 import { useState, useEffect, useRef, useCallback, CSSProperties, ReactNode } from 'react'
 import { SessionState } from '../hooks/useSimulation'
@@ -32,6 +32,8 @@ interface Props {
   onNextBar?: () => Promise<void>
   addMode?: boolean
   lockedSpeed?: number | null
+  /** The Replay / Stepwise start switch changed (the wallet shown beside it follows it: Replay and Stepwise have separate wallets). */
+  onStepwiseModeChange?: (on: boolean) => void
 }
 
 export interface OptionsReadyConfig {
@@ -87,7 +89,9 @@ function lastWeekday(): string {
   return formatLocalDate(d)
 }
 
-function todayIST(): string {
+export const START_STEPWISE_KEY = 'startStepwiseMode'
+
+export function todayIST(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }
 
@@ -112,6 +116,7 @@ export default function SessionControls({
   onNextBar,
   addMode = false,
   lockedSpeed = null,
+  onStepwiseModeChange,
 }: Props) {
   const [symbols, setSymbols] = useState<SymbolInfo[]>([])
   const [startTime, setStartTime] = useState('09:15')
@@ -129,7 +134,8 @@ export default function SessionControls({
     OPTIONS_ONLY_SYMBOLS.has(currentSymbol) ? 'options' : 'equity'
   )
   const [optionsOffset, setOptionsOffset] = useState(0)
-  const [stepwiseMode, setStepwiseMode] = useState(false)
+  const [stepwiseMode, setStepwiseMode] = useState(() => localStorage.getItem(START_STEPWISE_KEY) === 'true')
+  useEffect(() => { onStepwiseModeChange?.(stepwiseMode) }, [stepwiseMode, onStepwiseModeChange])
   const [liveSessionType, setLiveSessionType] = useState<'paper' | 'real'>('paper')
   const [realAllocationPct, setRealAllocationPct] = useState('100')
 
@@ -200,7 +206,7 @@ export default function SessionControls({
     setStartError(null)
     setDateError(null)
     setOverrideConfirm(null)
-    setMaxThreshold(parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? String(thresholdValuesFor(currentSymbol)[0] ?? 50)))
+    setMaxThreshold(parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? String(defaultPremiumFor(currentSymbol))))
   }, [currentSymbol, currentDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDateChange = (d: string) => {
@@ -253,7 +259,7 @@ export default function SessionControls({
           const strikeMode = (localStorage.getItem('maxPriceMode') ?? 'otm')
           const isIndex = currentSymbol === 'NIFTY' || currentSymbol === 'BSESEN'
           let ceStrike: number, peStrike: number
-          const defaultThreshold = String(thresholdValuesFor(currentSymbol)[0] ?? 50)
+          const defaultThreshold = String(defaultPremiumFor(currentSymbol))
           const thresholdCE = parseFloat(localStorage.getItem('maxPriceThresholdCE') ?? defaultThreshold)
           const thresholdPE = parseFloat(localStorage.getItem('maxPriceThresholdPE') ?? defaultThreshold)
 
@@ -509,7 +515,7 @@ export default function SessionControls({
             )}
             <button
               style={toggleBtn(stepwiseMode, !idle)}
-              onClick={() => idle && setStepwiseMode(p => !p)}
+              onClick={() => idle && setStepwiseMode(p => { localStorage.setItem(START_STEPWISE_KEY, String(!p)); return !p })}
               title="Stepwise mode: advance one bar at a time for mental practice"
             >
               Stepwise

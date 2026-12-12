@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useOptionalAnalysisEnvironment } from './environment'
 import type { DayPath, JourneyMember } from './dayJourney'
 import DayJourneyChart from './DayJourneyChart'
+import CollapsibleCard from './CollapsibleCard'
 import { scoreKey } from './dayScore/model'
 const money=(v:number)=>`₹${v.toLocaleString('en-IN',{maximumFractionDigits:2})}`
 const pct=(v:number|null)=>v==null?'—':`${v.toFixed(2)}%`
@@ -42,9 +43,8 @@ export default function DayPathBehavior({paths,onSelect}:{paths:DayPath[];onSele
   const x=(i:number)=>50+i/Math.max(1,series.length-1)*520,y=(v:number)=>100-v/high*78
   const labels={max_drawdown_pct:'Maximum drawdown (%)',downward_pct:'Total downward movement (%)',giveback_pct:'Profit given back (%)',allocation:'Allocation ratio: down / up',risk:'Initial-risk ratio: down / up',day_score:'Day score (0 to 100)'}
   const metricOptions=Object.entries(labels).filter(([key])=>key!=='day_score'||scoreSource)
-  return <section className="pa-card day-paths" aria-label="Day P&L path and sizing">
-    <h3>Day P&amp;L path and sizing</h3>
-    <p className="day-path-note">Completed-trade realized P&amp;L under the current filters. These observations describe the path, not trading maturity or live account equity.</p>
+  return <CollapsibleCard className="day-paths" aria-label="Day P&L path and sizing" title="Day P&L path and sizing"
+    note={<p className="day-path-note">Completed-trade realized P&amp;L under the current filters. These observations describe the path, not trading maturity or live account equity.</p>}>
     <div className="day-path-table"><table><thead><tr><th>Date / mode / account</th><th>Net P&amp;L</th><th>Max drawdown</th><th>Downward movement</th><th>Profit given back</th><th>Allocation down / up</th><th>Risk down / up</th></tr></thead><tbody>
       {[...paths].reverse().map(p=><tr key={p.id} aria-selected={selected.id===p.id}><td><button aria-label={`Inspect day path ${p.date} ${account(p)}`} title={`User: ${p.user_id??'unknown'}`} onClick={()=>setId(p.id)}>{p.date} · {account(p)}</button></td><td>{money(p.net_pnl)} · {pct(p.net_pnl_pct)}</td><td>{money(p.max_drawdown)} · {pct(p.max_drawdown_pct)}</td><td>{money(p.downward)} · {pct(p.downward_pct)}</td><td>{money(p.giveback)} · {pct(p.giveback_pct)}</td><td>{ratio(p.sizing_ratio.allocation)}</td><td>{ratio(p.sizing_ratio.risk)}</td></tr>)}
     </tbody></table></div>
@@ -63,5 +63,5 @@ export default function DayPathBehavior({paths,onSelect}:{paths:DayPath[];onSele
       <text x="50" y="122" fill="#94a3b8" fontSize="11">{series[0]?.date}</text><text x="570" y="122" textAnchor="end" fill="#94a3b8" fontSize="11">{series[series.length-1]?.date}</text>
     </svg>
     <small className="day-path-note">One observation per date for this user/mode/account; missing measurements leave gaps.{metric==='day_score'?' The day score is for the whole date, across its sessions.':' No maturity score is assigned.'}</small>
-  </section>
+  </CollapsibleCard>
 }

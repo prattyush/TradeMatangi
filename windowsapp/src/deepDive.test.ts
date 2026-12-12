@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDeepDiveClient } from '../../shared/deepdive/client'
 import {
-  activeTags, applyTagValues, blockFor, computeGroupStats, groupCellLabel, shareLine, dayMarks, dayMarksByDate, defaultSideForTrade, findStats,
+  activeTags, applyTagValues, computeStats, setupId, blockFor, computeGroupStats, groupCellLabel, shareLine, dayMarks, dayMarksByDate, defaultSideForTrade, findStats,
   formatDay, formatPct, gaps, isComplete, nextGapIndex, orderSetups, positionLabel, removalImpact, restNotValid, setupSideOfTrade, SIDE_MEANING, sortTagStats,
   stepIndex, successLine, tagLine, tagState, tagValueOf, thinNote, toggleTag, unmarkedDaysForTag, unmarkedTagIds, validateTagName,
 } from '../../shared/deepdive/model'
@@ -22,6 +22,48 @@ describe('ordering and calendar marks', () => {
   it('walks dates ascending with Buy before Sell', () => {
     const ordered = orderSetups([setup('2026-10-07', 'sell'), setup('2026-10-06', 'sell'), setup('2026-10-07', 'buy')])
     expect(ordered.map(s => `${s.date} ${s.side}`)).toEqual(['2026-10-06 sell', '2026-10-07 buy', '2026-10-07 sell'])
+  })
+
+  it('numbers setups within a day: setup 1 keeps its old id, later ones add the number', () => {
+    const list = [setup('2026-10-07', 'buy', {}, { setup_no: 2 }), setup('2026-10-07', 'buy'), setup('2026-10-06', 'sell')]
+    expect(orderSetups(list).map(setupId)).toEqual(['2026-10-06|NIFTY|sell', '2026-10-07|NIFTY|buy', '2026-10-07|NIFTY|buy|2'])
+    expect(positionLabel(2, orderSetups(list))).toBe('3 / 3 · 7 Oct 2026 · BUY #2')
+    expect(positionLabel(1, orderSetups(list))).toBe('2 / 3 · 7 Oct 2026 · BUY')
+  })
+
+  it('counts setups per side on a date and names them B, B1, B2', async () => {
+    const { dayCounts, setupTag, setupsOfDay } = await import('../../shared/deepdive/model')
+    const list = [setup('2026-10-06', 'buy'), setup('2026-10-06', 'buy', {}, { setup_no: 2 }), setup('2026-10-06', 'sell'), setup('2026-10-07', 'buy')]
+    expect(dayCounts(list).get('2026-10-06')).toEqual({ buy: 2, sell: 1 })
+    expect(list.map(s => setupTag(s, list))).toEqual(['B1', 'B2', 'S', 'B'])
+    expect(setupsOfDay(list, { date: '2026-10-06', symbol: 'NIFTY' }).map(setupId)).toEqual(['2026-10-06|NIFTY|buy', '2026-10-06|NIFTY|buy|2', '2026-10-06|NIFTY|sell'])
+  })
+
+  it('draws the days other setups dimmed beside the current one, never editable', async () => {
+    const { dayChartMarks, OTHER_SETUP_SUFFIX } = await import('../../shared/deepdive/ui/inDepthModel')
+    const mark = (id: string, instrument: string) => ({ id, time: 1, price: 1, type: 'entry', instrument, strategy_name: 'Opening range', category: 'Breakout', text: '' })
+    const one = setup('2026-10-06', 'buy', {}, { annotations: [mark('a', 'underlying'), mark('b', 'CE')] as never })
+    const two = setup('2026-10-06', 'buy', {}, { setup_no: 2, annotations: [mark('c', 'underlying')] as never })
+    const otherDay = setup('2026-10-07', 'buy', {}, { annotations: [mark('d', 'underlying')] as never })
+    const marks = dayChartMarks(one, [one, two, otherDay], 'underlying')
+    expect(marks.map(m => m.id)).toEqual(['a', 'buy-2-c'])
+    expect(marks[0].strategy_name).toBe('Opening range')
+    expect(marks[1].strategy_name).toBe(`Opening range${OTHER_SETUP_SUFFIX}`)
+    expect(dayChartMarks(one, [one, two], 'CE').map(m => m.id)).toEqual(['b'])
+  })
+
+  it('tells setups of one day apart in the compare picker', () => {
+    const second = setup('2026-10-06', 'buy', {}, { setup_no: 2 })
+    expect(dayKey(setup('2026-10-06', 'buy'))).toBe('2026-10-06|NIFTY|buy')
+    expect(dayKey(second)).toBe('2026-10-06|NIFTY|buy|2')
+    expect(dayOptionLabel(second, formatDay)).toBe('6 Oct 2026 · Buy 2 · NIFTY · 0 marks')
+  })
+
+  it('counts a day once but every setup in the percentages', () => {
+    const list = [setup('2026-10-06', 'buy', { a: true }), setup('2026-10-06', 'buy', { a: false }, { setup_no: 2 }), setup('2026-10-07', 'buy', { a: true })]
+    const stats = computeStats(list, [tag('a')])
+    expect([stats.days, stats.setups, stats.buy_days]).toEqual([2, 3, 2])
+    expect(stats.tags[0]).toMatchObject({ valid: 2, not_valid: 1, marked: 3, pct: 66.7 })
   })
 
   it('reads a day as none, Buy, Sell or both', () => {
@@ -184,9 +226,29 @@ describe('deep dive client', () => {
     return { request, api: createDeepDiveClient(request as never) }
   }
 
+  it('sends the setup number only for setup 2 and up, and adds a setup to a day', async () => {
+    const { request, api } = recorder({ status: 'deleted' })
+    const second = { ...day, setup_no: 2 }
+    await api.saveSetup({ ...day, setup_no: 1 }, { outcome: 'failed' })
+    await api.saveSetup(second, { outcome: 'failed' })
+    await api.deleteSetup(second)
+    await api.setTagValues(second, { t1: false })
+    await api.saveToPatterns(second)
+    await api.addSetup(second)
+    expect(request.mock.calls).toEqual([
+      ['deep-dive/setup', 'PUT', { ...day, outcome: 'failed' }],
+      ['deep-dive/setup', 'PUT', { ...second, outcome: 'failed' }],
+      ['deep-dive/setup?category=Breakout&strategy=Opening+range&symbol=NIFTY&date=2026-10-06&side=buy&setup_no=2', 'DELETE'],
+      ['deep-dive/setup/tag-values', 'PUT', { ...second, tag_values: { t1: false } }],
+      ['deep-dive/setup/save-to-patterns', 'POST', second],
+      ['deep-dive/setup/add', 'POST', day],
+    ])
+  })
+
   it('builds every call the server routes expect', async () => {
     const { request, api } = recorder({ dives: [], status: 'deleted' })
     await api.listDives()
+    expect(await recorder({ holidays: ['2026-10-02'] }).api.holidays()).toEqual(['2026-10-02'])
     await api.getDive(ref)
     await api.getDive(ref, 'owner-1')
     await api.getStats(ref, 'sell')
@@ -282,6 +344,31 @@ describe('calendar', () => {
     expect(lastPickableDay('2026-10-12')).toBe('2026-10-09') // Monday -> Friday
     expect(lastPickableDay('2026-10-07')).toBe('2026-10-06')
     expect(todayIso(new Date(2026, 9, 5))).toBe('2026-10-05')
+  })
+
+  it('keeps market holidays out of the pickable days and out of "Latest"', async () => {
+    const { pickableDay, lastPickableDay } = await import('../../shared/deepdive/calendar')
+    const holidays = new Set(['2026-10-02', '2026-10-05']) // a Friday and the Monday after
+    expect(pickableDay('2026-10-02', '2026-10-20')).toBe(true) // without the list nothing changes
+    expect(pickableDay('2026-10-02', '2026-10-20', holidays)).toBe(false)
+    expect(pickableDay('2026-10-06', '2026-10-20', holidays)).toBe(true)
+    expect(lastPickableDay('2026-10-06', holidays)).toBe('2026-10-01') // Mon and Fri are closed, Sat and Sun are weekend
+  })
+
+  it('draws a holiday struck through and cannot be selected or marked', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { createElement } = await import('react')
+    const { default: DiveCalendar } = await import('../../shared/deepdive/ui/DiveCalendar')
+    const html = renderToStaticMarkup(createElement(DiveCalendar, {
+      month: { year: 2026, month: 10 }, onMonthChange: () => undefined, today: '2026-10-20', marks: new Map(), selected: null,
+      onSelect: () => undefined, onToggle: () => undefined, holidays: new Set(['2026-10-02']),
+    }))
+    const cell = (iso: string) => html.split('role="gridcell"').find(part => part.includes(`aria-label="${iso}`)) ?? ''
+    expect(html).toContain('dd-cal-cell off holiday')
+    expect(cell('2026-10-02')).toContain('market holiday')
+    expect(cell('2026-10-02')).toContain('disabled')
+    expect(cell('2026-10-02')).not.toContain('dd-side') // no B / S buttons on a holiday
+    expect(cell('2026-10-06')).toContain('dd-side buy')
   })
 })
 

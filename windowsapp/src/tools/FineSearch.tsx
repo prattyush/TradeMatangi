@@ -104,7 +104,7 @@ export function FineSearch({ client, definitions, settings, active }: Props) {
       {!shown || !flow ? <p className="pl-muted">{selected === null ? 'Select a result to view its chart' : 'Loading chart…'}</p> : <>
         <div className="pl-bar"><strong>{flow.symbol}</strong><span className="pl-muted">{flow.date}{shown.strike !== undefined ? ` · ${shown.pane} ${shown.strike} (ATM)` : ''} · candle {interval}m (set on the chart)</span></div>
         <div className="fs-chart"><DesktopAnalysisChart key={`${flow.flow_id}-${shown.strike ?? ''}`} symbol={flow.symbol} date={flow.date} title={`${flow.symbol} · ${flow.date}`}
-          strike={shown.strike} right={shown.strike === undefined ? undefined : shown.pane} expiry={shown.expiry} historicalDays={settings.historicalDays}
+          strike={shown.strike} right={shown.strike === undefined ? undefined : shown.pane} expiry={shown.expiry} historicalDays={settings.historicalDays} dayWeek
           annotations={stepAnnotations(flow.steps, shown.pane, candles, interval)} activeStrategy={null} activeCategory={null} /></div>
         <ol className="fs-flow">{flow.steps.map((s, i) => <li key={i} className={isMatchStep(i, shown.result.match_start_index, query.length) ? 'fs-step active' : 'fs-step'}>
           <span>{i + 1}</span><strong>{stepLabel(s)}</strong>{s.direction && <span className={s.direction === 'Bull' ? 'fs-bull' : 'fs-bear'}>{s.direction}</span>}{s.transition_bar_time && <span className="fs-time">{clock(s.transition_bar_time)}</span>}

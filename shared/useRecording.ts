@@ -108,7 +108,8 @@ export function useRecording(clock?: RecordingClock, source: RecordingSource = '
     }
   }, [withMeta, stopRecording])
 
-  const startRecording = useCallback(async (filename: string) => {
+  /** `automatic`: started by the "start recording with the session" setting; if the browser or window refuses, say so instead of staying silent. */
+  const startRecording = useCallback(async (filename: string, options?: { automatic?: boolean }) => {
     setRecordingError(null)
     setRecordingNotice(null)
 
@@ -129,9 +130,11 @@ export function useRecording(clock?: RecordingClock, source: RecordingSource = '
       })
     } catch (err) {
       setRecordingState('idle')
-      // NotAllowedError = user dismissed the picker — show nothing
+      // NotAllowedError = user dismissed the picker — show nothing (unless the session started it for them)
       if (err instanceof Error && err.name !== 'NotAllowedError') {
         setRecordingError(err.message || 'Screen capture failed')
+      } else if (options?.automatic) {
+        setRecordingError('Recording did not start with the session. Use the record button to start it.')
       }
       return
     }

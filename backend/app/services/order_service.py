@@ -535,7 +535,17 @@ def place_order(
         paper_wallet.move(user_id, trading_date, -reserved_amount, f"order:{order_id}:reserve", order=order, engine=engine)
     _orders[session_id][order.order_id] = order
     _write_order_to_db(order, strict=is_real or bool(exit_allocation_id) or order.trading_style == "swing")
+    if order.order_type == OrderType.STOPLOSS or order.is_stoploss:
+        _log_stop(order, "placed", order.trigger_price)
+    elif order.entry_sl_price is not None:
+        _log_stop(order, "entry_sl", order.entry_sl_price)
     return order
+
+
+def _log_stop(order: Order, kind: str, price, prev_price=None) -> None:
+    """Phase 28 S39: append to the stoploss log. Queue-only and never raises, so it cannot slow or fail an order."""
+    from app.services import sl_log_service
+    sl_log_service.record(order, kind, price, prev_price)
 
 
 def get_open_orders(session_id: str) -> list[Order]:
@@ -623,6 +633,8 @@ def cancel_order(session_id: str, order_id: str, trading_date: str) -> Order | N
         order.reserved_amount = 0.0
     order.status = OrderStatus.CANCELLED
     _write_order_to_db(order, strict=order.source == "desktop_paper" or order.trading_style == "swing")
+    if order.is_stoploss:
+        _log_stop(order, "cancelled", order.trigger_price)
     return order
 
 
@@ -650,6 +662,7 @@ def update_order(
             raise ValueError("Futures entries must be cancelled and replaced after a fresh margin preview")
     from app.services.swing_paper_recovery import require_amendable, amend_attempt
     require_amendable(order)
+    previous_trigger = order.trigger_price
 
     from app.services import execution_price_service as execution
     is_real = execution.real_session(session_id, order.wallet_ledger_kind)
@@ -705,6 +718,8 @@ def update_order(
     amend_attempt(order)
     if persist:
         _write_order_to_db(order)
+    if order.order_type == OrderType.STOPLOSS and trigger_price is not None and order.trigger_price != previous_trigger:
+        _log_stop(order, "moved", order.trigger_price, previous_trigger)
     return order
 
 
@@ -789,6 +804,7 @@ def convert_order(
             _adjust_buy_reservation(order, _reservation_for(order, new_limit, qty), trading_date, {"order_type": new_order_type, "limit_price": new_limit, "trigger_price": new_trigger, "is_stoploss": new_is_sl})
 
     # ── Apply the conversion ────────────────────────────────────────────────
+    previous_trigger = order.trigger_price
     order.execution_gap_pct = gap
     order.market_order = False
     order.order_type = new_order_type
@@ -801,6 +817,10 @@ def convert_order(
     amend_attempt(order)
     if persist:
         _write_order_to_db(order)
+    if is_sl and not was_sl:
+        _log_stop(order, "placed", order.trigger_price)
+    elif was_sl and not is_sl:
+        _log_stop(order, "cancelled", previous_trigger)
     logger.info(
         "convert_order %s: %s → %s trigger=%.2f limit=%.2f",
         order_id, old_type.value, new_order_type.value,

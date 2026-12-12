@@ -1,4 +1,5 @@
-import { emptyIndexState, legOf, openIndex, seedFromTrades, stepLeg, type IndexState } from './roundTripIndexer'
+import { emptyIndexState, legOf, openIndex, seedFromTrades, stepLeg, closedRoundTripPnl, type IndexState } from './roundTripIndexer'
+import { afterSavedExit } from '../../../shared/analysis/labeling/pendingExit'
 import { isBrokerSnapshot } from '../brokerSnapshot'
 import { mergeOpenOrders } from '../services/brokerOrderState'
 import { contractPosition, unrealizedPnl, advancePositionClock, mergeConfirmedTrade, PositionSnapshot, ContractPosition } from '../services/positionAccounting'
@@ -13,12 +14,32 @@ export interface PendingExitRt {
   round_trip_index: number
   pnl: number
   closed_at: number             // unix ms timestamp when the leg went flat
+  /** The Expected pair entered for this trade (copied when the leg closes, which clears it from activeEntryStrategies). */
+  expected_category?: string
+  expected_strategy?: string
 }
 
 export interface ActiveEntryStrategy {
   category: string
   strategy: string
   right: string | null
+}
+
+/** One pending-exit row for a leg that just went flat; carries the Expected strategy entered for it, if any. */
+export function pendingExitEntry(
+  right: string | null,
+  rtIndex: number,
+  pnl: number,
+  strategies: Record<string, ActiveEntryStrategy> | undefined,
+): PendingExitRt {
+  const entry = strategies?.[right ?? 'EQ']
+  return {
+    right,
+    round_trip_index: rtIndex,
+    pnl: Math.round(pnl * 100) / 100,
+    closed_at: Date.now(),
+    ...(entry?.strategy ? { expected_category: entry.category, expected_strategy: entry.strategy } : {}),
+  }
 }
 
 const FLAT_POSITION = (symbol: string): Position => ({
@@ -606,20 +627,11 @@ export function useSimulation() {
           strategiesToClear.push(right ?? 'EQ')
           const rtIdx = step.closed
           const legTrades = updatedTrades.filter(t => (right === null ? !t.right : t.right === right))
-          let pnl = 0
-          for (const t of legTrades) {
-            if (t.side === 'SELL') pnl += t.price * t.quantity
-            else pnl -= t.price * t.quantity
-          }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
             console.log(`[LabelWatcher] CLOSE right=${right} rtIdx=${rtIdx} pnl=${pnl} key=${key}`)
-            newPending = [...newPending, {
-              right,
-              round_trip_index: rtIdx,
-              pnl: Math.round(pnl * 100) / 100,
-              closed_at: Date.now(),
-            }]
+            newPending = [...newPending, pendingExitEntry(right, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
@@ -835,11 +847,10 @@ export function useSimulation() {
         if (step.closed !== undefined) {
           const rtIdx = step.closed
           const legTrades = stamped.filter(t => (rtRight === null ? !t.right : t.right === rtRight))
-          let pnl = 0
-          for (const t of legTrades) { if (t.side === 'SELL') pnl += t.price * t.quantity; else pnl -= t.price * t.quantity }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${rtRight ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
-            newPending = [...newPending, { right: rtRight, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
+            newPending = [...newPending, pendingExitEntry(rtRight, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
@@ -1057,11 +1068,10 @@ export function useSimulation() {
         if (step.closed !== undefined) {
           const rtIdx = step.closed
           const legTrades = updatedTrades.filter(t => (right === null ? !t.right : t.right === right))
-          let pnl = 0
-          for (const t of legTrades) { if (t.side === 'SELL') pnl += t.price * t.quantity; else pnl -= t.price * t.quantity }
+          const pnl = closedRoundTripPnl(legTrades)
           const key = `${s.sessionId}#${rtIdx}#${right ?? 'EQ'}`
           if (!(s.savedExitRtKeys ?? []).includes(key)) {
-            newPending = [...newPending, { right, round_trip_index: rtIdx, pnl: Math.round(pnl * 100) / 100, closed_at: Date.now() }]
+            newPending = [...newPending, pendingExitEntry(right, rtIdx, pnl, s.activeEntryStrategies)]
           }
         }
       }
@@ -1148,12 +1158,12 @@ export function useSimulation() {
     })
   }, [])
 
-  const recordSavedExit = useCallback((sessionId: string, rtIndex: number, right: string | null) => {
+  // `expectedSaved` false (an exit saved on a trade that never got an Expected pattern) keeps the pending row, so it stays on the
+  // panel until both the Expected and the Actual strategy are entered.
+  const recordSavedExit = useCallback((sessionId: string, rtIndex: number, right: string | null, expectedSaved = true) => {
     const key = `${sessionId}#${rtIndex}#${right ?? 'EQ'}`
     setState(s => {
-      const filteredPending = s.pendingExitLabels.filter(
-        p => !(p.round_trip_index === rtIndex && (p.right ?? 'EQ') === (right ?? 'EQ')),
-      )
+      const filteredPending = afterSavedExit(s.pendingExitLabels, rtIndex, right, expectedSaved)
       const nextExitKeys = s.savedExitRtKeys.includes(key)
         ? s.savedExitRtKeys
         : [...s.savedExitRtKeys, key]

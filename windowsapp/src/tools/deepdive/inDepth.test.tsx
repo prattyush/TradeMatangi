@@ -33,6 +33,27 @@ describe('withTags', () => {
   })
 })
 
+describe('several setups on one day', () => {
+  const second = (date: string, side: 'buy' | 'sell'): DeepDiveSetup => ({ ...raw(date, side), setup_no: 2 })
+  const tags = [tag('t1')]
+
+  it('names the chips B1, B2 only on a day with several setups of that side', () => {
+    const state = dive([raw('2026-10-06', 'buy'), second('2026-10-06', 'buy'), raw('2026-10-07', 'buy')], tags)
+    const html = renderToStaticMarkup(<DayStrip setups={state.setups} index={0} onSelect={() => undefined} />)
+    expect(html).toContain('<b>B1</b>')
+    expect(html).toContain('<b>B2</b>')
+    expect(html).toContain('<b>B</b>')
+    expect(html.match(/role="tab"/g)).toHaveLength(3)
+  })
+
+  it('lists each unmarked setup of a day in the Needs marking list, with its number', () => {
+    const state = dive([raw('2026-10-06', 'buy', { t1: true }), second('2026-10-06', 'buy')], tags)
+    const html = renderToStaticMarkup(<GapsPanel setups={state.setups} tags={tags} onJump={() => undefined} />)
+    expect(html).toContain('Buy 2')
+    expect(html).not.toContain('Buy</button>')
+  })
+})
+
 describe('in-depth helpers', () => {
   it('gives every Pattern symbol an option chart, and nothing else', () => {
     for (const symbol of ['NIFTY', 'BSESEN', 'RELIND', 'TATMOT', 'TATPOW']) expect(optionEligible(symbol), symbol).toBe(true)
@@ -119,7 +140,7 @@ describe('panels', () => {
     expect(html).toContain('8 Oct 2026 · Buy')
     expect(html).toContain('2 tags')
     const done = renderToStaticMarkup(<GapsPanel setups={[state.setups[0]]} tags={tags} onJump={() => undefined} />)
-    expect(done).toContain('Every tag is marked on every day.')
+    expect(done).toContain('Every tag and Risk : Reward is marked on every day.')
   })
 
   const panel = (index: number, canEdit = true) => renderToStaticMarkup(<TagPanel tags={tags} setups={state.setups} setup={state.setups[index]} canEdit={canEdit}

@@ -1,0 +1,1784 @@
+{
+ "version": 1,
+ "updated": "2026-12-09",
+ "note": "Run these from a terminal. The admin Scripts page lists them and never runs them. Statuses come from docs/scripts-review.md.",
+ "scripts": [
+  {
+   "file": "analysis-interval-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "analysis interval check",
+   "summary": "Website and desktop analysis chart intervals, synchronized selectors. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/analysis-interval-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "day-journey-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "day journey check",
+   "summary": "Day journey UI on website and desktop. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "PYTHON_BIN (the backend venv python)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/day-journey-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "day-journey-inspection-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "day journey inspection check",
+   "summary": "Stats drawer selection beyond pagination, grouped closes, request fencing. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "PYTHON_BIN (the backend venv python)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/day-journey-inspection-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-analysis-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop analysis check",
+   "summary": "Built desktop Analysis integration. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)",
+    "PYTHON_BIN (the backend venv python)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-analysis-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-analysis-continuity.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop analysis continuity",
+   "summary": "Paper, Replay and Stepwise stream continuity across Analysis tabs. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-analysis-continuity.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-analysis-workflows.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop analysis workflows",
+   "summary": "Desktop workflows and real KLine hit-testing (StrictMode). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "PYTHON_BIN (the backend venv python)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-analysis-workflows.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for `Trade 1 of 2` (still rendered by `OneByOneLabeling.tsx`), so the screen before it changed; not yet investigated"
+  },
+  {
+   "file": "desktop-deepdive-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop deepdive check",
+   "summary": "Desktop Deep Dive tab (built app). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-deepdive-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "fails on the day-cell `B` button (also after rebuilding `windowsapp/dist`)"
+  },
+  {
+   "file": "desktop-kotak-login-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop kotak login check",
+   "summary": "Desktop Kotak login popup (built app). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-kotak-login-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-live-label-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop live label check",
+   "summary": "Desktop in-session behaviour labelling. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-live-label-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-notification-icon-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop notification icon check",
+   "summary": "Desktop notification icon and history. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-notification-icon-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-practice-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop practice check",
+   "summary": "Strategy Practice on the desktop (built app). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-practice-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-settings-ui-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop settings ui check",
+   "summary": "Desktop Settings tabs as cards and rows, GuardRails switches and payload. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-settings-ui-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "desktop-strategy-menu-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "desktop strategy menu check",
+   "summary": "Desktop chart context menu. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/desktop-strategy-menu-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "habits-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "habits browser check",
+   "summary": "Stats > Habits scorecard, chart, controls, phone layout. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "PYTHON_BIN (the backend venv python)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/habits-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for `Trends across days`, which `HabitsView.tsx` shows only on the day axis (the session axis shows `Trends across sessions`), so the fixture or default axis changed"
+  },
+  {
+   "file": "habits-ledger-fixture.mjs",
+   "category": "Browser acceptance checks",
+   "title": "habits ledger fixture",
+   "summary": "Fixture shared by other checks (not a check)",
+   "details": "Fixture shared by other checks (not a check)",
+   "safety": "read-only",
+   "needs": [],
+   "examples": [
+    "# imported by other checks; not run on its own"
+   ],
+   "docs": [],
+   "status": "current",
+   "status_note": "Fixture shared by other checks."
+  },
+  {
+   "file": "history-sharing-settings-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "history sharing settings check",
+   "summary": "Website history-sharing settings. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/history-sharing-settings-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "native-replay-mock.mjs",
+   "category": "Browser acceptance checks",
+   "title": "native replay mock",
+   "summary": "Fixture shared by other checks (not a check)",
+   "details": "Fixture shared by other checks (not a check)",
+   "safety": "read-only",
+   "needs": [],
+   "examples": [
+    "# imported by other checks; not run on its own"
+   ],
+   "docs": [],
+   "status": "current",
+   "status_note": "Fixture shared by other checks."
+  },
+  {
+   "file": "performance-chart-soak.mjs",
+   "category": "Browser acceptance checks",
+   "title": "performance chart soak",
+   "summary": "Four charts plus order editor memory and tick soak (benchmark). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/performance-chart-soak.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "`--dump-dom` returns the page script instead of the result: the page ends before it writes one"
+  },
+  {
+   "file": "phase20-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "phase20 browser check",
+   "summary": "Phase 20 analytics dashboard. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "PYTHON_BIN (the backend venv python)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/phase20-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "phase20-chart-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "phase20 chart check",
+   "summary": "Desktop chart loader and viewport. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/phase20-chart-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "`waitForFunction` times out"
+  },
+  {
+   "file": "phase21-desktop-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "phase21 desktop check",
+   "summary": "Phase 21 acceptance on the built desktop. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/phase21-desktop-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "phase21-real-linked-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "phase21 real linked check",
+   "summary": "Real and linked-screen extensions. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/phase21-real-linked-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "phase21-swing-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "phase21 swing check",
+   "summary": "Paper Swing controls (built app). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "a fresh windowsapp build (cd windowsapp && npx vite build)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/phase21-swing-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "real-broker-policy-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "real broker policy browser check",
+   "summary": "Admin Real broker restriction switch. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/real-broker-policy-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "real-charges-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "real charges browser check",
+   "summary": "Real charges editor. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/real-charges-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "real-day-recovery-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "real day recovery browser check",
+   "summary": "Real Day recovery in the session hook. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/real-day-recovery-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "real-session-link-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "real session link browser check",
+   "summary": "Real session link repair. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/real-session-link-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "real-simple-swing-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "real simple swing browser check",
+   "summary": "Shared Swing lifecycle controls. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/real-simple-swing-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "replay-order-split-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "replay order split check",
+   "summary": "Replay hooks, charts and both order panels. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/replay-order-split-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "times out after 85 s"
+  },
+  {
+   "file": "snapshot-candle-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "snapshot candle browser check",
+   "summary": "Desktop snapshot viewer and KLine. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/snapshot-candle-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for a button named `Fit`; the button is now `Fit chart` (`shared/analysis/kline/AnalysisChart.tsx`), a plain rename"
+  },
+  {
+   "file": "swing-drawings-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "swing drawings browser check",
+   "summary": "Day/Swing option drawings. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/swing-drawings-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "swing-linked-analytics-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "swing linked analytics browser check",
+   "summary": "Shared-book windows, both renderers. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/swing-linked-analytics-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "swing-order-actions-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "swing order actions browser check",
+   "summary": "Swing order actions, both renderers. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/swing-order-actions-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "swing-workspace-browser-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "swing workspace browser check",
+   "summary": "Swing workspace, both renderers. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/swing-workspace-browser-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "wallet-settings-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "wallet settings check",
+   "summary": "Dated practice wallets in Settings. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/wallet-settings-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-analysis-renderers-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website analysis renderers check",
+   "summary": "Seven website Analysis renderer slots. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-analysis-renderers-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-entry-ticket-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website entry ticket check",
+   "summary": "Website right-click entry ticket (Qty / Capital % / Risk %). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-entry-ticket-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for a `switch` role (only `BehaviorChecklist.tsx` renders one now); the ticket screen changed, not yet investigated"
+  },
+  {
+   "file": "website-label-trades-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website label trades check",
+   "summary": "Website Label Trades, one round trip at a time. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)",
+    "windowsapp dependencies (a node_modules next to the repo root, for example a symlink to windowsapp/node_modules)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-label-trades-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for `Trade 1 of 2` (still rendered by `OneByOneLabeling.tsx`), so the screen before it changed; not yet investigated"
+  },
+  {
+   "file": "website-live-deepdive-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website live deepdive check",
+   "summary": "Live labelling with Deep Dive percentages. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-live-deepdive-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-live-label-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website live label check",
+   "summary": "Website in-session behaviour labelling. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-live-label-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-notification-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website notification check",
+   "summary": "Header notification history and order-panel clicks. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-notification-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "`waitForFunction` times out"
+  },
+  {
+   "file": "website-paper-restart-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website paper restart check",
+   "summary": "Empty Paper restart choices. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-paper-restart-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-real-mode-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website real mode check",
+   "summary": "Running session mode. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-real-mode-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "website-safety-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website safety check",
+   "summary": "Trading safety actions (Exit all now). Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-safety-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "needs update",
+   "status_note": "waits for `Exit all now` (still in `TradingSafetyActions.tsx`), so the screen before it changed; not yet investigated"
+  },
+  {
+   "file": "website-startup-charts-check.mjs",
+   "category": "Browser acceptance checks",
+   "title": "website startup charts check",
+   "summary": "Website startup, candles, Settings. Synthetic data only: no broker, database or real data.",
+   "details": "Starts its own small local server and mocks /api; never touches DynamoDB or a broker.",
+   "safety": "read-only",
+   "needs": [
+    "PLAYWRIGHT_MODULE=frontend/node_modules/playwright-core/index.mjs",
+    "Chrome (/usr/bin/google-chrome or CHROME_BIN)"
+   ],
+   "examples": [
+    "PLAYWRIGHT_MODULE=$PWD/frontend/node_modules/playwright-core/index.mjs node scripts/website-startup-charts-check.mjs"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "build-android-phone.sh",
+   "category": "Build and release",
+   "title": "Build the Android phone app",
+   "summary": "Builds the debug APK of the phone app.",
+   "details": "Builds the debug APK of the phone app.",
+   "safety": "writes",
+   "needs": [
+    "JDK 21",
+    "~/Android/Sdk"
+   ],
+   "examples": [
+    "bash scripts/build-android-phone.sh"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "build-frontend-with-webapp.sh",
+   "category": "Build and release",
+   "title": "Build the website with the webapp",
+   "summary": "Builds the website and the webapp together.",
+   "details": "Builds the website and the webapp together.",
+   "safety": "writes",
+   "needs": [
+    "node_modules installed"
+   ],
+   "examples": [
+    "bash scripts/build-frontend-with-webapp.sh"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "check-preprod-synced.sh",
+   "category": "Build and release",
+   "title": "Check preprod is in dev",
+   "summary": "Fails if preprod has commits dev lacks; warns if merging dev into preprod would conflict.",
+   "details": "Fails if preprod has commits dev lacks; warns if merging dev into preprod would conflict.",
+   "safety": "read-only",
+   "needs": [
+    "git remote access"
+   ],
+   "examples": [
+    "bash scripts/check-preprod-synced.sh"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "install-backend-dependencies.sh",
+   "category": "Build and release",
+   "title": "Install backend dependencies",
+   "summary": "Shared WSL and EC2 installer for the backend venv.",
+   "details": "Shared WSL and EC2 installer for the backend venv.",
+   "safety": "writes",
+   "needs": [
+    "backend stopped"
+   ],
+   "examples": [
+    "bash scripts/install-backend-dependencies.sh"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "build-games-index.py",
+   "category": "Data and caches",
+   "title": "Build the Games availability index",
+   "summary": "Builds the index of cached second-level days that the Games list reads.",
+   "details": "Run by hand after the data cache is refreshed. Reads the OHLC cache only; never downloads or calls a broker. Incremental.",
+   "safety": "writes",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "python scripts/build-games-index.py",
+    "python scripts/build-games-index.py --dry-run",
+    "python scripts/build-games-index.py --full"
+   ],
+   "docs": [
+    "docs/spec-phase25.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "build-word-lists.py",
+   "category": "Data and caches",
+   "title": "Build the word-game lists",
+   "summary": "Builds the Word games' lists from ENABLE and SCOWL into shared/games/brain/assets/words/.",
+   "details": "Builds the Word games' lists from ENABLE and SCOWL into shared/games/brain/assets/words/.",
+   "safety": "writes",
+   "needs": [
+    "the ENABLE and SCOWL source files"
+   ],
+   "examples": [
+    "python3 scripts/build-word-lists.py --enable enable1.txt --scowl scowl-2020.12.07/"
+   ],
+   "docs": [
+    "docs/spec-phase25.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "fetch-ffmpeg.py",
+   "category": "Data and caches",
+   "title": "Fetch the bundled FFmpeg",
+   "summary": "Downloads the pinned FFmpeg build the desktop installer bundles and checks its SHA-256.",
+   "details": "The binary goes to windowsapp/src-tauri/binaries and is never committed.",
+   "safety": "writes",
+   "needs": [
+    "network (or a downloaded zip)"
+   ],
+   "examples": [
+    "python scripts/fetch-ffmpeg.py",
+    "python scripts/fetch-ffmpeg.py --zip ffmpeg.zip"
+   ],
+   "docs": [
+    "docs/spec-phase24-implementation-plan.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "fetch-patterns-data.py",
+   "category": "Data and caches",
+   "title": "Pre-fetch Patterns minute data",
+   "summary": "Fetches and caches the minute data the Patterns screens use for a range of days, so Patterns opens instantly.",
+   "details": "Does what the Patterns screen does for each day with the same functions, so the cache files are the ones the screen asks for. Use --dry-run first.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "broker login (calls the running backend)"
+   ],
+   "examples": [
+    "python scripts/fetch-patterns-data.py --dry-run --start 2026-11-01 --end 2026-11-30",
+    "python scripts/fetch-patterns-data.py --start 2026-11-01 --end 2026-11-30 --max-price 50"
+   ],
+   "docs": [
+    "docs/live-history-providers.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "generate-whatif-golden.py",
+   "category": "Data and caches",
+   "title": "Regenerate the What If golden file",
+   "summary": "Writes windowsapp/src/whatIfGolden.json from the backend's own What If maths so the TypeScript model is tested against it.",
+   "details": "Writes windowsapp/src/whatIfGolden.json from the backend's own What If maths so the TypeScript model is tested against it.",
+   "safety": "writes",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "source ~/venvs/tradematangi/bin/activate",
+    "python scripts/generate-whatif-golden.py"
+   ],
+   "docs": [
+    "docs/spec-phase24-walkthrough-whatif-plan.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "options_indicator.py",
+   "category": "Data and caches",
+   "title": "Options indicator chart",
+   "summary": "Draws an options indicator from 1-second underlying, CE and PE data for one day.",
+   "details": "Draws an options indicator from 1-second underlying, CE and PE data for one day.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "cached 1-second data"
+   ],
+   "examples": [
+    "python scripts/options_indicator.py --date 2026-10-06 --symbol NIFTY --time 09:30 --save out.png"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "phase20-browser-fixture.py",
+   "category": "Data and caches",
+   "title": "Phase 20 analytics fixture",
+   "summary": "Prints the synthetic Phase 20 analytics records the dashboard browser check reads.",
+   "details": "Used by phase20-browser-check.mjs.",
+   "safety": "read-only",
+   "needs": [
+    "venv (PYTHONPATH=backend)"
+   ],
+   "examples": [
+    "python scripts/phase20-browser-fixture.py"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "update_index_extras.py",
+   "category": "Data and caches",
+   "title": "Update the index-constituent catalogue",
+   "summary": "Rebuilds backend/app/resources/index_extras.json from niftyindices.com, Breeze and Kite (Midcap 50 and the sectoral indices).",
+   "details": "No automatic refresh: run by hand and review the diff. Never places an order.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "Breeze and Kite logins"
+   ],
+   "examples": [
+    "python scripts/update_index_extras.py --dry-run",
+    "python scripts/update_index_extras.py"
+   ],
+   "docs": [
+    "docs/spec-phase24.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "backfill_underlying_prices.py",
+   "category": "Database and backups",
+   "title": "Fill missing underlying price on options trades",
+   "summary": "Fills a missing underlying_price on options trades in the Trades table.",
+   "details": "Uses the backend's database settings. Run it on one session first.",
+   "safety": "writes",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "python scripts/backfill_underlying_prices.py --help",
+    "python scripts/backfill_underlying_prices.py --session-id <id>"
+   ],
+   "docs": [],
+   "status": "fixed",
+   "status_note": "Fixed 2026-12-03: now uses the backend's database settings (it read old accesskeys.ini keys and ignored DYNAMODB_LOCAL_ENDPOINT)."
+  },
+  {
+   "file": "backup-ddb.py",
+   "category": "Database and backups",
+   "title": "Back up or restore the database",
+   "summary": "Backs up every table (typed, checksummed, verified) or restores a full or session-cleanup backup.",
+   "details": "backup only reads. restore writes back missing or original records and refuses conflicting ones, so keep the backend stopped for the whole restore. The session cleanup scripts write the same backup format before they delete.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "every backend using the database stopped"
+   ],
+   "examples": [
+    "source ~/venvs/tradematangi/bin/activate",
+    "python scripts/backup-ddb.py backup",
+    "python scripts/backup-ddb.py restore --help"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "classify_chart_structures.py",
+   "category": "Database and backups",
+   "title": "Classify daily chart structures",
+   "summary": "Computes the opening, midday and closing structure of each trading day and stores the predefined classifications.",
+   "details": "Writes user __SYSTEM__ rows into ChartStructures. Idempotent: dates already classified are skipped.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "OHLC data cache"
+   ],
+   "examples": [
+    "python scripts/classify_chart_structures.py --symbol NIFTY --start 2025-01-01 --end 2026-07-10",
+    "python scripts/classify_chart_structures.py --symbol ALL --start 2025-01-01 --end 2026-07-10"
+   ],
+   "docs": [
+    "docs/chart-structure-feature.md"
+   ],
+   "status": "fixed",
+   "status_note": "Fixed 2026-12-03: now uses the backend's database settings (it read old accesskeys.ini keys and ignored DYNAMODB_LOCAL_ENDPOINT)."
+  },
+  {
+   "file": "cleanup-real-session.py",
+   "category": "Database and backups",
+   "title": "Delete one Real Day session",
+   "summary": "Lists a user's Real Day sessions for a date and deletes one, with a verified backup first.",
+   "details": "Without --backend-stopped it only lists. --no-backup (admin only) skips the backup and cannot be undone.",
+   "safety": "destructive",
+   "needs": [
+    "venv",
+    "every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/cleanup-real-session.py --email you@example.com --date 2026-11-20",
+    "python scripts/cleanup-real-session.py --email you@example.com --date 2026-11-20 --backend-stopped   # then follow the prompt"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "dynamodb-export-import.py",
+   "category": "Database and backups",
+   "title": "Export or import tables as JSON",
+   "summary": "Exports tables to JSON files and imports them back. Superseded for backups by backup-ddb.py.",
+   "details": "Kept for moving tables between databases as plain JSON. Use backup-ddb.py for backups.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "database target printed first; import writes"
+   ],
+   "examples": [
+    "python scripts/dynamodb-export-import.py list-tables",
+    "python scripts/dynamodb-export-import.py export --dir /path/to/backup",
+    "python scripts/dynamodb-export-import.py import --dir /path/to/backup --tables Trades Sessions"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md"
+   ],
+   "status": "superseded",
+   "status_note": "Now uses the backend's database settings (fixed 2026-12-03)."
+  },
+  {
+   "file": "import_kotak_orders.py",
+   "category": "Database and backups",
+   "title": "Import Kotak orders (obsolete)",
+   "summary": "Imported Kotak broker orders as a bare Real session. Do not use.",
+   "details": "Obsolete: it writes the legacy Wallet table and a session without created_at, execution_broker, trading_style or broker-day projection, so Analysis, Run on, the label gate and the reset script would treat it wrongly.",
+   "safety": "writes",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "python scripts/import_kotak_orders.py --help   # for reading only"
+   ],
+   "docs": [
+    "docs/scripts-review.md"
+   ],
+   "status": "obsolete"
+  },
+  {
+   "file": "rename-pattern-names.py",
+   "category": "Database and backups",
+   "title": "Rename or merge a category, a strategy or a pair",
+   "summary": "Rewrites a category or strategy name, or a category + strategy pair, everywhere for one user (labels, pattern charts, Deep Dive rows, practice markers).",
+   "details": "The default is a dry run. With --apply it writes a verified backup, changes the rows and verifies them. A --to that already exists merges the two names. --kind pair changes a row only when its category and its strategy both match, and moves both to the new pair. The real-session label copies in Orders are read with small paged scans (--orders-page-size, --orders-pause).",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "--apply needs every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/rename-pattern-names.py --email you@example.com --kind strategy --from \"Opening Breakout Strategy\" --to \"Breakout\"   # dry run",
+    "python scripts/rename-pattern-names.py --email you@example.com --kind pair --from-category \"TR\" --from-strategy \"TR TR BREAKOUT\" --to-category \"TR\" --to-strategy \"TR Breakout\"   # dry run",
+    "python scripts/rename-pattern-names.py --email you@example.com --kind category --from \"Opening Category\" --to \"Opening\" --apply --backend-stopped"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "repair-sim-wallets.py",
+   "category": "Database and backups",
+   "title": "Repair the Replay (or Stepwise) wallet chain",
+   "summary": "Makes each simulation day open at the previous day's close, after sessions were deleted or a day was reset. Lists first; --apply writes after a verified backup.",
+   "details": "A new simulation day is seeded once from the previous day's balance, so after a restart the later days keep a balance that includes the deleted profit and loss. This walks the days from --from in date order: a day that was not set by hand (Settings > Wallet reset) opens at the previous day's close and its closing balance moves by the same amount (its own trades are kept); a day set by hand keeps its amount. Earlier days only supply the carry. --kind sim (default, Replay) or stepwise picks the wallet; they are separate. Restore with backup-ddb.py restore. reset-sessions.py runs the same repair after deleting Replay or Stepwise sessions.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "--apply needs every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-15   # list the days that would change (read-only)",
+    "python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-15 --apply --backend-stopped   # then type: repair N",
+    "python scripts/repair-sim-wallets.py --email you@example.com --from 2026-10-15 --kind stepwise   # the Stepwise wallets"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md",
+    "docs/spec-phase28.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "reset-sessions.py",
+   "category": "Database and backups",
+   "title": "Restart: delete Replay, Stepwise or Paper sessions between two dates",
+   "summary": "Deletes a user's Replay, Stepwise or Paper sessions between two market dates (Real is never touched), with a verified backup.",
+   "details": "Lists first (date, type, symbol, trades, labels, id per session; read-only). Deleting needs --backend-stopped and a typed confirmation. Also resets the wallet balance of each emptied day to its opening balance, removes Paper claim and fill-receipt rows, rebuilds the Replay (sim:) or Stepwise (stepwise:) ledger of days that still have sessions, removes the day scores, and then re-chains each wallet kind (Replay and Stepwise are separate wallets) of the days from the first deleted day on (each opens at the previous day's close; a second backup, see repair-sim-wallets.py). Notes, TODOs, drawings, Deep Dive marks and Patterns are kept. --skip-practice leaves Strategy Practice runs alone. --fresh-wallets (Replay / Stepwise only) is a fresh start from --from: it also removes the wallets of the listed types (--type sim: Replay; --type stepwise: Stepwise) after --from and up to --to on days that keep no session, including ones set by hand, so each of those dates is created again, seeded from the day before, when you open it (wallets after --to are not touched); the wallet on --from is kept, so set the new capital on it in Settings afterwards. The list shows the wallets it will remove before you confirm. It also works when no session is left to delete (an earlier restart already removed them): it then only removes the wallets (confirmation: fresh N).",
+   "safety": "destructive",
+   "needs": [
+    "venv",
+    "every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-11-01 --to 2026-11-30   # list only",
+    "python scripts/reset-sessions.py --email you@example.com --type paper --from 2026-11-01 --to 2026-11-30 --backend-stopped   # then type: reset N",
+    "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets   # list: sessions and the wallets that would be removed",
+    "python scripts/reset-sessions.py --email you@example.com --type sim --type stepwise --from 2026-06-01 --to 2026-12-31 --fresh-wallets --backend-stopped   # then type: reset N"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md",
+    "docs/spec-phase28.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "backfill-review-themes.py",
+   "category": "Database and backups",
+   "title": "Backfill the automatic Review themes of past days",
+   "summary": "Runs the four system-theme rules (bad trade swing, low win rate, crossed BAN, crossed Max Win) over a range of market dates. Lists first; --apply writes after a verified backup.",
+   "details": "Review themes are worked out when a day's score is read, so past days you have not opened since Sprint 30 have none. For every day card with trades (date, session type, symbol) this lists what the rules found and what would be added or removed. A theme you removed by hand (suppressed) or added by hand is never touched; an automatic theme the trades no longer show is removed. --type and --symbol limit the cards. Only TradeReviewLinks is written; existing links of the range are backed up first (restore with backup-ddb.py restore). Running it again gives the same result. Sessions saved before Phase 28 have no Max Win percent: today's setting is used and the text says estimated; a BAN limit that was not saved is 12%. Candles are read from the cache only.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "--apply needs every backend using the database stopped"
+   ],
+   "examples": [
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-10-01 --to 2026-12-09   # list only (read-only)",
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-10-01 --to 2026-12-09 --apply --backend-stopped   # then type: backfill N",
+    "python scripts/backfill-review-themes.py --email you@example.com --from 2026-12-01 --to 2026-12-09 --type paper --symbol NIFTY"
+   ],
+   "docs": [
+    "docs/ddb-maintenance.md",
+    "docs/spec-phase28.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "setup-dynamodb-tables.py",
+   "category": "Database and backups",
+   "title": "Create the core tables",
+   "summary": "Creates the core DynamoDB tables (skips ones that exist). Run once after starting DynamoDB Local.",
+   "details": "The target is the backend's own database (USE_DYNAMODB_LOCAL, DYNAMODB_LOCAL_ENDPOINT, DYNAMODB_REGION) and is printed first. Port 8000 is the real data copy, 8001 the throwaway test database. Not created here on purpose, because the backend creates them when first needed: BrokerProtectionRecovery, BrokerTokens, DesktopRefreshTokens, RealTradingWhitelist, SessionGroups, UserSettings, WalletLedgers.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "DynamoDB Local running"
+   ],
+   "examples": [
+    "source ~/venvs/tradematangi/bin/activate",
+    "python scripts/setup-dynamodb-tables.py",
+    "DYNAMODB_LOCAL_ENDPOINT=http://localhost:8001 python scripts/setup-dynamodb-tables.py   # the throwaway test database"
+   ],
+   "docs": [
+    "docs/architecture-backend.md",
+    "docs/ddb-maintenance.md"
+   ],
+   "status": "fixed",
+   "status_note": "Fixed 2026-12-03: now uses the backend's database settings (it read old accesskeys.ini keys and ignored DYNAMODB_LOCAL_ENDPOINT)."
+  },
+  {
+   "file": "benchmark-kite-quote-batching.py",
+   "category": "Probes and tests",
+   "title": "Kite quote batching benchmark",
+   "summary": "Synthetic cost check of the Kite quote batching scheduler. Never connects to a broker.",
+   "details": "Synthetic cost check of the Kite quote batching scheduler. Never connects to a broker.",
+   "safety": "read-only",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "source ~/venvs/tradematangi/bin/activate",
+    "python scripts/benchmark-kite-quote-batching.py"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "check-history-volume-probe.py",
+   "category": "Probes and tests",
+   "title": "History volume probe",
+   "summary": "Fetches one past day of 1-minute candles per provider and reports candle count and whether volume is present.",
+   "details": "Never places an order. Kotak writes its usual history cache file.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "broker logins"
+   ],
+   "examples": [
+    "python scripts/check-history-volume-probe.py --date 2026-11-09 --symbols NIFTY NAUKRI --providers kite breeze kotak --output .cache/history-probe.json"
+   ],
+   "docs": [
+    "docs/live-history-providers.md"
+   ],
+   "status": "not run",
+   "status_note": "Needs broker credentials."
+  },
+  {
+   "file": "check-nifty100-providers.py",
+   "category": "Probes and tests",
+   "title": "Catalogue provider probe",
+   "summary": "Checks the pinned catalogue (Nifty 100, extras or the five original symbols) against each broker's instrument master, and quotes with --quotes.",
+   "details": "Checks the pinned catalogue (Nifty 100, extras or the five original symbols) against each broker's instrument master, and quotes with --quotes.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "broker logins"
+   ],
+   "examples": [
+    "python scripts/check-nifty100-providers.py --catalogue nifty100 --providers kite breeze",
+    "python scripts/check-nifty100-providers.py --catalogue extras --quotes --limit 20"
+   ],
+   "docs": [],
+   "status": "not run",
+   "status_note": "Needs broker credentials."
+  },
+  {
+   "file": "habit-ledger-benchmark.py",
+   "category": "Probes and tests",
+   "title": "Habit ledger benchmark",
+   "summary": "Times the habit ledger route against the Stats overview on a large seeded history (in-process, Moto).",
+   "details": "Times the habit ledger route against the Stats overview on a large seeded history (in-process, Moto).",
+   "safety": "read-only",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "cd backend && source ~/venvs/tradematangi/bin/activate",
+    "python ../scripts/habit-ledger-benchmark.py"
+   ],
+   "docs": [],
+   "status": "current"
+  },
+  {
+   "file": "probe-breeze-history-window.py",
+   "category": "Probes and tests",
+   "title": "Breeze history window probe",
+   "summary": "Read-only probe of how far back and how much Breeze history returns; saves a sanitized summary.",
+   "details": "Read-only probe of how far back and how much Breeze history returns; saves a sanitized summary.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "Breeze login"
+   ],
+   "examples": [
+    "python scripts/probe-breeze-history-window.py --date 2026-10-13"
+   ],
+   "docs": [],
+   "status": "not run",
+   "status_note": "Needs broker credentials."
+  },
+  {
+   "file": "probe-live-volume.py",
+   "category": "Probes and tests",
+   "title": "Live tick volume probe",
+   "summary": "Subscribes to the real market feeds for a few instruments and reports whether each tick carries volume and whether it is cumulative.",
+   "details": "Run in market hours. Never places an order.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "broker logins",
+    "market open"
+   ],
+   "examples": [
+    "python scripts/probe-live-volume.py --seconds 60 --output .cache/live-volume.json"
+   ],
+   "docs": [
+    "docs/spec-phase24.md"
+   ],
+   "status": "not run",
+   "status_note": "Needs broker credentials and a live market."
+  },
+  {
+   "file": "test_breeze_paper_flow.py",
+   "category": "Probes and tests",
+   "title": "Breeze paper-flow test",
+   "summary": "End-to-end check of what a paper session does with Breeze: REST history then the live socket.",
+   "details": "End-to-end check of what a paper session does with Breeze: REST history then the live socket.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "Breeze login",
+    "market open"
+   ],
+   "examples": [
+    "python scripts/test_breeze_paper_flow.py"
+   ],
+   "docs": [],
+   "status": "not run",
+   "status_note": "Needs broker credentials and a live market."
+  },
+  {
+   "file": "test_broker_streaming.py",
+   "category": "Probes and tests",
+   "title": "Broker streaming test",
+   "summary": "Streams NIFTY or SENSEX plus ATM options from one broker and logs what arrives.",
+   "details": "Writes a log file under the trade log folder.",
+   "safety": "read-only",
+   "needs": [
+    "venv",
+    "broker login",
+    "market open"
+   ],
+   "examples": [
+    "python scripts/test_broker_streaming.py breeze --symbol NIFTY",
+    "python scripts/test_broker_streaming.py kite --symbol BSESEN"
+   ],
+   "docs": [],
+   "status": "not run",
+   "status_note": "Needs broker credentials and a live market."
+  },
+  {
+   "file": "start-aihelper-ec2.sh",
+   "category": "Run the stack",
+   "title": "Start AIHelper (EC2)",
+   "summary": "EC2 variant of start-aihelper.sh.",
+   "details": "EC2 variant of start-aihelper.sh.",
+   "safety": "writes",
+   "needs": [
+    "EC2"
+   ],
+   "examples": [
+    "bash scripts/start-aihelper-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "start-aihelper.sh",
+   "category": "Run the stack",
+   "title": "Start AIHelper",
+   "summary": "Starts the AIHelper server (port 8701) with --reload.",
+   "details": "Starts the AIHelper server (port 8701) with --reload.",
+   "safety": "writes",
+   "needs": [
+    "venv"
+   ],
+   "examples": [
+    "bash scripts/start-aihelper.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "start-backend-ec2.sh",
+   "category": "Run the stack",
+   "title": "Start the backend (EC2)",
+   "summary": "EC2 / Amazon Linux 2023 variant of start-backend.sh (Python 3.13).",
+   "details": "EC2 / Amazon Linux 2023 variant of start-backend.sh (Python 3.13).",
+   "safety": "writes",
+   "needs": [
+    "EC2"
+   ],
+   "examples": [
+    "bash scripts/start-backend-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "start-backend.sh",
+   "category": "Run the stack",
+   "title": "Start the backend (WSL)",
+   "summary": "Starts the FastAPI backend on port 8700 with --reload.",
+   "details": "Starts the FastAPI backend on port 8700 with --reload.",
+   "safety": "writes",
+   "needs": [
+    "venv",
+    "DynamoDB Local"
+   ],
+   "examples": [
+    "bash scripts/start-backend.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "start-dynamodb-ec2.sh",
+   "category": "Run the stack",
+   "title": "Start DynamoDB Local (EC2)",
+   "summary": "EC2 variant (Docker without the Compose plugin).",
+   "details": "EC2 variant (Docker without the Compose plugin).",
+   "safety": "writes",
+   "needs": [
+    "EC2",
+    "Docker"
+   ],
+   "examples": [
+    "bash scripts/start-dynamodb-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "start-dynamodb.sh",
+   "category": "Run the stack",
+   "title": "Start DynamoDB Local",
+   "summary": "Starts DynamoDB Local in Docker on port 8000 (docker compose).",
+   "details": "Starts DynamoDB Local in Docker on port 8000 (docker compose).",
+   "safety": "writes",
+   "needs": [
+    "Docker"
+   ],
+   "examples": [
+    "bash scripts/start-dynamodb.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "start-frontend-ec2.sh",
+   "category": "Run the stack",
+   "title": "Start the website (EC2)",
+   "summary": "EC2 variant of start-frontend.sh.",
+   "details": "EC2 variant of start-frontend.sh.",
+   "safety": "writes",
+   "needs": [
+    "EC2"
+   ],
+   "examples": [
+    "bash scripts/start-frontend-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "start-frontend.sh",
+   "category": "Run the stack",
+   "title": "Start the website",
+   "summary": "Serves the built website with vite preview on port 5173.",
+   "details": "Serves the built website with vite preview on port 5173.",
+   "safety": "writes",
+   "needs": [
+    "a built frontend"
+   ],
+   "examples": [
+    "bash scripts/start-frontend.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "start-webapp.sh",
+   "category": "Run the stack",
+   "title": "Start the webapp",
+   "summary": "Serves the webapp on port 5174.",
+   "details": "Serves the webapp on port 5174.",
+   "safety": "writes",
+   "needs": [
+    "a built webapp"
+   ],
+   "examples": [
+    "bash scripts/start-webapp.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "stop-aihelper-ec2.sh",
+   "category": "Run the stack",
+   "title": "Stop AIHelper (EC2)",
+   "summary": "EC2 variant of stop-aihelper.sh.",
+   "details": "EC2 variant of stop-aihelper.sh.",
+   "safety": "writes",
+   "needs": [
+    "EC2"
+   ],
+   "examples": [
+    "bash scripts/stop-aihelper-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "stop-aihelper.sh",
+   "category": "Run the stack",
+   "title": "Stop AIHelper",
+   "summary": "Stops the AIHelper server.",
+   "details": "Stops the AIHelper server.",
+   "safety": "writes",
+   "needs": [],
+   "examples": [
+    "bash scripts/stop-aihelper.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "stop-backend-ec2.sh",
+   "category": "Run the stack",
+   "title": "Stop the backend (EC2)",
+   "summary": "EC2 variant of stop-backend.sh.",
+   "details": "EC2 variant of stop-backend.sh.",
+   "safety": "writes",
+   "needs": [
+    "EC2"
+   ],
+   "examples": [
+    "bash scripts/stop-backend-ec2.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current",
+   "status_note": "EC2 variant, not run here."
+  },
+  {
+   "file": "stop-backend.sh",
+   "category": "Run the stack",
+   "title": "Stop the backend (WSL)",
+   "summary": "Stops the backend (pkill uvicorn app.main:app).",
+   "details": "Stops the backend (pkill uvicorn app.main:app).",
+   "safety": "writes",
+   "needs": [],
+   "examples": [
+    "bash scripts/stop-backend.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "stop-dynamodb.sh",
+   "category": "Run the stack",
+   "title": "Stop DynamoDB Local",
+   "summary": "Stops the DynamoDB Local container.",
+   "details": "Stops the DynamoDB Local container.",
+   "safety": "writes",
+   "needs": [
+    "Docker"
+   ],
+   "examples": [
+    "bash scripts/stop-dynamodb.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "stop-frontend.sh",
+   "category": "Run the stack",
+   "title": "Stop the website",
+   "summary": "Stops the website preview server.",
+   "details": "Stops the website preview server.",
+   "safety": "writes",
+   "needs": [],
+   "examples": [
+    "bash scripts/stop-frontend.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  },
+  {
+   "file": "stop-webapp.sh",
+   "category": "Run the stack",
+   "title": "Stop the webapp",
+   "summary": "Stops the webapp server.",
+   "details": "Stops the webapp server.",
+   "safety": "writes",
+   "needs": [],
+   "examples": [
+    "bash scripts/stop-webapp.sh"
+   ],
+   "docs": [
+    "docs/spec.md"
+   ],
+   "status": "current"
+  }
+ ]
+}

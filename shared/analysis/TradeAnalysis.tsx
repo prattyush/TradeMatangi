@@ -14,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SessionSummary, SessionDetail, AnalysisTrade, EventSnapshot } from './api'
 import EventSnapshotViewer from './EventSnapshotViewer'
 import TradeLabeling from './TradeLabeling'
+import DayThemes from './review/DayThemes'
+import { useReviewIndex } from './review/useReviewIndex'
 import { CardMaximizeContext } from './labeling/useRoundTripView'
 import DayNotes from './notes/DayNotes'
 import DayScoreBadge from './dayScore/DayScoreBadge'
@@ -25,9 +27,11 @@ import TradeWalkthrough from './walkthrough/TradeWalkthrough'
 import TradeWhatIf from './whatif/TradeWhatIf'
 import StatsModal from './StatsModal'
 import SummaryModal from './summary/SummaryModal'
+import ReviewModal from './review/ReviewModal'
 import LabelProgressBadge from './labeling/LabelProgressBadge'
 import PatternVsTradeComparison from './PatternVsTradeComparison'
 import AnalysisPracticeReview from '../practice/ui/AnalysisPracticeReview'
+import { patternName } from './patternName'
 
 interface Props {
   onClose: () => void
@@ -154,7 +158,7 @@ function TradeTable({ trades }: { trades: AnalysisTrade[] }) {
 
 // ── Group card ────────────────────────────────────────────────────────────────
 
-export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false,onSwingDraftStateChange, storedScore }: {onSwingDraftStateChange?:(state:{dirty:boolean;saving:boolean})=>void; group: SessionGroup; historicalDays?: number; initiallyExpanded?: boolean; /** The stored score of this date from the list (no computing), shown until the card reads the full one. */ storedScore?: ScoreRow }) {
+export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false,onSwingDraftStateChange, storedScore, themeNames, onThemesChanged }: {onSwingDraftStateChange?:(state:{dirty:boolean;saving:boolean})=>void; group: SessionGroup; historicalDays?: number; initiallyExpanded?: boolean; /** The stored score of this date from the list (no computing), shown until the card reads the full one. */ storedScore?: ScoreRow; /** The names of this card's day themes (Phase 28 Review), shown under the date. */ themeNames?: string[]; /** Called after a theme of this card changed, so the list's chips are read again. */ onThemesChanged?: () => void }) {
   const api = useAnalysisApi()
   const environment = useAnalysisEnvironment()
 
@@ -212,12 +216,15 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
 
   const allTrades = group.sessions.flatMap(s => details.get(s.session_id)?.trades ?? [])
   // The day's score: read when the card is open and again when the tab changes (a label saved in Label Trades is in it by then). Intraday days only.
-  const dayScore = useDayScore(group.date, scoreModeOf(group.session_type), expanded && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared), `${activeTab}:${environment.dataRevision ?? 0}`)
+  const dayScore = useDayScore(group.date, scoreModeOf(group.session_type), expanded && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared), `${activeTab}:${environment.dataRevision ?? 0}`, group.symbol)
   // Stable inputs for Trade Walkthrough (it recomputes its story when these change).
   const dayCycles = useMemo(() => [...details.values()].flatMap(d => d.cycles ?? []), [details])
   const sessionTypes = useMemo(() => new Map(group.sessions.map(s => [s.session_id, s.session_type])), [group.sessions])
   const sessionCapitals = useMemo(() => new Map(group.sessions.map(s => [s.session_id, s.session_capital])), [group.sessions])
   const multiSession = group.sessions.length > 1
+  // Review themes (Phase 28): intraday cards of the user's own sessions, where the host provides the source.
+  const reviewMode = scoreModeOf(group.session_type)
+  const reviewCard = environment.review && reviewMode && group.trading_style !== 'swing' && !group.sessions.some(s => s.shared) ? { date: group.date, mode: reviewMode, symbol: group.symbol } : null
 
   const pnlColor = group.totalPnl > 0 ? '#26a641' : group.totalPnl < 0 ? '#f85149' : '#8b949e'
   const pnlSign = group.totalPnl >= 0 ? '+' : ''
@@ -243,11 +250,13 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
       >
         <div style={{ minWidth: 90 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#e6edf3' }}>{group.date}</div>
+          {(group.session_type === 'sim' || group.session_type === 'stepwise') && group.sessions[0]?.created_date && <div data-testid="run-on-date" title="The day this session was run" style={{ fontSize: 10, color: '#484f58' }}>Run {group.sessions[0].created_date}</div>}
           <div style={{ fontSize: 11, color: '#484f58', marginTop: 2 }}>
-            {sessionTypeLabel}{group.practice && <span data-testid="practice-badge" title="A practice run: kept out of the Performance totals" style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#0d2238', border: '1px solid #1f6feb', color: '#79c0ff', fontSize: 10, fontWeight: 600 }}>Practice: {group.practice.strategy}</span>}{group.trading_style==='swing'?' · Swing':''}{group.sessions[0]?.shared ? ` · Shared by ${group.sessions[0].owner_email ?? group.sessions[0].user_id}` : ''}{multiSession ? ` · ${group.sessions.length} sessions` : ''}
+            {sessionTypeLabel}{group.practice && <span data-testid="practice-badge" title="A practice run: kept out of the Performance totals" style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#0d2238', border: '1px solid #1f6feb', color: '#79c0ff', fontSize: 10, fontWeight: 600 }}>Practice: {patternName(group.practice.category, group.practice.strategy)}</span>}{group.trading_style==='swing'?' · Swing':''}{group.sessions[0]?.shared ? ` · Shared by ${group.sessions[0].owner_email ?? group.sessions[0].user_id}` : ''}{multiSession ? ` · ${group.sessions.length} sessions` : ''}
           </div>
           {group.trading_style !== 'swing' && <LabelProgressBadge sessionIds={group.sessions.map(s => s.session_id)} />}
           {group.trading_style !== 'swing' && !group.sessions.some(s => s.shared) && scoreModeOf(group.session_type) && <DayScoreBadge score={dayScore.score?.status === 'scored' ? dayScore.score : dayScore.score ? null : storedScore} />}
+          {themeNames && themeNames.length > 0 && <div className="rv-head-chips" data-testid="card-themes">{themeNames.map(name => <span key={name} className="rv-chip">{name}</span>)}</div>}
         </div>
 
         <div style={{ minWidth: 80 }}>
@@ -470,6 +479,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
           <SessionVideos sessionIds={group.sessions.map(s => s.session_id)} canAdd={!group.sessions.some(s => s.shared)} />
           {activeTab === 'trades' ? (
             <>
+              {reviewCard && <DayThemes card={reviewCard} sessionIds={group.sessions.map(s => s.session_id)} onChanged={onThemesChanged} />}
               <div className={group.trading_style==='swing'?undefined:`analysis-trades-top${environment.desktop ? ' analysis-trades-top-desktop' : ''}`}><div className={group.trading_style==='swing'?undefined:"analysis-trades-list"}>
               {group.sessions.map((s, idx) => {
                 const d = details.get(s.session_id)
@@ -512,7 +522,7 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
               />
             </>
           ) : activeTab === 'notes' ? (
-            <DayNotes date={group.date} score={dayScore.score} scoreLoading={dayScore.loading} scoreError={dayScore.error} />
+            <DayNotes date={group.date} score={dayScore.score} scoreLoading={dayScore.loading} scoreError={dayScore.error} card={{ symbol: group.symbol, sessionType: group.session_type, instrumentType: group.instrument_type }} />
           ) : activeTab === 'whatif' ? (
             <TradeWhatIf
               readOnly={group.sessions.some(s => s.shared)}
@@ -538,6 +548,8 @@ export function GroupCard({ group, historicalDays = 2, initiallyExpanded = false
           ) : (
             <TradeLabeling
               readOnly={group.sessions.some(s => s.shared)}
+              card={reviewCard}
+              onThemesChanged={onThemesChanged}
               symbol={group.symbol}
               date={group.date}
               sessionIds={group.sessions.map(s => s.session_id)}
@@ -569,6 +581,15 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   const [practiceFilter, setPracticeFilter] = useState<'include' | 'exclude' | 'only'>('include')
   const [startDate, setStartDate] = useState<string>(thirtyDaysAgo)
   const [endDate, setEndDate] = useState<string>(today)
+  // Run on: pick sessions by the (IST) day they were run. Replay and stepwise can replay any older market date; paper and real run on their market date.
+  const [createdFrom, setCreatedFrom] = useState<string>('')
+  const [createdTo, setCreatedTo] = useState<string>('')
+  const runOnApplies = sessionType !== 'paper' && sessionType !== 'real'
+  // Choosing a run-on day clears the (default last-30-days) market-date range, otherwise a replay of an older date would be filtered out silently.
+  const runOn = (set: (value: string) => void, value: string) => {
+    set(value)
+    if (value) { setStartDate(''); setEndDate('') }
+  }
 
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loading, setLoading] = useState(false)
@@ -577,6 +598,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   const [hasSearched, setHasSearched] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
 
   const searchGeneration = useRef(0)
   const swingDrafts = useRef(
@@ -607,6 +629,8 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
         endDate: endDate || undefined,
         instrumentType: instrumentType || undefined,
         sessionType: sessionType || undefined,
+        createdFrom: (runOnApplies && createdFrom) || undefined,
+        createdTo: (runOnApplies && createdTo) || undefined,
       })
       if (revision !== searchGeneration.current) return
       setSessions(data)
@@ -617,7 +641,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
     } finally {
       if (revision === searchGeneration.current) setLoading(false)
     }
-  }, [api, symbol, instrumentType, sessionType, startDate, endDate,tradingStyle,portfolioId])
+  }, [api, symbol, instrumentType, sessionType, startDate, endDate, createdFrom, createdTo, runOnApplies, tradingStyle,portfolioId])
 
   useEffect(() => { void handleSearch(); return () => { searchGeneration.current++ } }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -627,12 +651,25 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
   useEffect(() => {
     if (!scoreSource || sessions.length === 0) { setStoredScores(new Map()); return }
     let live = true
-    scoreSource.range(startDate || undefined, endDate || undefined, false)
-      .then(result => { if (live) setStoredScores(new Map(result.scores.map(row => [scoreKey(row.date, row.mode), row]))) })
+    // The whole-type scores (used for a day with one symbol) and the one-symbol scores of the cards that were opened.
+    Promise.all([
+      scoreSource.range(startDate || undefined, endDate || undefined, false),
+      scoreSource.range(startDate || undefined, endDate || undefined, false, undefined, true).catch(() => ({ scores: [] as ScoreRow[], pending: 0 })),
+    ]).then(([whole, bySymbol]) => { if (live) setStoredScores(new Map([...whole.scores, ...bySymbol.scores].map(row => [scoreKey(row.date, row.mode, row.symbol), row]))) })
       .catch(() => { if (live) setStoredScores(new Map()) })
     return () => { live = false }
   }, [scoreSource, sessions, startDate, endDate])
+  // A card's stored score: its own symbol's, else the whole type's when the date has only that one symbol (then they are the same score).
+  const storedScoreOf = (g: SessionGroup) => {
+    const mode = scoreModeOf(g.session_type)
+    const own = storedScores.get(scoreKey(g.date, mode, g.symbol))
+    if (own || !mode) return own
+    const symbols = new Set(sessions.filter(s => s.date === g.date && scoreModeOf(s.session_type) === mode && !s.shared && !s.practice && s.trading_style !== 'swing').map(s => s.symbol))
+    return symbols.size <= 1 ? storedScores.get(scoreKey(g.date, mode)) : undefined
+  }
   const groups = groupSessions(sessions.filter(s => practiceFilter === 'include' || (practiceFilter === 'only' ? Boolean(s.practice) : !s.practice)))
+  // The day themes shown under each card's date (Phase 28 Review); read again after a theme is changed on a card.
+  const reviewIndex = useReviewIndex(startDate || undefined, endDate || undefined, sessions)
   // The totals leave practice runs out (as the Performance dashboard does), unless only practice runs are shown.
   const counted = practiceFilter === 'only' ? groups : groups.filter(g => !g.practice)
   const totalPnl = counted.reduce((s, g) => s + g.totalPnl, 0)
@@ -697,7 +734,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
 
           <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
             Session:
-            <select value={sessionType} onChange={e => setSessionType(e.target.value)} style={inputStyle}>
+            <select value={sessionType} onChange={e => { const value = e.target.value; setSessionType(value); if (value === 'paper' || value === 'real') { setCreatedFrom(''); setCreatedTo('') } }} style={inputStyle}>
               <option value="">All</option>
               <option value="sim">Simulated</option>
               <option value="stepwise">Stepwise</option>
@@ -723,6 +760,19 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
             To:
             <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={inputStyle} />
+          </label>
+
+          <label
+            style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}
+            title="Pick sessions by the day you ran them (replay and stepwise sessions can replay any older market date). Choosing a day clears From and To. Paper and Real run on their market date, so use From and To for them."
+          >
+            Run on: from
+            <input type="date" aria-label="Session run on, from" disabled={!runOnApplies} value={createdFrom} onChange={e => runOn(setCreatedFrom, e.target.value)} style={inputStyle} />
+          </label>
+
+          <label style={{ fontSize: 12, color: '#484f58', display: 'flex', alignItems: 'center', gap: 6 }}>
+            to
+            <input type="date" aria-label="Session run on, through" disabled={!runOnApplies} value={createdTo} onChange={e => runOn(setCreatedTo, e.target.value)} style={inputStyle} />
           </label>
 
           <button
@@ -760,6 +810,17 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
             }}
           >
             🧾 Summary
+          </button>}
+          {environment.review && <button
+            onClick={() => {if(canNavigate())setReviewOpen(true)}}
+            style={{
+              background: '#21262d', border: '1px solid #30363d',
+              color: '#d2a8ff', borderRadius: 6,
+              padding: '5px 16px', fontSize: 13,
+              cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            🏷 Review
           </button>}
 
           {hasSearched && groups.length > 0 && (
@@ -811,7 +872,7 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           )}
 
           {groups.map(g => (
-            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScores.get(scoreKey(g.date, scoreModeOf(g.session_type)))} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
+            <GroupCard key={`${g.key}:${draftReset}`} storedScore={storedScoreOf(g)} themeNames={scoreModeOf(g.session_type) ? reviewIndex.namesOf({ date: g.date, mode: scoreModeOf(g.session_type)!, symbol: g.symbol }) : undefined} onThemesChanged={reviewIndex.reload} onSwingDraftStateChange={state=>{if(state.dirty||state.saving)swingDrafts.current.set(g.key,state);else swingDrafts.current.delete(g.key)}} group={g} historicalDays={historicalDays} />
           ))}
         </div>
       </div>
@@ -824,6 +885,14 @@ export default function TradeAnalysis({ onClose, historicalDays = 2,initialPortf
           defaultEndDate={endDate}
           defaultInstrumentType={instrumentType}
           defaultSessionType={sessionType}
+        />
+      )}
+
+      {reviewOpen && (
+        <ReviewModal
+          onClose={() => { setReviewOpen(false); reviewIndex.reload() }}
+          defaultSymbol=""
+          defaultMode={['sim', 'stepwise', 'paper', 'real'].includes(sessionType) ? sessionType : ''}
         />
       )}
 

@@ -7,16 +7,21 @@ import { useAnalysisError } from "./environment";
 import { useAnalysisEnvironment } from "./environment";
 import { AnalysisChart, OptionsChart } from "./TradeAnalysis";
 import HabitsView from "./habits/HabitsView";
+import RiskView from "./RiskView";
+import { labelDimensionValue, patternName } from "./patternName";
 import type { AnalysisTrade } from "./api";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   cyclesCsv,
   type CycleIdentity,
   type Comparison,
+  type GuessBreakdown,
+  type GuessRow,
   type PerformanceCycle,
   type PerformanceFilters,
   type PerformanceReport,
 } from "./performance";
+import CollapsibleCard from "./CollapsibleCard";
 import "./performance.css";
 
 interface Props {
@@ -32,7 +37,7 @@ interface Props {
   defaultInstrumentType: string;
   defaultSessionType: string;
 }
-type View = "Overview" | "Entries" | "Exits" | "Sizing" | "Behavior" | "Habits";
+type View = "Overview" | "Entries" | "Exits" | "Sizing" | "Behavior" | "Risk" | "Habits";
 const money = (n: number | null | undefined) =>
   n == null
     ? "—"
@@ -77,14 +82,12 @@ function ComparisonTable({
     "expectancy",
   );
   return (
-    <section className="pa-card">
-      <div className="pa-card-title">
-        <div>
-          <h3>{title}</h3>
-          <p>
-            Net outcomes after allocated fees · click a row to inspect trades
-          </p>
-        </div>
+    <CollapsibleCard
+      title={title}
+      note={
+        <p>Net outcomes after allocated fees · click a row to inspect trades</p>
+      }
+      actions={
         <select
           aria-label={`Sort ${title}`}
           value={sort}
@@ -94,7 +97,8 @@ function ComparisonTable({
           <option value="count">Sample size</option>
           <option value="net_pnl">Net P&amp;L</option>
         </select>
-      </div>
+      }
+    >
       <div className="pa-table-wrap">
         <table>
           <thead>
@@ -161,7 +165,188 @@ function ComparisonTable({
         *Unique completed cycles containing this method. Cycles can appear in
         several groups; these contextual results are not additive.
       </p>
-    </section>
+    </CollapsibleCard>
+  );
+}
+
+/** Per setup: how often the other label agreed (a right guess) and what the trades were worth either way. */
+/** The sentence above a breakdown: the costliest confusion and its share of the money lost on wrong guesses. */
+export function guessBreakdownSummary(groups: GuessBreakdown[], side: "expected" | "actual"): string {
+  const wrong = groups.filter((g) => !g.right);
+  if (!wrong.length) return "No wrong guesses.";
+  const worst = wrong[0];
+  if (worst.net_pnl >= 0) return "The wrong guesses did not lose money.";
+  const lost = wrong.reduce((sum, g) => sum + Math.min(0, g.net_pnl), 0);
+  const share = lost < 0 ? Math.round((100 * worst.net_pnl) / lost) : 100;
+  const trades = `${worst.count} trade${worst.count === 1 ? "" : "s"}`;
+  return `Most costly mix-up: ${side === "expected" ? "actually" : "expected as"} ${label(worst.key)}, ${trades}, ${money(worst.net_pnl)} (${share}% of the money lost on wrong guesses).`;
+}
+
+/** What a guessed setup really was (or was expected as), costliest confusion first; a count opens those trades below. */
+function GuessBreakdownTable({
+  groups,
+  side,
+  onSelect,
+}: {
+  groups: GuessBreakdown[];
+  side: "expected" | "actual";
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  return (
+    <div className="pa-breakdown">
+      <p>{guessBreakdownSummary(groups, side)}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>{side === "expected" ? "Was actually" : "Was expected as"}</th>
+            <th>Trades</th>
+            <th>Share of wrong</th>
+            <th>Net</th>
+            <th>Per trade</th>
+            <th>Win %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.pair} className={g.right ? "pa-breakdown-right" : undefined}>
+              <td>
+                {label(g.key)}
+                {g.right && <small className="pa-badge">Right guess</small>}
+              </td>
+              <td>
+                <button onClick={() => onSelect(g.pair, "label:guess_pair")}>
+                  {g.count} trade{g.count === 1 ? "" : "s"}
+                </button>
+              </td>
+              <td>{g.share_of_wrong == null ? "—" : `${g.share_of_wrong.toFixed(0)}%`}</td>
+              <td className={tint(g.net_pnl)}>{money(g.net_pnl)}</td>
+              <td className={tint(g.mean)}>{money(g.mean)}</td>
+              <td>{g.win_pct == null ? "—" : `${g.win_pct.toFixed(0)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function GuessAccuracy({
+  guessing,
+  onSelect,
+}: {
+  guessing: { by_expected: GuessRow[]; by_actual: GuessRow[] };
+  onSelect: (key: string, dimension?: string) => void;
+}) {
+  const [side, setSide] = useState<"expected" | "actual">("expected");
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle = (key: string) =>
+    setOpened((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
+  const rows = side === "expected" ? guessing.by_expected : guessing.by_actual;
+  const dimension = `label:${side}_guess`;
+  return (
+    <CollapsibleCard
+      title="Guess accuracy"
+      note={
+        <p>
+          A right guess is a trade whose expected and actual setup (category
+          and strategy) are the same. Worst first · click a setup to see what
+          it really was, or Right or Wrong to inspect those trades
+        </p>
+      }
+      actions={
+        <select
+          aria-label="Group guess accuracy by"
+          value={side}
+          onChange={(e) => setSide(e.target.value as typeof side)}
+        >
+          <option value="expected">By expected setup</option>
+          <option value="actual">By actual setup</option>
+        </select>
+      }
+    >
+      <div className="pa-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{side === "expected" ? "Expected setup" : "Actual setup"}</th>
+              <th>Compared</th>
+              <th>Right</th>
+              <th>Right %</th>
+              <th>Net when right</th>
+              <th>Net when wrong</th>
+              <th>Net total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const id = `${side}:${r.key}`;
+              const isOpen = opened.includes(id) && Boolean(r.breakdown?.length);
+              return (
+              <Fragment key={r.key}>
+              <tr>
+                <td>
+                  {r.breakdown?.length ? (
+                    <button
+                      className="pa-setup-toggle"
+                      aria-expanded={isOpen}
+                      onClick={() => toggle(id)}
+                    >
+                      {isOpen ? "▾" : "▸"} {label(r.key)}
+                    </button>
+                  ) : (
+                    label(r.key)
+                  )}
+                  {r.exploratory && (
+                    <small className="pa-badge">Small sample</small>
+                  )}
+                </td>
+                <td>{r.compared}</td>
+                <td>
+                  {r.right > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · right`, dimension)}>
+                      {r.right} right
+                    </button>
+                  ) : (
+                    "0 right"
+                  )}
+                  {r.wrong > 0 ? (
+                    <button onClick={() => onSelect(`${r.key} · wrong`, dimension)}>
+                      {r.wrong} wrong
+                    </button>
+                  ) : (
+                    <small>0 wrong</small>
+                  )}
+                </td>
+                <td>{pct(r.right_pct)}</td>
+                <td className={tint(r.right > 0 ? r.right_net : null)}>
+                  {r.right > 0 ? money(r.right_net) : "—"}
+                  {r.right > 0 && <small>{money(r.right_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.wrong > 0 ? r.wrong_net : null)}>
+                  {r.wrong > 0 ? money(r.wrong_net) : "—"}
+                  {r.wrong > 0 && <small>{money(r.wrong_mean)} per trade</small>}
+                </td>
+                <td className={tint(r.net_pnl)}>{money(r.net_pnl)}</td>
+              </tr>
+              {isOpen && (
+                <tr className="pa-breakdown-row">
+                  <td colSpan={7}>
+                    <GuessBreakdownTable groups={r.breakdown!} side={side} onSelect={onSelect} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && (
+        <p className="pa-muted">
+          No trades with both an expected and an actual setup in this selection.
+        </p>
+      )}
+    </CollapsibleCard>
   );
 }
 
@@ -178,12 +363,15 @@ function Curve({
   const xy = (i: number, pnl: number) =>
     `${30 + ((i + 1) / Math.max(1, points.length)) * 930},${190 - ((pnl - low) / (high - low)) * 155}`;
   return (
-    <section className="pa-card">
-      <h3>How results accumulated</h3>
-      <p>
-        Cumulative closed-cycle net P&amp;L · realized-P&amp;L drawdown excludes
-        open equity risk
-      </p>
+    <CollapsibleCard
+      title="How results accumulated"
+      note={
+        <p>
+          Cumulative closed-cycle net P&amp;L · realized-P&amp;L drawdown
+          excludes open equity risk
+        </p>
+      }
+    >
       <svg
         className="pa-curve"
         viewBox="0 0 1000 225"
@@ -234,7 +422,7 @@ function Curve({
           {money(points[points.length - 1]?.pnl ?? 0)}
         </text>
       </svg>
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -437,7 +625,7 @@ export default function PerformanceDashboard(props: Props) {
                             : focus.dimension === "date"
                               ? c.date === focus.key
                               : focus.dimension?.startsWith("label:")
-                                ? (c.label?.[focus.dimension.slice(6)] ||
+                                ? (labelDimensionValue(c.label, focus.dimension.slice(6)) ||
                                     "Unlabeled") === focus.key
                                 : focus.dimension === "cycle"
                                   ? c.cycle_id === focus.key
@@ -460,23 +648,23 @@ export default function PerformanceDashboard(props: Props) {
       ...(value ? { start_date: "", end_date: "" } : {}),
     }));
   const tradesPanel = (
-    <section className="pa-card">
-      <div className="pa-card-title">
-        <div>
-          <h3>
-            {focus
-              ? `Trades behind “${label(focus.key)}”`
-              : "Trace the individual trades"}
-          </h3>
-          <p>
-            {cycles.length} of {total} cycles loaded · quantities are
-            contracts/shares
-          </p>
-        </div>
-        {focus && (
-          <button onClick={() => setFocus(null)}>Clear selection</button>
-        )}
-      </div>
+    <CollapsibleCard
+      memoryKey="the trades list"
+      title={
+        focus
+          ? `Trades behind “${label(focus.key)}”`
+          : "Trace the individual trades"
+      }
+      note={
+        <p>
+          {cycles.length} of {total} cycles loaded · quantities are
+          contracts/shares
+        </p>
+      }
+      actions={
+        focus && <button onClick={() => setFocus(null)}>Clear selection</button>
+      }
+    >
       <div className="pa-table-wrap">
         <table>
           <thead>
@@ -544,7 +732,7 @@ export default function PerformanceDashboard(props: Props) {
           {loading ? "Loading…" : "Load more cycles"}
         </button>
       )}
-    </section>
+    </CollapsibleCard>
   );
 
   if (tradingStyle === "swing" && environment.active === false) return null;
@@ -775,6 +963,7 @@ export default function PerformanceDashboard(props: Props) {
                   "UnderlyingStoploss",
                   "BreakEven",
                   "LockProfit",
+                  "RiskFreeTarget",
                   "SESSION_CLOSE",
                   "EOD_CLOSE",
                   "UNKNOWN",
@@ -851,7 +1040,7 @@ export default function PerformanceDashboard(props: Props) {
         </button>
       </div>
       <nav className="pa-tabs" aria-label="Performance sections">
-        {(["Overview", "Entries", "Exits", "Sizing", "Behavior", "Habits"] as View[]).map(
+        {(["Overview", "Entries", "Exits", "Sizing", "Behavior", "Risk", "Habits"] as View[]).map(
           (t) => (
             <button
               key={t}
@@ -963,9 +1152,10 @@ export default function PerformanceDashboard(props: Props) {
               <>
                 <Curve report={report} select={(id) => select(id, "cycle")} />
                 <div className="pa-columns">
-                  <section className="pa-card">
-                    <h3>Daily rhythm</h3>
-                    <p>Completed-cycle outcomes by market date</p>
+                  <CollapsibleCard
+                    title="Daily rhythm"
+                    note={<p>Completed-cycle outcomes by market date</p>}
+                  >
                     <div className="pa-calendar">
                       {report.daily.map((d) => (
                         <button
@@ -980,12 +1170,15 @@ export default function PerformanceDashboard(props: Props) {
                         </button>
                       ))}
                     </div>
-                  </section>
-                  <section className="pa-card">
-                    <h3>Outcome distribution</h3>
-                    <p>
-                      Each bar is a completed trade cycle; click to inspect.
-                    </p>
+                  </CollapsibleCard>
+                  <CollapsibleCard
+                    title="Outcome distribution"
+                    note={
+                      <p>
+                        Each bar is a completed trade cycle; click to inspect.
+                      </p>
+                    }
+                  >
                     <div className="pa-distribution">
                       {report.distributions.map((d) => (
                         <button
@@ -1000,7 +1193,7 @@ export default function PerformanceDashboard(props: Props) {
                         />
                       ))}
                     </div>
-                  </section>
+                  </CollapsibleCard>
                 </div>
                 {tradesPanel}
                 {report.comparisons.accounts && (
@@ -1027,12 +1220,15 @@ export default function PerformanceDashboard(props: Props) {
                   dimension="entry_method"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Entry → exit combinations</h3>
-                  <p>
-                    Attributed matched-portion outcomes; select a combination to
-                    inspect its entry cohort.
-                  </p>
+                <CollapsibleCard
+                  title="Entry → exit combinations"
+                  note={
+                    <p>
+                      Attributed matched-portion outcomes; select a combination
+                      to inspect its entry cohort.
+                    </p>
+                  }
+                >
                   <div className="pa-heatmap">
                     {report.matrix.map((r) => (
                       <button
@@ -1050,7 +1246,7 @@ export default function PerformanceDashboard(props: Props) {
                       </button>
                     ))}
                   </div>
-                </section>
+                </CollapsibleCard>
                 <ComparisonTable
                   rows={report.comparisons.entry_tag}
                   title="Your existing entry tags"
@@ -1058,11 +1254,28 @@ export default function PerformanceDashboard(props: Props) {
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Expected setup"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
+                <ComparisonTable
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
+                  title="Actual setup"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
+                  onSelect={select}
+                />
+                {report.guessing && (
+                  <>
+                    <GuessAccuracy guessing={report.guessing} onSelect={select} />
+                    <ComparisonTable
+                      rows={report.comparisons.pattern_match ?? []}
+                      title="Right guess versus wrong guess"
+                      dimension="label:pattern_match"
+                      onSelect={select}
+                    />
+                  </>
+                )}
               </>
             )}
             {view === "Exits" && (
@@ -1075,24 +1288,27 @@ export default function PerformanceDashboard(props: Props) {
                 />
                 <ComparisonTable
                   rows={report.comparisons.exit_sizes}
-                  title="Half versus Full exit intent"
+                  title="Full, Half and 3/4 exit intent"
                   dimension="requested_size"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Beyond the final P&amp;L</h3>
-                  <p>
-                    Open a cycle below and select “Analyze price path” for
-                    sampled MFE (best movement), MAE (worst movement), profit
-                    giveback and initial-risk multiples. Missing observations
-                    stay unavailable.
-                  </p>
+                <CollapsibleCard
+                  title="Beyond the final P&L"
+                  note={
+                    <p>
+                      Open a cycle below and select “Analyze price path” for
+                      sampled MFE (best movement), MAE (worst movement), profit
+                      giveback and initial-risk multiples. Missing observations
+                      stay unavailable.
+                    </p>
+                  }
+                >
                   <p className="pa-footnote">
                     A target and a stoploss occur in different conditions.
                     Compare within an entry method, mode and setup; a higher
                     mean alone does not establish a better exit.
                   </p>
-                </section>
+                </CollapsibleCard>
                 <ComparisonTable
                   rows={report.comparisons.exit_tag}
                   title="Your existing exit tags"
@@ -1115,13 +1331,16 @@ export default function PerformanceDashboard(props: Props) {
                   dimension="requested_pct"
                   onSelect={select}
                 />
-                <section className="pa-card">
-                  <h3>Size versus outcome</h3>
-                  <p>
-                    Effective capital allocation % at fill versus attributed
-                    entry-position net P&amp;L. Points from open cycles retain
-                    partial realized outcomes.
-                  </p>
+                <CollapsibleCard
+                  title="Size versus outcome"
+                  note={
+                    <p>
+                      Effective capital allocation % at fill versus attributed
+                      entry-position net P&amp;L. Points from open cycles retain
+                      partial realized outcomes.
+                    </p>
+                  }
+                >
                   <svg
                     viewBox="0 0 1000 230"
                     className="pa-curve"
@@ -1205,14 +1424,13 @@ export default function PerformanceDashboard(props: Props) {
                     allocation uses captured margin; it is separate from
                     notional value.
                   </p>
-                </section>
+                </CollapsibleCard>
               </>
             )}
             {view === "Behavior" && (
               <>
                 <DayPathBehavior paths={report.day_paths??[]} onSelect={identity=>void showDetail(identity)}/>
-                <section className="pa-card">
-                  <h3>Patterns worth reviewing</h3>
+                <CollapsibleCard title="Patterns worth reviewing">
                   {report.insights.length ? (
                     report.insights.map((i, n) => (
                       <button
@@ -1229,7 +1447,7 @@ export default function PerformanceDashboard(props: Props) {
                       groups below; small samples are not conclusions.
                     </p>
                   )}
-                </section>
+                </CollapsibleCard>
                 {[...new Set(report.behavior.map((r) => r.dimension))].map(
                   (d) => (
                     <ComparisonTable
@@ -1242,19 +1460,20 @@ export default function PerformanceDashboard(props: Props) {
                   ),
                 )}
                 <ComparisonTable
-                  rows={report.comparisons.expected_strategy}
+                  rows={report.comparisons.expected_pattern ?? report.comparisons.expected_strategy}
                   title="Your expected strategy labels"
-                  dimension="label:expected_strategy"
+                  dimension={report.comparisons.expected_pattern ? "label:expected_pattern" : "label:expected_strategy"}
                   onSelect={select}
                 />
                 <ComparisonTable
-                  rows={report.comparisons.actual_strategy}
+                  rows={report.comparisons.actual_pattern ?? report.comparisons.actual_strategy}
                   title="Your actual strategy labels"
-                  dimension="label:actual_strategy"
+                  dimension={report.comparisons.actual_pattern ? "label:actual_pattern" : "label:actual_strategy"}
                   onSelect={select}
                 />
               </>
             )}
+            {view === "Risk" && <RiskView risk={report.risk} onOpenTrade={(identity) => void showDetail(identity)} />}
             {view !== "Overview" && tradesPanel}
           </>
         )}
@@ -1310,8 +1529,9 @@ export default function PerformanceDashboard(props: Props) {
           </p>
           {detail.label && (
             <p>
-              Expected: {detail.label.expected_strategy || "—"} · Actual:{" "}
-              {detail.label.actual_strategy || "—"}
+              Expected:{" "}
+              {patternName(detail.label.expected_category, detail.label.expected_strategy) || "—"} · Actual:{" "}
+              {patternName(detail.label.actual_category, detail.label.actual_strategy) || "—"}
               <br />
               Entry: {detail.label.entry_tag || "—"} · Exit:{" "}
               {detail.label.exit_tag || "—"}

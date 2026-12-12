@@ -26,10 +26,15 @@ def get_sessions_for_user(
     session_type: str | None = None,
     trading_style: str | None = None,
     portfolio_id:str|None=None,
+    created_from: str | None = None,
+    created_to: str | None = None,
 ) -> list[dict]:
     """
     Return sessions for a user, optionally filtered by symbol, date range,
     and instrument type. Results are sorted newest-first.
+
+    `created_from` / `created_to` (inclusive, IST day) select sessions by the day they were run, which differs from the market
+    date for replay and stepwise. A session without `created_at` is left out whenever either is set; swing is never filtered.
     """
     try:
         from app.services.db import get_dynamodb_resource
@@ -56,6 +61,14 @@ def get_sessions_for_user(
             items = [s for s in items if s.get("trading_style")=="swing" or s.get("date", "") >= start_date]
         if end_date:
             items = [s for s in items if s.get("trading_style")=="swing" or s.get("date", "") <= end_date]
+        if created_from or created_to:
+            from app.services.performance_service import created_date_ist
+            def ran_in_range(s):
+                if s.get("trading_style") == "swing":
+                    return True
+                day = created_date_ist(s.get("created_at"))
+                return day is not None and (not created_from or day >= created_from) and (not created_to or day <= created_to)
+            items = [s for s in items if ran_in_range(s)]
         if instrument_type:
             items = [s for s in items if s.get("instrument_type") == instrument_type]
         if session_type:
@@ -106,7 +119,7 @@ def compute_session_summary(session: dict, trades: list[dict], cycles: list[dict
     """
     session_capital = _safe_float(session.get("session_capital", 0))
 
-    from app.services.performance_service import build_cycles,load_session_cycles
+    from app.services.performance_service import build_cycles,created_date_ist,load_session_cycles
     if cycles is None:
         cycles=load_session_cycles(session,include_labels=False) if session.get("trading_style")=="swing" else build_cycles(session,trades)
     net_pnl = sum(c["net_pnl"] for c in cycles)
@@ -133,6 +146,8 @@ def compute_session_summary(session: dict, trades: list[dict], cycles: list[dict
         "instrument_type": session.get("instrument_type", "equity"),
         "session_type": session.get("session_type", "sim"),
         "strike": session.get("strike"),
+        "strike_ce": strike_number(session.get("strike_ce")),
+        "strike_pe": strike_number(session.get("strike_pe")),
         "expiry": session.get("expiry"),
         "session_capital": round(session_capital, 2),
         "net_pnl": round(net_pnl, 2),
@@ -147,6 +162,7 @@ def compute_session_summary(session: dict, trades: list[dict], cycles: list[dict
         "winning_round_trip_count": sum(c["state"] == "closed" and c["net_pnl"] > 0 for c in cycles),
         "buy_count": buy_count,
         "sell_count": sell_count,
+        "created_date": created_date_ist(session.get("created_at")),
         "practice": _practice_flag(session),
     }
 
@@ -165,6 +181,8 @@ def get_session_summary_with_trades(session_id: str) -> dict | None:
         cycles = (load_session_cycles(session, include_labels=False)
                   if session.get("session_type") == "real" or session.get("trading_style") == "swing"
                   else build_cycles(session, trades))
+        from app.services.risk_reward_service import attach_risk
+        attach_risk(session, cycles)
         summary = compute_session_summary(session, trades, cycles)
         if session.get("session_type") == "real":
             from app.services.real_analysis_fees import apply_rows

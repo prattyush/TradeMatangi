@@ -10,9 +10,9 @@ export type AnalysisRequest = <T>(path: string, method: 'GET' | 'POST' | 'DELETE
 export function validAnalysisPath(path: string, method: string): boolean {
   const route = path.split('?')[0]
   if (!route || route.startsWith('/') || route.includes('%') || route.includes('#') || route.includes('\\') || route.split('/').some(p => p === '.' || p === '..')) return false
-  if (method === 'POST') return route === 'labels' || route === 'performance/real-fees' || route === 'pattern/strategies' || route === 'pattern/categories' || route === 'behavior/questions' || route === 'behavior/marks' || route === 'video-links' || route === 'whatif' || route === 'day-notes' || route === 'day-notes/todos' || route === 'day-notes/todos/status' || /^behavior\/questions\/[A-Za-z0-9_-]+\/(update|archive|restore)$/.test(route)
-  if (method === 'DELETE') return route === 'snapshots' || route === 'performance/real-fees' || route === 'video-links' || route === 'whatif' || route === 'day-notes/todos'
-  return method === 'GET' && /^(sessions(?:\/[A-Za-z0-9_-]+)?|round-trips|labels|entry-tags|exit-tags|snapshots(?:\/[A-Za-z0-9_-]+\/candle)?|performance(?:\/swing|\/real-fees|\/cycles(?:\/[A-Za-z0-9_-]+)?)?|data\/(historical|pre-session|options-historical|expiry)|pattern\/(strategies|categories|chart\/by-date|ohlc\/(equity|options))|behavior\/(questions|marks|marks\/by-question|stats|habit-ledger)|whatif(?:\/range)?|day-notes(?:\/todos)?|day-scores?|day-summary|video-links(?:\/mine)?|deep-dive\/(stats\/all|practice\/(runs|evaluate)))$/.test(route)
+  if (method === 'POST') return route === 'labels' || route === 'performance/real-fees' || route === 'pattern/strategies' || route === 'pattern/categories' || route === 'behavior/questions' || route === 'behavior/marks' || route === 'video-links' || route === 'whatif' || route === 'day-notes' || route === 'day-notes/todos' || route === 'day-notes/todos/status' || route === 'review/themes' || route === 'review/day' || route === 'review/trades' || route === 'playbook' || route === 'playbook/notes' || /^review\/themes\/(rename|archive|restore)$/.test(route) || /^behavior\/questions\/[A-Za-z0-9_-]+\/(update|archive|restore)$/.test(route)
+  if (method === 'DELETE') return route === 'snapshots' || route === 'performance/real-fees' || route === 'video-links' || route === 'whatif' || route === 'day-notes/todos' || route === 'playbook'
+  return method === 'GET' && /^(sessions(?:\/[A-Za-z0-9_-]+)?|round-trips|labels|entry-tags|exit-tags|snapshots(?:\/[A-Za-z0-9_-]+\/candle)?|performance(?:\/swing|\/real-fees|\/cycles(?:\/[A-Za-z0-9_-]+)?)?|data\/(historical|pre-session|options-historical|expiry)|pattern\/(strategies|categories|chart\/by-date|ohlc\/(equity|options))|behavior\/(questions|marks|marks\/by-question|stats|habit-ledger)|whatif(?:\/range)?|day-notes(?:\/todos)?|review\/(?:themes|card|cards|items|days)|playbook(?:\/strategy)?|day-scores?|day-summary|video-links(?:\/mine)?|deep-dive\/(stats\/all|practice\/(runs|evaluate)))$/.test(route)
 }
 function awaitNative<T>(promise:Promise<T>,signal?:AbortSignal):Promise<T> {
   if(!signal)return promise
@@ -75,7 +75,7 @@ export function createAnalysisApi(request: AnalysisRequest) {
 
   const remember = (cycle: PerformanceCycle) => { cycles.set(`${cycle.session_id}:${cycle.cycle_id}`, cycle); while (cycles.size > 200) cycles.delete(cycles.keys().next().value!) }
   const api: AnalysisApi = {
-    getAnalysisSessions: opts => { invalidate(); return call('getAnalysisSessions', 'sessions', {symbol: opts?.symbol, start_date: opts?.startDate, end_date: opts?.endDate, include_shared: true, instrument_type: opts?.instrumentType, session_type: opts?.sessionType,trading_style:opts?.tradingStyle,portfolio_id:opts?.portfolioId}) },
+    getAnalysisSessions: opts => { invalidate(); return call('getAnalysisSessions', 'sessions', {symbol: opts?.symbol, start_date: opts?.startDate, end_date: opts?.endDate, include_shared: true, instrument_type: opts?.instrumentType, session_type: opts?.sessionType,trading_style:opts?.tradingStyle,portfolio_id:opts?.portfolioId,created_from:opts?.createdFrom,created_to:opts?.createdTo}) },
     getSessionDetail: id => {
       const cached = sessions.get(id)
       if (cached && cached.expires > Date.now()) return cached.value

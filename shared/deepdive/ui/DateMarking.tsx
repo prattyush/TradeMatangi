@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { friendlyError } from './errors'
 import { lastPickableDay, monthOf, todayIso, type MonthRef } from '../calendar'
-import { dayMarksByDate, formatDay, removalImpact, sideLabel, toDiveSetup, withSetups } from '../model'
+import { dayCounts, dayMarksByDate, formatDay, removalImpact, setupId, setupNo, sideLabel, toDiveSetup, withSetups } from '../model'
 import type { Dive, DiveSetup, Side } from '../types'
 import DiveCalendar from './DiveCalendar'
 import { useDeepDiveHost } from './host'
@@ -28,6 +28,13 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
   const [month, setMonth] = useState<MonthRef>(() => monthOf(latest ?? lastPickableDay(today)))
   const [selected, setSelected] = useState<string | null>(latest)
   const [busy, setBusy] = useState<string | null>(null)
+  // Market holidays come from the server's own list; until they load (or if that read fails) the calendar behaves as before and the server still refuses a holiday.
+  const [holidays, setHolidays] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    let live = true
+    void Promise.resolve(api.holidays?.()).then(list => { if (live && Array.isArray(list)) setHolidays(new Set(list)) }).catch(() => undefined)
+    return () => { live = false }
+  }, [api])
   // The calendar and the chart run to the bottom of the window; the calendar and the list of days beside the chart scroll on their own
   // when they are taller, so the chart is always inside the window.
   const row = useRef<HTMLDivElement>(null)
@@ -39,6 +46,7 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
   const readOnly = !dive.can_edit
   const forSymbol = useMemo(() => dive.setups.filter(s => s.symbol === symbol), [dive.setups, symbol])
   const marks = useMemo(() => dayMarksByDate(forSymbol), [forSymbol])
+  const counts = useMemo(() => dayCounts(forSymbol), [forSymbol])
 
   const run = async (key: string, action: () => Promise<void>) => {
     setBusy(key); setError(null)
@@ -49,16 +57,23 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
     setDive(current => withSetups(current, [...current.setups, toDiveSetup(saved, current.tags)]))
     setSelected(date)
   })
+  // A marked day can hold several setups of the strategy: this adds the next one (empty, with the day's strikes), to be marked in the in-depth step.
+  const addAnother = (date: string, side: Side) => run(`${date}|${side}`, async () => {
+    const saved = await api.addSetup({ ...ref, symbol, date, side })
+    setDive(current => withSetups(current, [...current.setups, toDiveSetup(saved, current.tags)]))
+    setSelected(date)
+  })
   const remove = (setup: DiveSetup) => run(`${setup.date}|${setup.side}`, async () => {
     await api.deleteSetup(setup)
-    setDive(current => withSetups(current, current.setups.filter(s => !(s.date === setup.date && s.side === setup.side && s.symbol === setup.symbol))))
+    setDive(current => withSetups(current, current.setups.filter(s => setupId(s) !== setupId(setup))))
     setPending(null)
   })
   const toggle = (date: string, side: Side) => {
-    const existing = forSymbol.find(s => s.date === date && s.side === side)
-    if (!existing) void add(date, side)
-    else if (removalImpact(existing).hasData) setPending(existing)
-    else void remove(existing)
+    const existing = forSymbol.filter(s => s.date === date && s.side === side)
+    if (existing.length === 0) void add(date, side)
+    else if (existing.length > 1) setError(`${formatDay(date)} has ${existing.length} ${sideLabel(side)} setups: remove them one by one with ✕ in the Marked days list.`)
+    else if (removalImpact(existing[0]).hasData) setPending(existing[0])
+    else void remove(existing[0])
   }
   const select = (date: string) => { setSelected(date); setMonth(monthOf(date)) }
   const impact = pending ? removalImpact(pending) : null
@@ -73,19 +88,19 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
       </div>
       {readOnly && <p className="pl-muted" role="status">This deep dive was shared with you: you can look at it but not change it.</p>}
       {error && <p className="pl-error" role="alert">{error}</p>}
-      <DiveCalendar month={month} onMonthChange={setMonth} today={today} marks={marks} selected={selected} onSelect={select} onToggle={toggle} readOnly={readOnly} busy={busy} />
-      <p className="pl-muted dd-legend"><b>B</b> marks a Buy setup (long / bullish), <b>S</b> a Sell setup (short / bearish); click the day number to see its chart.</p>
+      <DiveCalendar month={month} onMonthChange={setMonth} today={today} marks={marks} counts={counts} selected={selected} onSelect={select} onToggle={toggle} onAddSetup={addAnother} readOnly={readOnly} holidays={holidays} busy={busy} />
+      <p className="pl-muted dd-legend"><b>B</b> marks a Buy setup (long / bullish), <b>S</b> a Sell setup (short / bearish); <b>+</b> adds another setup of the same side when it occurred more than once that day (mark its tags in the In-depth step); click the day number to see its chart. Market holidays are struck through and cannot be marked.</p>
       {pending && impact && <div className="dd-confirm" role="alertdialog" aria-label="Remove marked day">
-        <p>Remove the {sideLabel(pending.side)} setup on {formatDay(pending.date)}? It has {impact.tagMarks} tag {impact.tagMarks === 1 ? 'mark' : 'marks'}, {impact.chartMarks} chart {impact.chartMarks === 1 ? 'mark' : 'marks'}{impact.hasOutcome ? ', an outcome' : ''}{impact.hasNotes ? ' and notes' : ''}. This cannot be undone.</p>
+        <p>Remove the {sideLabel(pending.side)} setup{setupNo(pending) > 1 ? ` ${setupNo(pending)}` : ''} on {formatDay(pending.date)}? It has {impact.tagMarks} tag {impact.tagMarks === 1 ? 'mark' : 'marks'}, {impact.chartMarks} chart {impact.chartMarks === 1 ? 'mark' : 'marks'}{impact.hasOutcome ? ', an outcome' : ''}{impact.hasNotes ? ' and notes' : ''}. This cannot be undone.</p>
         <div className="pl-bar"><button className="pl-danger" onClick={() => void remove(pending)}>Remove</button><button onClick={() => setPending(null)}>Keep</button></div>
       </div>}
       <h4>Marked days</h4>
       {dive.setups.length === 0 ? <p className="pl-muted">Nothing marked yet. Use B or S on the days this strategy occurred.</p> : <ul className="dd-days">
-        {dive.setups.map(setup => <li key={`${setup.date}|${setup.symbol}|${setup.side}`} className={selected === setup.date && setup.symbol === symbol ? 'active' : ''}>
+        {dive.setups.map(setup => <li key={setupId(setup)} className={selected === setup.date && setup.symbol === symbol ? 'active' : ''}>
           <button className="dd-day-link" onClick={() => { onSymbol(setup.symbol); select(setup.date) }}>{formatDay(setup.date)}</button>
-          <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)}</span>
+          <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)}{setupNo(setup) > 1 ? ` ${setupNo(setup)}` : ''}</span>
           <span className="pl-muted">{setup.symbol}</span>
-          {!readOnly && <button className="dd-x" aria-label={`Remove ${sideLabel(setup.side)} on ${formatDay(setup.date)}`} disabled={busy !== null}
+          {!readOnly && <button className="dd-x" aria-label={`Remove ${sideLabel(setup.side)}${setupNo(setup) > 1 ? ` ${setupNo(setup)}` : ''} on ${formatDay(setup.date)}`} disabled={busy !== null}
             onClick={() => { if (removalImpact(setup).hasData) setPending(setup); else void remove(setup) }}>✕</button>}
         </li>)}
       </ul>}
@@ -99,7 +114,7 @@ export default function DateMarking({ dive, setDive, symbol, onSymbol }: Props) 
             onClick={() => setView(choice.view)}>{choice.label}</button>)}
         </div>}
         <FilledChart>{view === 'underlying' || !optionEligible(symbol)
-          ? <Chart key={`${symbol}-${selected}`} symbol={symbol} date={selected} title={`${symbol} · ${formatDay(selected)}`} historicalDays={settings.historicalDays} />
+          ? <Chart key={`${symbol}-${selected}`} symbol={symbol} date={selected} title={`${symbol} · ${formatDay(selected)}`} historicalDays={settings.historicalDays} dayWeek />
           : <OptionPreview symbol={symbol} date={selected} right={view} />}</FilledChart>
       </> : <p className="pl-muted dd-empty">Select a day to see its chart.</p>}
     </div>

@@ -70,6 +70,21 @@ def get(client, table, schema, item):
     return client.get_item(TableName=table, Key=key_for(schema, item), ConsistentRead=True).get("Item")
 
 
+def same_item(left, right):
+    """Equal as DynamoDB items, comparing numbers by value: DynamoDB Local can hand back ``10500.0`` for a row it stored as
+    ``10500`` after a rewrite (and the reverse), which is the same number."""
+    from decimal import Decimal
+    def norm(value):
+        if isinstance(value, dict):
+            if set(value) == {"N"}:
+                return {"N": str(Decimal(value["N"]).normalize())}
+            return {k: norm(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [norm(v) for v in value]
+        return value
+    return norm(left) == norm(right)
+
+
 def _pack(value):
     if isinstance(value, bytes):
         return {"__bytes__": base64.b64encode(value).decode("ascii")}
@@ -151,8 +166,10 @@ def restore(client, backup):
     existing = set(tables(client))
     for change in backup["changes"]:
         name = change["table"]
+        if change["before"] is None:
+            continue  # a row the change created: restoring deletes it, whatever it holds now
         current = get(client, name, backup["schemas"][name], change["before"]) if name in existing else None
-        if current is not None and current != change["before"] and current != change.get("after"):
+        if current is not None and not same_item(current, change["before"]) and not same_item(current, change.get("after")):
             raise ValueError(f"Restore conflict in {name}: {key_for(backup['schemas'][name], change['before'])}")
     for name, schema in backup["schemas"].items():
         if name not in existing:
@@ -160,9 +177,16 @@ def restore(client, backup):
             client.get_waiter("table_exists").wait(TableName=name)
     # References first, Sessions last; the backend must remain stopped.
     for change in sorted(backup["changes"], key=lambda c: c["table"] == "Sessions"):
-        client.put_item(TableName=change["table"], Item=change["before"])
+        if change["before"] is None:
+            client.delete_item(TableName=change["table"], Key=key_for(backup["schemas"][change["table"]], change["after"]))
+        else:
+            client.put_item(TableName=change["table"], Item=change["before"])
     for change in backup["changes"]:
-        if get(client, change["table"], backup["schemas"][change["table"]], change["before"]) != change["before"]:
+        schema = backup["schemas"][change["table"]]
+        if change["before"] is None:
+            if get(client, change["table"], schema, change["after"]) is not None:
+                raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
+        elif not same_item(get(client, change["table"], schema, change["before"]), change["before"]):
             raise RuntimeError("Restore verification failed; keep backend stopped and retry restore")
 
 
@@ -231,7 +255,7 @@ def session_inventory(client, selected, progress=None):
         notify(f"  {name}: {len(rows)} record(s)")
         for item in rows:
             add(name, item)
-    if "WalletLedgers" in available:
+    if "WalletLedgers" in available and row.get("session_type") == "real":  # the real-session slot rows only exist for Real
         notify("Reading WalletLedgers for the session (full scan) ...")
         for item in scan_equal(client, "WalletLedgers", "session_id", sid):
             data = native(item)
@@ -311,3 +335,204 @@ def delete_inventory(client, changes, backup=None, progress=None):
                                + ("; restore the backup before restarting" if backup is not None
                                   else "; no backup exists to restore from"))
     notify("Deletion verified.")
+
+
+# ── Restart (Phase 28, Sprint 5): delete a user's Replay / Stepwise / Paper sessions between two market dates ──
+
+RESTART_TYPES = ("sim", "stepwise", "paper")
+PRACTICE_WALLETS = ("sim", "stepwise")  # Replay and Stepwise each have their own dated ledger (sim:<date>, stepwise:<date>), Paper has paper:<date>
+
+
+def session_ledger(row):
+    """The dated ledger a session's cash flows hit. A Stepwise session saved before it had its own wallet has no ledger id and used
+    the Replay one (``sim:<date>``)."""
+    if not isinstance(row.get("session_id"), str):  # a DynamoDB-typed item; rows already read with native() pass through
+        row = native(row)
+    day = row["date"]
+    if row.get("session_type", "sim") == "paper":
+        return f"paper:{day}"
+    saved = row.get("wallet_ledger_id") or ""
+    return saved if saved.split(":", 1)[0] in PRACTICE_WALLETS else f"sim:{day}"
+
+
+def ledger_kind(ledger):
+    return ledger.split(":", 1)[0]
+
+
+def list_sessions_between(client, user, types, start, end, skip_practice=False):
+    """The user's own intraday sessions of ``types`` whose market date lies in [start, end] (ISO dates, inclusive), oldest first.
+    Real, swing, real preparation records and broker projections are never listed."""
+    if set(types) - set(RESTART_TYPES):
+        raise ValueError("Only Replay (sim), Stepwise and Paper sessions can be restarted; Real is never touched")
+    rows = query_index(client, "Sessions", "UserIdIndex", "user_id", user)
+    keep = []
+    for raw in rows:
+        r = native(raw)
+        if (r.get("session_type", "sim") in types and start <= str(r.get("date", "")) <= end
+                and r.get("trading_style", "intraday") == "intraday"
+                and r.get("record_type") not in ("real_preparation", "swing_portfolio")
+                and not str(r["session_id"]).startswith("broker-day:")
+                and not (skip_practice and r.get("practice"))):
+            keep.append(raw)
+    return sorted(keep, key=lambda r: (native(r).get("date", ""), str(native(r).get("created_at", "")), native(r)["session_id"]))
+
+
+def query_prefix(client, table, hash_name, hash_value, sort_name, prefix):
+    return pages(client, "query", TableName=table, ConsistentRead=True,
+                 KeyConditionExpression="#h = :h AND begins_with(#s, :p)",
+                 ExpressionAttributeNames={"#h": hash_name, "#s": sort_name},
+                 ExpressionAttributeValues={":h": {"S": hash_value}, ":p": {"S": prefix}})
+
+
+def restart_extras(client, user, selected, all_rows):
+    """Wallet and day-score changes that go with deleting ``selected`` sessions, as inventory changes (so they are backed up and
+    restored with the rest). Returns (changes, sim_dates): ``sim_dates`` are days whose shared Replay / Stepwise wallet still has
+    other sessions and must be rebuilt from them after the deletion (``wallet_service.recalculate_sim_ledger_for_date``), as
+    ``(kind, day)`` pairs with kind ``sim`` (Replay) or ``stepwise``.
+
+    - Wallet: for each (ledger, day) with no session left on it, the balance goes back to the day's opening balance
+      (``initial_balance``); a Paper day also loses its claim and fill-receipt rows (``paper:<day>:...``), which point at the deleted
+      sessions. A day that still has other sessions on the same ledger is left for the rebuild.
+    - Day scores: the stored rows of a (day, type) left with no session are removed (they would show a score for nothing).
+    Notes, TODOs, drawings, Deep Dive marks and Patterns are the user's own and are not touched."""
+    available = set(tables(client))
+    gone = {native(r)["session_id"] for r in selected}
+    kept = [native(r) for r in all_rows if native(r)["session_id"] not in gone
+            and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in RESTART_TYPES]
+    pairs = {(native(r).get("session_type", "sim"), native(r)["date"]) for r in selected}
+    changes, sim_dates = [], set()
+    if "WalletLedgers" in available:
+        schema = client.describe_table(TableName="WalletLedgers")["Table"]
+        for ledger in sorted({session_ledger(r) for r in selected}):
+            kind, day = ledger.split(":", 1)
+            remaining = any(session_ledger(r) == ledger for r in kept)
+            item = get(client, "WalletLedgers", schema, {"user_id": {"S": user}, "ledger_id": {"S": ledger}})
+            if remaining:
+                if kind in PRACTICE_WALLETS:
+                    sim_dates.add((kind, day))
+                    if item:
+                        changes.append({"table": "WalletLedgers", "before": item, "after": item})  # backed up; rebuilt after the delete
+                continue
+            if item and native(item).get("initial_balance") is not None:
+                after = {**item, "current_balance": item["initial_balance"]}
+                if after != item:
+                    changes.append({"table": "WalletLedgers", "before": item, "after": after})
+            if kind == "paper":
+                for extra in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", ledger + ":"):
+                    changes.append({"table": "WalletLedgers", "before": extra, "after": None})
+    if "DayScores" in available:
+        for kind, day in sorted(pairs):
+            if any(r.get("session_type", "sim") == kind and r["date"] == day for r in kept):
+                continue
+            for item in query_prefix(client, "DayScores", "user_id", user, "date", f"{day}#{kind}"):
+                sort_key = native(item)["date"]
+                if sort_key == f"{day}#{kind}" or sort_key.startswith(f"{day}#{kind}#"):
+                    changes.append({"table": "DayScores", "before": item, "after": None})
+    if "TradeReviewLinks" in available:
+        # Review themes (Phase 28): the themes put on the deleted sessions' trades go with them. On a day card left with no session the
+        # automatic and suppressed day themes go too (the day starts again); the trader's own day themes stay, like a day's Notes.
+        cards = {(native(r).get("session_type", "sim"), native(r)["date"], str(native(r).get("symbol") or "").strip()) for r in selected}
+        for item in query(client, "TradeReviewLinks", "user_id", user):
+            row = native(item)
+            if row.get("scope") == "T":
+                if row.get("session_id") in gone:
+                    changes.append({"table": "TradeReviewLinks", "before": item, "after": None})
+            elif row.get("source") in ("auto", "suppressed") and (row.get("mode"), row.get("date"), row.get("symbol")) in cards:
+                if not any(r.get("session_type", "sim") == row["mode"] and r["date"] == row["date"] and str(r.get("symbol") or "").strip() == row["symbol"] for r in kept):
+                    changes.append({"table": "TradeReviewLinks", "before": item, "after": None})
+    return changes, sim_dates
+
+
+def restart_inventory(client, user, selected, all_rows, progress=None):
+    """Everything to delete or change for the selected sessions: their records, the wallet and day-score effects, session roots last."""
+    notify = progress or (lambda message: None)
+    changes = []
+    for number, row in enumerate(selected, 1):
+        notify(f"Session {number} of {len(selected)}: {native(row)['session_id']}")
+        changes.extend(session_inventory(client, row, progress=None))
+    extras, sim_dates = restart_extras(client, user, selected, all_rows)
+    changes.extend(extras)
+    seen, unique = set(), []
+    for change in changes:  # a record found twice is applied once
+        schema_key = (change["table"], json.dumps(change["before"], sort_keys=True))
+        if schema_key not in seen:
+            seen.add(schema_key)
+            unique.append(change)
+    return sorted(unique, key=lambda c: c["table"] == "Sessions"), sim_dates
+
+
+# ── Replay / Stepwise wallet chain (Phase 28, Sprint 5b) ──
+
+def sim_chain_changes(client, user, start=None, end=None, drop=(), kind="sim"):
+    """Re-chain a user's dated Replay (``kind="sim"``) or Stepwise (``kind="stepwise"``) ledgers so each day opens at the previous day's close.
+
+    A new day is seeded once, from the previous day's balance at that moment (``practice_wallets.read``). Deleting or resetting
+    sessions later leaves the days after it holding the old, larger or smaller balance. Walking the days in date order, a day that
+    was not set by hand (no ``reset_at``) gets the previous day's current balance as its ``initial_balance``, and its
+    ``current_balance`` moves by the same amount (the day's own trades are additive, so they are kept). A day set by hand keeps its
+    own starting amount. ``start`` / ``end`` (market dates) limit which days change; earlier days only supply the carry.
+
+    Returns (changes, rows): ``changes`` are WalletLedgers inventory changes (before / after, backed up and restorable) and ``rows``
+    describes every day for printing: (date, initial_before, initial_after, current_before, current_after, by_hand).
+
+    ``drop`` is a set of market dates whose ledger is removed instead (a fresh restart: the day is created again, seeded from the day
+    before, when it is next opened); such a day is reported with ``None`` after-values and does not touch the carry."""
+    from decimal import Decimal
+    if "WalletLedgers" not in tables(client):
+        return [], []
+    ledgers = []
+    prefix = f"{kind}:"
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", prefix):
+        row = native(raw)
+        day = row["ledger_id"][len(prefix):]
+        if len(day) == 10 and row["ledger_id"].count(":") == 1 and "current_balance" in row:
+            ledgers.append((day, raw, row))
+    ledgers.sort(key=lambda entry: entry[0])
+    changes, rows, carry = [], [], None
+    cents = Decimal("0.01")
+    for day, raw, row in ledgers:
+        initial = Decimal(str(row.get("initial_balance", row["current_balance"])))
+        current = Decimal(str(row["current_balance"]))
+        by_hand = bool(row.get("reset_at"))
+        if day in drop:
+            changes.append({"table": "WalletLedgers", "before": raw, "after": None})
+            rows.append((day, initial, None, current, None, by_hand))
+            continue
+        in_range = (start is None or day >= start) and (end is None or day <= end)
+        new_initial = initial
+        if in_range and not by_hand and carry is not None:
+            new_initial = carry
+        new_current = (current + new_initial - initial).quantize(cents)
+        new_initial = new_initial.quantize(cents)
+        if new_initial != initial or new_current != current:
+            plain = lambda amount: format(amount.normalize(), "f")  # DynamoDB stores 12500, not 12500.00
+            after = {**raw, "initial_balance": {"N": plain(new_initial)}, "current_balance": {"N": plain(new_current)}}
+            changes.append({"table": "WalletLedgers", "before": raw, "after": after})
+        rows.append((day, initial, new_initial, current, new_current, by_hand))
+        carry = new_current
+    return changes, rows
+
+
+def sim_wallet_days(client, user, kind="sim"):
+    """Market dates that have a Replay (``sim:<date>``) or Stepwise (``stepwise:<date>``) wallet for the user, ascending."""
+    if "WalletLedgers" not in tables(client):
+        return []
+    days, prefix = [], f"{kind}:"
+    for raw in query_prefix(client, "WalletLedgers", "user_id", user, "ledger_id", prefix):
+        ledger_id = native(raw)["ledger_id"]
+        if ledger_id.count(":") == 1 and len(ledger_id) == len(prefix) + 10:
+            days.append(ledger_id[len(prefix):])
+    return sorted(days)
+
+
+def fresh_wallet_days(client, user, start, all_rows, selected, kind="sim", end=None):
+    """Wallets a fresh restart removes: the user's Replay (or Stepwise) wallets after ``start`` and up to ``end`` (the script's --to;
+    later days are left alone) on days that keep no session on that ledger once ``selected`` are deleted. The wallet on ``start``
+    itself (where the new capital is set) is kept."""
+    gone = {native(r)["session_id"] for r in selected}
+    kept_days = {native(r)["date"] for r in all_rows if native(r)["session_id"] not in gone
+                 and native(r).get("trading_style", "intraday") == "intraday" and native(r).get("session_type", "sim") in ("sim", "stepwise")
+                 and ledger_kind(session_ledger(r)) == kind}
+    return sorted(day for day in sim_wallet_days(client, user, kind)
+                  if day > start and (end is None or day <= end) and day not in kept_days)
+

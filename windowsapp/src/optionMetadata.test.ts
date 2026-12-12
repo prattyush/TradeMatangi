@@ -17,3 +17,13 @@ describe('the Next expiry on expiry days setting', () => {
     expect(field?.label).not.toMatch(/\./)
   })
 })
+
+describe('the Start screen recording setting', () => {
+  it('is an Analytics toggle next to event snapshots, explained as a tooltip', () => {
+    const keys = sharedSettingsSections.Analytics.map(item => item.key)
+    expect(keys.indexOf('auto_start_recording')).toBe(keys.indexOf('auto_start_event_snapshots') + 1)
+    const field = sharedSettingsSections.Analytics.find(item => item.key === 'auto_start_recording')
+    expect(field).toMatchObject({ label: 'Start screen recording when a session starts', type: 'boolean' })
+    expect(field?.help).toMatch(/picker/i)
+  })
+})

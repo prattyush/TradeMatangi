@@ -19,6 +19,13 @@ describe('desktop analysis transport', () => {
     expect(validAnalysisPath('day-notes/todos/status', 'POST')).toBe(true)
     for (const [path, method] of [['day-notes', 'DELETE'], ['day-notes', 'PUT'], ['day-notes/todos/status', 'GET'], ['day-notes/todos/status', 'DELETE'], ['day-notes/todos', 'PUT']]) expect(validAnalysisPath(path, method)).toBe(false)
     for (const path of ['day-notes/', 'day-notes/extra', 'day-notes/todos/x', 'day-notes/../labels', 'day-notes%2Ftodos', 'daynotes']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
+    // Phase 28: the Playbook, exact paths (GET the Quiver and a strategy, POST add and notes, DELETE removes), never PUT.
+    expect(validAnalysisPath('playbook?include_practice=true', 'GET')).toBe(true)
+    expect(validAnalysisPath('playbook/strategy?category=A&strategy=B&session_types=real,paper', 'GET')).toBe(true)
+    for (const path of ['playbook', 'playbook/notes']) { expect(validAnalysisPath(path, 'POST')).toBe(true); expect(validAnalysisPath(path, 'PUT')).toBe(false) }
+    expect(validAnalysisPath('playbook?category=A&strategy=B', 'DELETE')).toBe(true)
+    for (const [path, method] of [['playbook/notes', 'GET'], ['playbook/notes', 'DELETE'], ['playbook/strategy', 'POST'], ['playbook/strategy', 'DELETE'], ['playbook', 'PUT']]) expect(validAnalysisPath(path, method)).toBe(false)
+    for (const path of ['playbook/', 'playbook/extra', 'playbook/strategy/x', 'playbook/../labels', 'playbook%2Fnotes', 'playbooks', 'playbook/notes/x']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
     // Phase 27: the day score is read only (a single day and a range).
     for (const path of ['day-score?date=2026-11-19&mode=paper', 'day-scores?mode=sim', 'day-scores?start=2026-11-01&end=2026-11-30&compute=true', 'day-score', 'day-scores']) {
       expect(validAnalysisPath(path, 'GET')).toBe(true)
@@ -31,6 +38,18 @@ describe('desktop analysis transport', () => {
       for (const method of ['POST', 'DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
     }
     for (const path of ['day-summary/', 'day-summary/x', 'day-summary/../labels', 'daysummary', 'day-summaries']) expect(validAnalysisPath(path, 'GET')).toBe(false)
+    // Phase 28: Trade Review themes: reads are GET, every write is a POST on an exact path.
+    expect(validAnalysisPath('review/themes?include_archived=true', 'GET')).toBe(true)
+    for (const path of ['review/card?date=2026-12-01&mode=paper&symbol=NIFTY', 'review/cards?start_date=2026-12-01', 'review/items?themes=a,b&match=all', 'review/days?themes=a&match=any&mode=paper']) {
+      expect(validAnalysisPath(path, 'GET')).toBe(true)
+      for (const method of ['POST', 'DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
+    }
+    for (const path of ['review/themes', 'review/themes/rename', 'review/themes/archive', 'review/themes/restore', 'review/day', 'review/trades']) {
+      expect(validAnalysisPath(path, 'POST')).toBe(true)
+      for (const method of ['DELETE', 'PUT']) expect(validAnalysisPath(path, method)).toBe(false)
+    }
+    for (const path of ['review/day', 'review/trades', 'review/themes/rename', 'review/themes/archive', 'review/themes/restore']) expect(validAnalysisPath(path, 'GET')).toBe(false)
+    for (const path of ['review', 'review/', 'review/themes/x', 'review/themes/', 'review/day/', 'review/../labels', 'review%2Fthemes', 'reviews/days', 'review/themes/rename/x']) for (const method of ['GET', 'POST', 'DELETE']) expect(validAnalysisPath(path, method)).toBe(false)
     // Phase 26: the Deep Dive percentages for the label forms are one read-only route.
     expect(validAnalysisPath('deep-dive/stats/all', 'GET')).toBe(true)
     for (const method of ['POST', 'DELETE']) expect(validAnalysisPath('deep-dive/stats/all', method)).toBe(false)
@@ -180,4 +199,15 @@ it('sends broker scope for Day charges without changing legacy requests', async 
   expect(request).toHaveBeenCalledWith('performance/real-fees','POST',{date:'2026-10-09',account_id:'shared-id',actual_total:12,execution_broker:'kite'},expect.any(AbortSignal))
   await adapter.performance.deleteRealFees!('2026-10-09','shared-id','kite')
   expect(request).toHaveBeenCalledWith('performance/real-fees?date=2026-10-09&account_id=shared-id&execution_broker=kite','DELETE',undefined,expect.any(AbortSignal))
+})
+
+it('sends the Run on days of the session list as created_from and created_to, and drops empty filters', async () => {
+  const request = vi.fn().mockResolvedValue([])
+  const { api } = createAnalysisApi(request as unknown as AnalysisRequest)
+  await api.getAnalysisSessions({ symbol: 'NIFTY', startDate: '', endDate: '', createdFrom: '2026-10-11', createdTo: '2026-10-12' })
+  const path = request.mock.calls[0][0] as string
+  expect(path).toBe('sessions?symbol=NIFTY&include_shared=true&created_from=2026-10-11&created_to=2026-10-12')
+  expect(validAnalysisPath(path, 'GET')).toBe(true)
+  await api.getAnalysisSessions({ symbol: 'NIFTY' })
+  expect(request.mock.calls[1][0]).toBe('sessions?symbol=NIFTY&include_shared=true')
 })

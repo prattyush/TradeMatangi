@@ -126,6 +126,12 @@ def _apply_entry_guardrails(session, price, quantity, side, right):
     blocked, reason = check_min_gap(session, side, quantity, right=right, strike=strike, expiry=session.expiry)
     if blocked:
         raise HTTPException(status_code=403, detail=reason)
+    from app.services.guardrail_service import check_chart_guardrails
+    quantity, chart_requested, chart_reason = check_chart_guardrails(session, side, quantity, right=right, strike=strike, expiry=session.expiry)
+    if chart_reason:
+        raise HTTPException(status_code=403, detail=f"GUARDRAIL:{chart_reason}")
+    if chart_requested is not None and requested is None:
+        requested = chart_requested
     return quantity, requested
 
 
@@ -145,10 +151,11 @@ async def buy(req: TradeRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    enforce_order_timing(session)
 
     right = _resolve_right(session, req.right)
     price = _get_price_for_right(session, right)
@@ -210,10 +217,11 @@ async def sell(req: TradeRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    enforce_order_timing(session)
 
     right = _resolve_right(session, req.right)
     price = _get_price_for_right(session, right)

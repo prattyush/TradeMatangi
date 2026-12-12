@@ -1,5 +1,6 @@
 """Execution-based performance analysis, independent of labels and order display rows."""
 
+from app.services.pattern_names import guess_outcome, label_pattern
 from app.services.instrument_identity import strike_number
 from app.services.broker_reports import order_id as broker_report_id
 from collections import defaultdict, deque
@@ -139,6 +140,7 @@ def build_cycles(session, executions):
                     broker_account_id=row.get("broker_account_id") or session.get("broker_account_id"),
                     date=session.get("date", ""),
                     created_at=int(number(session.get("created_at"))),
+                    practice=bool(session.get("practice")),
                     trading_style=session.get("trading_style", "intraday"),
                     portfolio_id=session.get("portfolio_id"),
                     book_id=session.get("broker_projection_id")
@@ -369,6 +371,79 @@ def build_cycles(session, executions):
     return cycles
 
 
+def _label_value(label, dimension: str):
+    """A label's value for a comparison or filter dimension. `expected_pattern` / `actual_pattern`
+    are the category and strategy together ("Opening Breakout"), so the same strategy under two categories stays apart."""
+    if dimension in ("expected_pattern", "actual_pattern"):
+        return label_pattern(label, dimension.split("_")[0])
+    if dimension == "pattern_match":
+        return GUESS_NAMES.get(guess_outcome(label), "")
+    return (label or {}).get(dimension)
+
+
+GUESS_NAMES = {"right": "Right guess", "wrong": "Wrong guess"}
+
+
+def guess_rows(closed, side: str):
+    """Per expected (or actual) setup: how often the other side agreed, and the net outcome of each group.
+    Only trades with both sides labelled are compared. Worst Right % first."""
+    groups = defaultdict(lambda: {"right": [], "wrong": []})
+    for c in closed:
+        outcome = guess_outcome(c.get("label"))
+        if outcome:
+            groups[label_pattern(c["label"], side)][outcome].append(c)
+    rows = []
+    for key, parts in groups.items():
+        right, wrong = outcome_stats(parts["right"]), outcome_stats(parts["wrong"])
+        compared = right["count"] + wrong["count"]
+        rows.append(
+            dict(
+                key=key,
+                breakdown=guess_breakdown(key, parts, side),
+                compared=compared,
+                right=right["count"],
+                wrong=wrong["count"],
+                right_pct=100 * right["count"] / compared,
+                right_net=right["net_pnl"],
+                wrong_net=wrong["net_pnl"],
+                right_mean=right["expectancy"],
+                wrong_mean=wrong["expectancy"],
+                net_pnl=right["net_pnl"] + wrong["net_pnl"],
+                exploratory=compared < 30,
+            )
+        )
+    return sorted(rows, key=lambda r: (r["right_pct"], -r["compared"], r["key"]))
+
+
+def guess_breakdown(key, parts, side: str):
+    """What a setup turned out to be (or was expected as, for the actual side): the trades of one guess row grouped by the other
+    side's setup, the costliest confusion first and the right guess (the same setup on both sides) last. `pair` is
+    "<expected> -> <actual>" whichever side the row is, so the trades of a group can be found from a label."""
+    other = "actual" if side == "expected" else "expected"
+    groups = defaultdict(list)
+    for c in parts["right"] + parts["wrong"]:
+        groups[label_pattern(c["label"], other)].append(c)
+    wrong_count = len(parts["wrong"])
+    out = []
+    for name, items in groups.items():
+        stats = outcome_stats(items)
+        is_right = name == key
+        expected, actual = (key, name) if side == "expected" else (name, key)
+        out.append(
+            dict(
+                key=name,
+                pair=f"{expected} → {actual}",
+                right=is_right,
+                count=stats["count"],
+                net_pnl=stats["net_pnl"],
+                mean=stats["expectancy"],
+                win_pct=stats["win_pct"],
+                share_of_wrong=None if is_right or not wrong_count else 100 * stats["count"] / wrong_count,
+            )
+        )
+    return sorted(out, key=lambda g: (g["right"], g["net_pnl"], g["key"]))
+
+
 def outcome_stats(items):
     pnls = [number(i["net_pnl"]) for i in items]
     pcts = [i["pnl_pct"] for i in items if i.get("pnl_pct") is not None]
@@ -531,6 +606,10 @@ def behavior_groups(cycles):
         entries = sorted(c["entries"], key=lambda e: e["timestamp"])
         gaps = []
         for prev, entry in zip(entries, entries[1:]):
+            # Tagged before the interval checks: every addition is classed, so the groups below and
+            # "single position" cover each cycle once whether or not the bar interval was captured.
+            if entry.get("addition_context"):
+                tags.append(("addition_context", entry["addition_context"]))
             interval = int(entry["analytics"].get("strategy_interval_seconds") or 0)
             prev_interval = int(prev["analytics"].get("strategy_interval_seconds") or 0)
             if not interval or interval != prev_interval:
@@ -550,8 +629,6 @@ def behavior_groups(cycles):
                 )
             )
             gaps.append(key)
-            if entry.get("addition_context"):
-                tags.append(("addition_context", entry["addition_context"]))
             tags.append(
                 (
                     "addition_size",
@@ -567,6 +644,9 @@ def behavior_groups(cycles):
                 )
             )
         tags += [("entry_spacing", g) for g in set(gaps)]
+        if len(entries) == 1:
+            # No second position was added: the trade ran on its single entry.
+            tags.append(("addition_context", "single position (no addition)"))
         book = (
             c.get("user_id"),
             c["mode"],
@@ -622,6 +702,7 @@ def behavior_groups(cycles):
 
 def report(cycles):
     from app.services.day_journey import journeys
+    from app.services.risk_reward_service import risk_summary
     closed = [c for c in cycles if c["state"] == "closed"]
     behavior = behavior_groups(cycles)
     peak = balance = drawdown = 0.0
@@ -651,13 +732,19 @@ def report(cycles):
         clients=groups(cycles, "client"),
         exit_sizes=groups(cycles, "requested_size", "match"),
     )
-    for dimension in ("entry_tag", "exit_tag", "expected_strategy", "actual_strategy"):
+    for dimension in ("entry_tag", "exit_tag", "expected_strategy", "actual_strategy", "expected_pattern", "actual_pattern"):
         labeled = defaultdict(list)
         for c in closed:
-            labeled[(c.get("label") or {}).get(dimension) or "Unlabeled"].append(c)
+            labeled[_label_value(c.get("label"), dimension) or "Unlabeled"].append(c)
         comparisons[dimension] = [
             dict(key=k, **outcome_stats(v)) for k, v in sorted(labeled.items())
         ]
+    matched = defaultdict(list)
+    for c in closed:
+        matched[_label_value(c.get("label"), "pattern_match") or "Not compared"].append(c)
+    comparisons["pattern_match"] = [
+        dict(key=k, **outcome_stats(v)) for k, v in sorted(matched.items())
+    ]
     modes = defaultdict(list)
     for c in closed:
         modes[c["mode"]].append(c)
@@ -702,6 +789,7 @@ def report(cycles):
             "mean_interval": mean_interval(closed),
         },
         comparisons=comparisons,
+        guessing=dict(by_expected=guess_rows(closed, "expected"), by_actual=guess_rows(closed, "actual")),
         behavior=behavior,
         day_paths=journeys(cycles),
         curve=curve,
@@ -719,6 +807,7 @@ def report(cycles):
             ),
         ),
         insights=insights[:5],
+        risk=risk_summary(cycles),
         distributions=[
             dict(
                 cycle_id=c["cycle_id"],
@@ -1045,7 +1134,8 @@ def load_cycles(user_id, **filters):
         if owner in owners:
             continue
         owners.add(owner)
-        for c in load_session_cycles(session):
+        from app.services.risk_reward_service import attach_risk
+        for c in attach_risk(session, load_session_cycles(session)):
             if session.get("trading_style")=="swing" and ((filters.get("start_date") and c["date"]<filters["start_date"]) or (filters.get("end_date") and c["date"]>filters["end_date"])):
                 continue
             c.update(shared=session.get("shared",False),owner_email=session.get("owner_email"))
@@ -1075,12 +1165,15 @@ def load_cycles(user_id, **filters):
             ):
                 continue
             if any(
-                filters.get(k) and (c.get("label") or {}).get(k) != filters[k]
+                filters.get(k) and _label_value(c.get("label"), k) != filters[k]
                 for k in (
                     "entry_tag",
                     "exit_tag",
                     "expected_strategy",
                     "actual_strategy",
+                    "expected_pattern",
+                    "actual_pattern",
+                    "pattern_match",
                 )
             ):
                 continue

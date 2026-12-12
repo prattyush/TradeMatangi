@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveDisplayMode, lossShare, pnlMilestone, riskSwitchActive, riskSwitchMessage, RISK_SWITCH_ENTER, RISK_SWITCH_EXIT } from '../../shared/pnlMilestone'
+import { effectiveDisplayMode, exitCrossesRiskSwitch, lossShare, pnlMilestone, riskSwitchActive, riskSwitchMessage, RISK_SWITCH_ENTER, RISK_SWITCH_EXIT } from '../../shared/pnlMilestone'
 
 const CAPITAL = 100000
 const at = (pctOfCapital: number, maxLoss = 6, maxWin = 9) => pnlMilestone(CAPITAL * pctOfCapital / 100, CAPITAL, maxLoss, maxWin)
@@ -123,5 +123,19 @@ describe('Risk switch: Milestones show P&L % once the loss is half way to Max lo
   it('a milestone read at the switch point agrees with the thirds (half of Max loss is between Loss 1/3 and Loss 2/3)', () => {
     expect(pnlMilestone(-3000, CAPITAL, MAX, 9).level).toBe('loss1')
     expect(pnlMilestone(-4000, CAPITAL, MAX, 9).level).toBe('loss2')
+  })
+})
+
+describe('An exit line that would cross the risk switch', () => {
+  it('is true when the total after the fill is at or past half of Max loss', () => {
+    expect(exitCrossesRiskSwitch(-999, 20000, 10)).toBe(false)
+    expect(exitCrossesRiskSwitch(-1000, 20000, 10)).toBe(true)
+    expect(exitCrossesRiskSwitch(-3000, 20000, 10)).toBe(true)
+  })
+  it('is false for a profit, no total, or no usable capital or limit', () => {
+    expect(exitCrossesRiskSwitch(500, 20000, 10)).toBe(false)
+    expect(exitCrossesRiskSwitch(null, 20000, 10)).toBe(false)
+    expect(exitCrossesRiskSwitch(-5000, 0, 10)).toBe(false)
+    expect(exitCrossesRiskSwitch(-5000, 20000, 0)).toBe(false)
   })
 })

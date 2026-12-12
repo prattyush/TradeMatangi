@@ -1,3 +1,4 @@
+import { pixelsOf } from "./safePixel";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Chart } from "klinecharts";
@@ -17,7 +18,7 @@ export function textPromptAnchor(chart: Chart | null, point: { timestamp: number
   const dom = chart?.getDom("candle_pane", "main") ?? chart?.getDom();
   if (!chart || !dom || !point) return { x: 120, y: 120 };
   const rect = dom.getBoundingClientRect();
-  const pixel = chart.convertToPixel({ timestamp: point.timestamp * 1000, value: point.price }, { paneId: "candle_pane" }) as { x?: number; y?: number };
+  const pixel = pixelsOf(chart, { timestamp: point.timestamp * 1000, value: point.price }) as { x?: number; y?: number } | undefined;
   return { x: rect.left + (pixel?.x ?? rect.width / 2), y: rect.top + (pixel?.y ?? rect.height / 2) };
 }
 

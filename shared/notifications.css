@@ -28,3 +28,9 @@
 
 .notification-icon-launcher { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; min-width: 32px; width: 32px; height: 32px; padding: 0; background: transparent; border-color: transparent; }
 .notification-icon-unread { color: #f85149; }
+.toast-host { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20002; width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; background: #1c1214; color: #f0f6fc; border: 1px solid var(--notice-color, #f85149); border-left-width: 5px; border-radius: 8px; box-shadow: 0 6px 24px #000a; font-size: 14px; line-height: 1.45; animation: toast-in .16s ease-out; }
+.toast strong { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--notice-color, #f85149); }
+.toast span { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

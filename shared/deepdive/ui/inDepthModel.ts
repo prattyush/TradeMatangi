@@ -32,6 +32,21 @@ export const strikeModeFor = (symbol: string, settings: PatternStrikeSettings): 
 /** The strike of the chart a side is traded on: a Buy setup on its CE, a Sell setup on its PE. */
 export const strikeForSide = (side: Side, strikes: { ce: number; pe: number }) => (side === 'buy' ? strikes.ce : strikes.pe)
 
+/** Other setups' marks are drawn on the chart too, but dimmed (a strategy name that is not the active one dims a mark, as in the Pattern Library). */
+export const OTHER_SETUP_SUFFIX = ' (other setup)'
+
+/**
+ * Every mark of the day for a chart: the setup being worked on as it is, and the day's other setups (any side, same symbol) dimmed,
+ * so all the entries and exits of the day are seen together. Only the current setup's marks can be picked or removed.
+ */
+export function dayChartMarks<T extends DeepDiveSetup>(current: T, all: readonly T[], instrument: string): T['annotations'] {
+  const others = all.filter(s => s.date === current.date && s.symbol === current.symbol && !(s.side === current.side && (s.setup_no ?? 1) === (current.setup_no ?? 1)))
+  return [
+    ...current.annotations.filter(a => a.instrument === instrument),
+    ...others.flatMap(s => s.annotations.filter(a => a.instrument === instrument).map(a => ({ ...a, id: `${s.side}-${s.setup_no ?? 1}-${a.id}`, strategy_name: `${a.strategy_name}${OTHER_SETUP_SUFFIX}` }))),
+  ]
+}
+
 /** Entry and exit tools for the underlying and, when the day has an option chart, for that side's option. */
 export function toolsFor(side: Side, hasOptionChart: boolean): ToolOption[] {
   const right = optionRight(side)
@@ -43,7 +58,7 @@ export const markCount = (setup: Pick<DeepDiveSetup, 'annotations'>, instrument:
 /** Everything a day stores outside its tag marks, for "Retry" after a failed save (saving it again is harmless). */
 export function fullFields(setup: DeepDiveSetup): SetupFields {
   return {
-    annotations: setup.annotations, outcome: setup.outcome, strength: setup.strength ?? null, notes: setup.notes, interval_minutes: setup.interval_minutes,
+    annotations: setup.annotations, outcome: setup.outcome, strength: setup.strength ?? null, ...(setup.outcome === 'failed' ? {} : { risk_ratio: setup.risk_ratio ?? null }), notes: setup.notes, interval_minutes: setup.interval_minutes,
     strike_ce: setup.strike_ce, strike_pe: setup.strike_pe, strike_mode: setup.strike_mode,
   }
 }

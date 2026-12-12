@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { blockFor, defaultSideForTrade, findStats, formatPct, nLabel, SIDE_MEANING, sideLabel, sortTagStats, strengthLine, successLine, thinNote } from '../model'
+import { blockFor, defaultSideForTrade, findStats, formatPct, nLabel, riskRatioLine, SIDE_MEANING, sideLabel, sortTagStats, strengthLine, successLine, thinNote } from '../model'
 import type { Side, StatsAllEntry } from '../types'
 import GroupView from './GroupView'
 import './statsPanel.css'
@@ -54,6 +54,7 @@ export default function StatsPanel({ entries, category, strategy, trade, limit =
       </ul>}
       {rows.length > limit && <p className="dd-stats-note">+{rows.length - limit} more in the deep dive</p>}
       <p className="dd-stats-success">{successLine(block)}{strengthLine(block) ? ` · ${strengthLine(block)}` : ''}</p>
+      {riskRatioLine(block) && <p className="dd-stats-success" title="Risk : Reward chosen on the successes">{riskRatioLine(block)}</p>}
     </>}
   </div>
 }

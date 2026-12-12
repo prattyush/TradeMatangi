@@ -7,6 +7,7 @@ import {
 } from './habitSeries'
 import type { HabitsOverview, StatMode, Unit } from './habitStats'
 import type { LedgerTrade } from './types'
+import CollapsibleCard from '../CollapsibleCard'
 
 const FLAG_LABEL: Record<Flag, string> = { improving: 'Improving', worse: 'Worse', mixed: 'Mixed', same: 'Same', too_few: 'Too few trades' }
 const PRESETS = [5, 10, 20] as const
@@ -67,13 +68,8 @@ export default function HabitCompare({ trades, overview, unit, mode, axis = 'dat
   )
   return (
     <>
-      <section className="pa-card">
-        <div className="pa-card-title">
-          <div>
-            <h3>Compare two periods</h3>
-            <p>Each cell reads <i>before → recent</i>. “Improving” combines loss per day, how often the habit happens and the capital used on it (see the footnote).</p>
-          </div>
-        </div>
+      <CollapsibleCard title="Compare two periods"
+        note={<p>Each cell reads <i>before → recent</i>. “Improving” combines loss per day, how often the habit happens and the capital used on it (see the footnote).</p>}>
         <div className="hb-controls">
           <div className="hb-segmented" role="group" aria-label="Period length">
             {PRESETS.map(n => <button key={n} type="button" aria-pressed={preset === n} onClick={() => choosePreset(n)}>Last {n} {noun}s vs before</button>)}
@@ -125,9 +121,9 @@ export default function HabitCompare({ trades, overview, unit, mode, axis = 'dat
             </p>
           </>
         )}
-      </section>
-      <section className="pa-card">
-        <div className="pa-card-title"><div><h3>{axis === 'session' ? 'Sessions' : 'Days'} with vs without the habit</h3><p>How the whole {noun} ended (all trades that {noun}) when the habit did and did not occur, in the current filters.</p></div></div>
+      </CollapsibleCard>
+      <CollapsibleCard memoryKey="with vs without the habit" title={<>{axis === 'session' ? 'Sessions' : 'Days'} with vs without the habit</>}
+        note={<p>How the whole {noun} ended (all trades that {noun}) when the habit did and did not occur, in the current filters.</p>}>
         <div className="pa-table-wrap">
           <table className="hb-table">
             <caption className="hb-visually-hidden">How the day ended with and without each habit</caption>
@@ -147,7 +143,7 @@ export default function HabitCompare({ trades, overview, unit, mode, axis = 'dat
             </tbody>
           </table>
         </div>
-      </section>
+      </CollapsibleCard>
     </>
   )
 }

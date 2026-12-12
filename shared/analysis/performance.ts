@@ -26,6 +26,35 @@ export interface Comparison extends Metrics {
   associated?: Metrics;
   mean_interval?: number[] | null;
 }
+/** What a guessed setup really was (or was expected as, grouped by actual): one other-side setup of a guess row. */
+export interface GuessBreakdown {
+  key: string;
+  /** "<expected> → <actual>", whichever side the row is; the same string `labelDimensionValue(label, "guess_pair")` gives. */
+  pair: string;
+  right: boolean;
+  count: number;
+  net_pnl: number;
+  mean: number | null;
+  win_pct: number | null;
+  /** This group's trades as % of the row's wrong trades; null for the right group. */
+  share_of_wrong: number | null;
+}
+/** One setup's row of the guess accuracy table (trades labelled on both sides only). */
+export interface GuessRow {
+  key: string;
+  compared: number;
+  right: number;
+  wrong: number;
+  right_pct: number;
+  right_net: number;
+  wrong_net: number;
+  right_mean: number | null;
+  wrong_mean: number | null;
+  net_pnl: number;
+  exploratory?: boolean;
+  /** Costliest confusion first, the right guess last. Absent on an older backend. */
+  breakdown?: GuessBreakdown[];
+}
 export interface Excursion {
   interval_seconds?: number;
   status: string;
@@ -105,7 +134,65 @@ export interface MatchedPortion {
   excursion: Excursion | null;
   requested_size?: string;
 }
+/** Phase 28 S40: the first stop of a round trip and what the exits earned against it (backend `risk_reward_service.compute_risk`). */
+export interface RiskBlock {
+  has_stop: boolean;
+  reason?: string;
+  source?: "entry_sl" | "initial_stop" | "placed" | null;
+  first_sl?: number | null;
+  first_sl_ts?: number | null;
+  first_entry_price?: number | null;
+  first_entry_qty?: number;
+  risk_pts?: number | null;
+  /** Plan R:R of the average, the best, the worst profitable and the worst exit (negative = a loss in R). */
+  rr_avg?: number | null;
+  rr_best?: number | null;
+  rr_worst_profit?: number | null;
+  rr_worst?: number | null;
+  /** Net P&L / (risk x first entry quantity), closed trades. */
+  realized_r?: number | null;
+  widest_sl?: number | null;
+  widen_factor?: number | null;
+  /** The average exit measured against the widest stop used. */
+  rr_avg_widest?: number | null;
+  moves?: number;
+  widened_moves?: number;
+  tightened_moves?: number;
+  size_multiple?: number | null;
+  /** Worst loss in R when it was beyond the stop that was set. */
+  breach?: number | null;
+  flags?: RiskFlag[];
+  stop_path?: { ts: number | null; price: number | null; kind: string }[];
+}
+export type RiskFlag = "small_win_big_risk" | "widened" | "averaged_early_exit" | "beyond_stop";
+export interface RiskOutcome {
+  count: number;
+  wins?: number;
+  win_pct?: number | null;
+  net_pnl?: number;
+  mean_rr_avg?: number | null;
+  mean_realized_r?: number | null;
+}
+export interface RiskStat { mean: number | null; median: number | null }
+/** `report.risk`: absent on an older backend. */
+export interface RiskSummary {
+  closed: number;
+  measured: number;
+  unmeasured: number;
+  unmeasured_reasons: Record<string, number>;
+  rr_avg: RiskStat;
+  rr_best: RiskStat;
+  rr_worst_profit: RiskStat;
+  rr_avg_widest: RiskStat;
+  realized_r: RiskStat;
+  buckets: (RiskOutcome & { key: string; label: string })[];
+  flags: (RiskOutcome & { key: RiskFlag })[];
+  widened: { widened: RiskOutcome; not_widened: RiskOutcome };
+  beyond_stop: { cycle_id: string; session_id?: string; date?: string; symbol?: string; breach: number; net_pnl?: number }[];
+}
 export interface PerformanceCycle {
+  risk?: RiskBlock;
+
   instrument_type?: "equity" | "options" | "futures";
   trading_style?: string;
   portfolio_id?: string;
@@ -190,6 +277,8 @@ export interface PerformanceReport {
     mean_interval: number[] | null;
   };
   comparisons: Record<string, Comparison[]>;
+  /** Right guess = expected and actual setup agree. Absent on an older backend. */
+  guessing?: { by_expected: GuessRow[]; by_actual: GuessRow[] };
   behavior: Comparison[];
   curve: { time: number; pnl: number; drawdown: number; cycle_id: string }[];
   daily: { date: string; net_pnl: number; fees: number; cycles: number }[];
@@ -208,6 +297,7 @@ export interface PerformanceReport {
     order_level_cycles: number;
   };
   insights: { text: string; dimension: string; key: string }[];
+  risk?: RiskSummary;
 }
 export function csvCell(value: unknown): string {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;

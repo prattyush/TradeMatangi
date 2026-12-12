@@ -7,6 +7,7 @@ import {
 import { metric, type HabitsOverview, type SortKey, type StatMode, type Unit } from './habitStats'
 import { SCORE_COLUMNS, VERDICT_LABEL } from './HabitScorecard'
 import ScatterPlot from './ScatterPlot'
+import CollapsibleCard from '../CollapsibleCard'
 import type { LedgerTrade } from './types'
 
 const TILES: SortKey[] = ['trades', 'days', 'net', 'profit', 'loss', 'win_pct', 'average', 'vs_without', 'if_skipped', 'capital', 'bars', 'within_1', 'loser_within_1']
@@ -26,9 +27,7 @@ interface Props {
 function BucketTable({ title, caption, rows, unit, empty }: { title: string; caption: string; rows: BucketRow[]; unit: Unit; empty?: string }) {
   const extent = Math.max(...rows.map(r => Math.abs(r.net ?? 0)), 1e-9)
   return (
-    <section className="pa-card hb-bucket">
-      <h4>{title}</h4>
-      <p className="hb-hint">{caption}</p>
+    <CollapsibleCard className="hb-bucket" heading="h4" title={title} note={<p className="hb-hint">{caption}</p>}>
       {rows.length === 0 ? <p className="pa-muted">{empty ?? 'No trades.'}</p> : (
         <div className="pa-table-wrap">
           <table>
@@ -51,7 +50,7 @@ function BucketTable({ title, caption, rows, unit, empty }: { title: string; cap
           </table>
         </div>
       )}
-    </section>
+    </CollapsibleCard>
   )
 }
 
@@ -80,13 +79,7 @@ export default function HabitDeepDive({ trades, overview, unit, mode, habitId, o
 
   return (
     <div className="hb-deep">
-      <section className="pa-card">
-        <div className="pa-card-title">
-          <div>
-            <h3>Habit deep dive</h3>
-            <p>{summary.verdict_reason}</p>
-          </div>
-        </div>
+      <CollapsibleCard memoryKey="habit deep dive" title="Habit deep dive" note={<p>{summary.verdict_reason}</p>}>
         <div className="hb-controls">
           <label className="hb-field">Habit
             <select value={summary.question_id} onChange={event => { onSelectHabit(event.target.value); setShown(PAGE) }}>
@@ -104,38 +97,35 @@ export default function HabitDeepDive({ trades, overview, unit, mode, habitId, o
             return <div key={key} className="hb-tile" title={column.title}><span>{column.label(unit, mode)}</span><strong className={tone}>{column.render(value, unit)}</strong></div>
           })}
         </div>
-      </section>
+      </CollapsibleCard>
 
       {q.losers > 0 && (
-        <section className="pa-card hb-quick">
-          <h4>Losses closed within one bar</h4>
+        <CollapsibleCard className="hb-quick" heading="h4" title="Losses closed within one bar">
           {q.quick_pct == null
             ? <p className="pa-muted">None of this habit’s {q.losers} losing trades has a bar count, so quick exits cannot be measured.</p>
             : <p>
                 <strong>{q.quick} of {q.known}</strong> losing trades ({fmtShare(q.quick_pct)}) were closed inside the candle they were entered in
                 {q.quick_loss_share != null && <>, accounting for <strong>{fmtShare(q.quick_loss_share)}</strong> of this habit’s total loss ({fmtSigned(q.quick_loss, unit)}).</>}
               </p>}
-        </section>
+        </CollapsibleCard>
       )}
 
       <div className="hb-bucket-grid">
         <BucketTable title="By bars held" caption="Candles the trade touched; 1 bar = entered and exited inside the same candle." rows={analysis.bars} unit={unit} />
         {analysis.capital
           ? <BucketTable title="By capital used" caption="Thirds of all your trades in these filters, by capital deployed." rows={analysis.capital.rows} unit={unit} />
-          : <section className="pa-card hb-bucket"><h4>By capital used</h4><p className="pa-muted">Needs at least {MIN_TERCILE_TRADES} trades with a capital % (and some spread) in these filters to split into thirds.</p></section>}
+          : <CollapsibleCard className="hb-bucket" heading="h4" title="By capital used"><p className="pa-muted">Needs at least {MIN_TERCILE_TRADES} trades with a capital % (and some spread) in these filters to split into thirds.</p></CollapsibleCard>}
         <BucketTable title="By time of day" caption="Half-hour of the entry (IST)." rows={analysis.time} unit={unit} />
         <BucketTable title="By weekday" caption="Day of the week of the trade." rows={analysis.weekday} unit={unit} />
       </div>
 
-      <section className="pa-card">
-        <div className="pa-card-title"><div><h3>Size against result</h3><p>Each dot is one trade with this habit. Dots above the line made money; lighter dots are more recent — look for them moving left (smaller size) over time.</p></div></div>
+      <CollapsibleCard title="Size against result" note={<p>Each dot is one trade with this habit. Dots above the line made money; lighter dots are more recent — look for them moving left (smaller size) over time.</p>}>
         <ScatterPlot points={analysis.points} unit={unit}
           ariaLabel={`Capital deployed against ${unit === 'pct' ? 'P&L %' : 'P&L'} for ${analysis.points.length} trades with the habit ${summary.text}`}
           onOpen={point => onOpenTrade?.({ session_id: point.trade.session_id, cycle_id: point.trade.cycle_id })} />
-      </section>
+      </CollapsibleCard>
 
-      <section className="pa-card">
-        <div className="pa-card-title"><div><h3>Trades with this habit</h3><p>{own.length} closed trades · click a heading to sort</p></div></div>
+      <CollapsibleCard title="Trades with this habit" note={<p>{own.length} closed trades · click a heading to sort</p>}>
         <div className="pa-table-wrap">
           <table className="hb-table hb-trades">
             <caption className="hb-visually-hidden">Trades carrying the habit {summary.text}</caption>
@@ -164,7 +154,7 @@ export default function HabitDeepDive({ trades, overview, unit, mode, habitId, o
         </div>
         {analysis.rows.length > shown && <button type="button" className="hb-more" onClick={() => setShown(value => value + PAGE)}>Show {Math.min(PAGE, analysis.rows.length - shown)} more of {analysis.rows.length - shown} remaining</button>}
         <p className="pa-footnote">{missingCapital > 0 ? `${missingCapital} of ${own.length} trades have no capital % (older or imported fills) and are left out of the capital figures and the scatter. ` : ''}{missingBars > 0 ? `${missingBars} have no bar count. ` : ''}Money values: {fmtMoney(summary.habit.net_pnl)} net over {summary.habit.trades} trades; averages use {mode === 'mean' ? 'means' : 'medians'}; entries/exits average {fmtNumber(summary.profile.entries[mode], 1)} / {fmtNumber(summary.profile.exits[mode], 1)}.</p>
-      </section>
+      </CollapsibleCard>
     </div>
   )
 }

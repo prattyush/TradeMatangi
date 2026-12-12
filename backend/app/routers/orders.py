@@ -31,7 +31,8 @@ def _ledger_kind(session) -> str:
         return "paper"
     if session.session_type == "real":
         return "real"
-    return "sim"
+    from app.services.practice_wallets import ledger_kind_of
+    return ledger_kind_of(getattr(session, "wallet_ledger_id", ""))
 
 
 def _wallet_balance_for_session(session) -> float:
@@ -296,10 +297,13 @@ async def _place_order_locked(req: PlaceOrderRequest):
     if session.current_time is None:
         raise HTTPException(status_code=400, detail="Simulation has not started yet")
 
-    from app.services.guardrail_service import check_guardrails
+    from app.services.guardrail_service import check_guardrails, enforce_order_timing
     blocked, reason = check_guardrails(session)
     if blocked:
         raise HTTPException(status_code=403, detail=f"GUARDRAIL:{reason}")
+    from app.services.guardrail_service import is_exit_order_request
+    # With "Allow exit edits" on, a reduce-only exit order (never an entry, add or reversal) may be placed outside the window.
+    enforce_order_timing(session, exit_edit=is_exit_order_request(session, req))
 
     if req.order_type == OrderType.TARGET:
         if not req.trigger_price or req.trigger_price <= 0:
@@ -508,6 +512,14 @@ async def _place_order_locked(req: PlaceOrderRequest):
                     right=order_right, strike=order_strike, expiry=order_expiry, lot_size=lot_size)
             except ValueError as exc:
                 raise HTTPException(status_code=403, detail=str(exc))
+        # Per-chart guardrails (BAN Averaging): refuse an add to a losing position, or trim it to the first entry's size.
+        from app.services.guardrail_service import check_chart_guardrails
+        quantity, chart_requested, chart_reason = check_chart_guardrails(
+            session, req.side.value, quantity, right=order_right, strike=order_strike, expiry=order_expiry)
+        if chart_reason:
+            raise HTTPException(status_code=403, detail=f"GUARDRAIL:{chart_reason}")
+        if chart_requested is not None and entry_cap_requested is None:
+            entry_cap_requested = chart_requested
 
     if order_right is not None and (quantity < lot_size or quantity % lot_size):
         raise HTTPException(status_code=400, detail=f"Option quantity must be a positive multiple of {lot_size}")
@@ -1079,6 +1091,8 @@ async def bulk_update_sl_route(req: BulkUpdateSLRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if req.trigger_price <= 0:
         raise HTTPException(status_code=400, detail="trigger_price must be positive")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session, exit_edit=True)  # only pending closing stoplosses are touched
 
     right = req.right.upper() if req.right else None
     closing_orders = [
@@ -1100,6 +1114,8 @@ async def bulk_convert_route(req: BulkConvertRequest):
     session = sim_svc.get_session(req.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.services.guardrail_service import enforce_order_timing
+    enforce_order_timing(session, exit_edit=True)  # closing orders only (position exits by construction), with or without merge
 
     right = req.right.upper() if req.right else None
     target_orders = _get_closing_orders(session, right)
@@ -1117,8 +1133,10 @@ async def convert_order(order_id: str, req: ConvertOrderRequest):
     session = sim_svc.get_session(req.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
     existing = order_service.get_order(req.session_id, order_id)
+    # Converting keeps the side and contract, so converting a pending exit (stoploss to limit or market) cannot open a position.
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, existing))
     if existing is None or existing.status != order_service.OrderStatus.PENDING:
         raise HTTPException(status_code=404, detail="Order not found or not pending")
     order = await _convert_with_broker_async(session, existing, req.new_order_type, req.price)
@@ -1147,6 +1165,9 @@ async def update_order(order_id: str, req: UpdateOrderRequest, session_id: str =
     session = sim_svc.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
+    # With "Allow exit edits" on, a price / quantity edit of a pending exit order is allowed outside the Order timing window.
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, order_service.get_order(session_id, order_id)))
     async with _session_edit_lock(session):
         return await _update_order_locked(session, order_id, req, session_id)
 
@@ -1237,6 +1258,8 @@ async def split_order(order_id: str, req: SplitOrderRequest, session_id: str = Q
         raise HTTPException(404, detail="Session not found")
     if session.state == sim_svc.SimulationState.ENDED:
         raise HTTPException(409, detail="Session ended; pending orders cannot be split")
+    from app.services.guardrail_service import enforce_order_timing, is_exit_modification
+    enforce_order_timing(session, exit_edit=is_exit_modification(session, order_service.get_order(session_id, order_id)))
     async with _session_edit_lock(session):
         order = order_service.get_order(session_id, order_id)
         if order is None or order.user_id != user_id:

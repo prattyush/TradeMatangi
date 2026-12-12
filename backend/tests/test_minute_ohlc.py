@@ -267,18 +267,20 @@ class TestDataRoutesMinuteGranularity:
             response = await get("/api/data/options/find-strike-by-price", symbol="NIFTY", date=DATE, expiry="2026-05-12",
                                  right="ce", max_price=100, reference_time="09:30", granularity="minute")
         assert response.status_code == 200
-        assert response.json() == {"strike": 24600, "price": 100.0, "symbol": "NIFTY", "date": DATE, "right": "CE"}
+        assert response.json() == {"strike": 24600, "price": 100.0, "above_cap": False, "symbol": "NIFTY", "date": DATE, "right": "CE"}
 
     @pytest.mark.asyncio
-    async def test_find_strike_minute_miss_is_a_404_with_the_reason_and_no_atm_fallback(self):
+    async def test_find_strike_minute_miss_is_the_closest_strike_flagged_above_the_cap_never_atm(self):
         def load(symbol, date, strike=None, *args):
             return minute_result([24510.0 if strike is None else 500.0] * 20)
 
         with patch("app.services.desktop_preparation._load_minute", side_effect=load):
             response = await get("/api/data/options/find-strike-by-price", symbol="NIFTY", date=DATE, expiry="2026-05-12",
                                  right="PE", max_price=10, reference_time="09:30:00", granularity="minute")
-        assert response.status_code == 404
-        assert response.json()["detail"] == "No observed premium at or below the cap within 50 strikes"
+        assert response.status_code == 200
+        body = response.json()
+        assert body["above_cap"] is True and body["price"] == 500.0
+        assert body["strike"] == 24500 - 49 * 50  # the farthest put strike scanned, not ATM (24500)
 
     @pytest.mark.asyncio
     async def test_find_strike_minute_rejects_a_bad_cap_and_an_unknown_symbol_before_loading_anything(self):

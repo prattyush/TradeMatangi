@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { friendlyError } from './errors'
-import { activeTags, computeStats, formatDay, formatPct, nLabel, SIDE_MEANING, sideLabel, outcomeText, setupTimings, sortTagStats, strengthLine, successLine, tagDots, thinNote } from '../model'
+import { activeTags, computeStats, formatDay, formatPct, nLabel, setupId, setupNo, SIDE_MEANING, sideLabel, outcomeText, riskRatioLabel, setupTimings, sortTagStats, strengthLine, successLine, tagDots, thinNote } from '../model'
 import type { Dive, DiveSetup, Side } from '../types'
 import { useDeepDiveHost } from './host'
 import GroupView from './GroupView'
+import RiskRewardSection from './RiskRewardSection'
 
 interface Props {
   dive: Dive
@@ -11,7 +12,8 @@ interface Props {
 }
 
 type SideFilter = 'all' | Side | 'group'
-const dayId = (day: DiveSetup) => `${day.date}|${day.symbol}|${day.side}`
+const dayId = setupId
+const sideName = (day: DiveSetup) => `${sideLabel(day.side)}${setupNo(day) > 1 ? ` ${setupNo(day)}` : ''}`
 
 /**
  * Step 3 of a deep dive: what the marked days say. Per tag, how often it was valid over the days it was marked (with n and a
@@ -34,12 +36,12 @@ export default function Results({ dive, onOpenDay }: Props) {
   const counts = { all: dive.setups.length, buy: dive.setups.filter(d => d.side === 'buy').length, sell: dive.setups.filter(d => d.side === 'sell').length }
 
   const describe = (day: DiveSetup, result: { merged: boolean; added: number }) =>
-    `${formatDay(day.date)} ${sideLabel(day.side)}: ${result.merged ? `added ${result.added} ${result.added === 1 ? 'mark' : 'marks'} to the existing pattern chart` : `saved as a new pattern chart with ${result.added} ${result.added === 1 ? 'mark' : 'marks'}`}`
+    `${formatDay(day.date)} ${sideName(day)}: ${result.merged ? `added ${result.added} ${result.added === 1 ? 'mark' : 'marks'} to the existing pattern chart` : `saved as a new pattern chart with ${result.added} ${result.added === 1 ? 'mark' : 'marks'}`}`
 
   const saveDay = async (day: DiveSetup) => {
     setBusy(dayId(day)); setMessage(null)
     try { setMessage({ kind: 'ok', text: describe(day, await api.saveToPatterns(day)) }) }
-    catch (error) { setMessage({ kind: 'error', text: `${formatDay(day.date)} ${sideLabel(day.side)}: ${friendlyError(error)}` }) }
+    catch (error) { setMessage({ kind: 'error', text: `${formatDay(day.date)} ${sideName(day)}: ${friendlyError(error)}` }) }
     finally { setBusy(null) }
   }
   const saveAll = async () => {
@@ -48,7 +50,7 @@ export default function Results({ dive, onOpenDay }: Props) {
     const failed: string[] = []
     for (const day of withMarks) {
       try { const result = await api.saveToPatterns(day); if (result.merged) merged += 1; else created += 1; added += result.added }
-      catch (error) { failed.push(`${formatDay(day.date)} ${sideLabel(day.side)} (${friendlyError(error)})`) }
+      catch (error) { failed.push(`${formatDay(day.date)} ${sideName(day)} (${friendlyError(error)})`) }
     }
     setBusy(null)
     const done = `${created} new and ${merged} updated pattern ${created + merged === 1 ? 'chart' : 'charts'}, ${added} marks added`
@@ -77,11 +79,14 @@ export default function Results({ dive, onOpenDay }: Props) {
 
     <div className="dd-summary">
       <strong>{stats.days} {stats.days === 1 ? 'day' : 'days'}</strong>
+      {stats.setups !== undefined && stats.setups > stats.days && <span className="pl-muted" title="A day can hold several setups; every percentage below counts setups">{stats.setups} setups</span>}
       <span className="pl-muted">{stats.buy_days} buy · {stats.sell_days} sell</span>
       <span>{successLine(stats)}</span>
       {strengthLine(stats) && <span title="How the successful days were graded">{strengthLine(stats)}</span>}
       {thinNote(stats.with_outcome) && stats.with_outcome > 0 && <span className="dd-thin">{thinNote(stats.with_outcome)}</span>}
     </div>
+
+    <RiskRewardSection stats={stats.risk_ratio} />
 
     {grouped && <>
       <h4>Two tags together</h4>
@@ -101,14 +106,15 @@ export default function Results({ dive, onOpenDay }: Props) {
 
     <h4>Days</h4>
     <table className="dd-table dd-days-table">
-      <thead><tr><th>Date</th><th>Setup</th><th>Outcome</th><th>Entry</th><th>Exit</th><th>Tags</th><th>Marks</th><th>Notes</th><th /></tr></thead>
+      <thead><tr><th>Date</th><th>Setup</th><th>Outcome</th><th>Entry</th><th>Exit</th><th title="Risk : Reward of the setup (only a success has one)">R:R</th><th>Tags</th><th>Marks</th><th>Notes</th><th /></tr></thead>
       <tbody>{days.map(day => <tr key={dayId(day)}>
         <td><button className="dd-day-link" onClick={() => onOpenDay(day)} title="Open this day in the in-depth step">{formatDay(day.date)}</button></td>
-        <td><span className={`dd-side-tag ${day.side}`}>{sideLabel(day.side)}</span> <span className="pl-muted">{day.symbol}</span></td>
+        <td><span className={`dd-side-tag ${day.side}`}>{sideName(day)}</span> <span className="pl-muted">{day.symbol}</span></td>
         <td>{day.outcome === 'failed' ? <span className="dd-bad">Failed</span> : day.outcome === 'success' ? <span className="dd-ok" title={day.strength ? `A success, graded ${day.strength}` : 'A success that was not graded'}>{outcomeText(day)}</span> : <span className="pl-muted">—</span>}</td>
         {(() => { const times = setupTimings(day.annotations); return <>
           <td className="dd-clock" title={times.entry ? `${times.entry.instrument} mark, IST` : 'No Entry mark on the charts'}>{times.entry?.clock ?? <span className="pl-muted">—</span>}</td>
           <td className="dd-clock" title={times.exit ? `${times.exit.instrument} mark, IST` : 'No Exit mark on the charts'}>{times.exit?.clock ?? <span className="pl-muted">—</span>}</td></> })()}
+        <td>{day.outcome === 'success' && day.risk_ratio != null ? riskRatioLabel(day.risk_ratio) : <span className="pl-muted" title={day.outcome === 'success' ? 'Not chosen yet' : day.outcome === 'failed' ? 'A failed setup has no Risk : Reward' : undefined}>—</span>}</td>
         <td><span className="dd-dots">{tagDots(day, dive.tags).map(dot => <span key={dot.tag_id} className={`dd-dot ${dot.state}`} title={`${dot.name}: ${dot.state === 'valid' ? 'valid' : dot.state === 'not_valid' ? 'not valid' : 'not marked'}`} />)}</span></td>
         <td>{day.annotations.length || <span className="pl-muted">—</span>}</td>
         <td className="dd-notes-cell" title={day.notes}>{day.notes}</td>

@@ -5,7 +5,7 @@ interface Props {
   date: string
   refreshKey: number
   sessionId?: string | null
-  mode?: 'paper' | 'sim'
+  mode?: 'paper' | 'sim' | 'stepwise'
   onWalletSnapshot?: (sessionId: string, wallet: WalletResponse) => void
 }
 
@@ -36,7 +36,7 @@ export default function WalletWidget({ date, refreshKey, sessionId, mode, onWall
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 11, color: '#8b949e' }}>{wallet?.capital_balance != null ? 'Capital' : wallet?.ledger_kind === 'paper' ? 'Paper wallet' : wallet?.ledger_kind === 'sim' ? 'Replay wallet' : 'Wallet'}</span>
+        <span style={{ fontSize: 11, color: '#8b949e' }}>{wallet?.capital_balance != null ? 'Capital' : wallet?.ledger_kind === 'paper' ? 'Paper wallet' : wallet?.ledger_kind === 'sim' ? 'Replay wallet' : wallet?.ledger_kind === 'stepwise' ? 'Stepwise wallet' : 'Wallet'}</span>
         <span style={{ fontSize: 13, fontWeight: 600, color: loading ? '#484f58' : color }}>
           {balance === null ? '—' : formatINR(balance)}
         </span>

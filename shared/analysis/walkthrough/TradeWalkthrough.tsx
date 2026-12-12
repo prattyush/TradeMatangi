@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AnalysisTrade } from '../api'
 import { useAnalysisApi, useAnalysisEnvironment } from '../environment'
 import type { PerformanceCycle } from '../performance'
-import { orderRoundTripsByEntry, tripKey, type LabeledRoundTrip } from '../labeling/model'
+import { orderRoundTripsByEntry, pickRoundTrips, tradesOfRoundTrips, tripKey, type LabeledRoundTrip } from '../labeling/model'
 import OneByOneLabeling from '../labeling/OneByOneLabeling'
 import RoundTripSplitLayout from '../labeling/RoundTripSplitLayout'
 import { useCardMaximized, useRoundTripView } from '../labeling/useRoundTripView'
@@ -18,12 +18,16 @@ const noop = () => undefined
  * entries, exits, how each exit happened, peak capital, and the day's P&L before and after it. `cycles` are the day's
  * cycles (from the session details), `capitals` the session capital per session.
  */
-export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals }: {
+export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, historicalDays, cycles, capitals, focusIndex, onlyIndexes }: {
   symbol: string
   date: string
   sessionIds: string[]
   allTrades: AnalysisTrade[]
   historicalDays: number
+  /** Opens on the round trip with this index (the Playbook steps through one strategy's trades across days); the user can still move within the day. */
+  focusIndex?: number
+  /** Steps only through the round trips with these indexes (the Playbook: one strategy's trades of the day). The day's figures still count every trade. */
+  onlyIndexes?: readonly number[]
   cycles: PerformanceCycle[]
   capitals: Map<string, number>
 }) {
@@ -37,6 +41,12 @@ export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, 
   const [showAllMarkers, setShowAllMarkers] = useState(false)
   const { maximized } = useCardMaximized()
   const sessionKey = sessionIds.join('|')
+  // The round trips to step through (the Playbook passes one strategy's), while the day's figures below still use every trip.
+  const onlyKey = onlyIndexes?.join(',') ?? ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stepTrips = useMemo(() => pickRoundTrips(trips, onlyIndexes), [trips, onlyKey])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shownTrades = useMemo(() => (onlyKey ? tradesOfRoundTrips(stepTrips, allTrades) : allTrades), [stepTrips, allTrades, onlyKey])
 
   useEffect(() => {
     let cancelled = false
@@ -53,10 +63,15 @@ export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, sessionKey, retry])
 
-  const current = trips[index]
-  const { getMarkerText, focusTime, chartTrades } = useRoundTripView(trips, current, allTrades, showAllMarkers)
+  useEffect(() => {
+    if (focusIndex == null) return
+    const at = stepTrips.findIndex(trip => trip.index === focusIndex)
+    if (at >= 0) setIndex(at)
+  }, [focusIndex, stepTrips])
+  const current = stepTrips[index]
+  const { getMarkerText, focusTime, chartTrades } = useRoundTripView(trips, current, shownTrades, showAllMarkers)
   const story = useMemo(() => buildWalkthrough(trips, cycles, capitals), [trips, cycles, capitals])
-  const sessionCount = new Set(trips.map(trip => trip.session_id)).size
+  const sessionCount = new Set(stepTrips.map(trip => trip.session_id)).size
 
   if (loading) return <p role="status">Loading round trips…</p>
   if (error) return <p role="alert">{error}<button onClick={() => setRetry(value => value + 1)}>Retry</button></p>
@@ -65,7 +80,7 @@ export default function TradeWalkthrough({ symbol, date, sessionIds, allTrades, 
   return (
     <RoundTripSplitLayout labelContractMarkers={false} sideScroll={false} symbol={symbol} date={date} historicalDays={historicalDays} chartTrades={chartTrades} getMarkerText={getMarkerText} focusTime={focusTime} maximized={maximized}>
       <OneByOneLabeling
-        trips={trips} index={Math.min(index, Math.max(trips.length - 1, 0))} sessionCount={sessionCount} labels={NO_LABELS}
+        trips={stepTrips} index={Math.min(index, Math.max(stepTrips.length - 1, 0))} sessionCount={sessionCount} labels={NO_LABELS}
         busy={false} readOnly save={IDLE} status={null} active={environment.active !== false}
         pnlMode={environment.pnlDisplayMode} onGo={setIndex} onRetry={noop}
         controls={<>

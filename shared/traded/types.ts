@@ -37,6 +37,8 @@ export interface TradedTrade {
   expected: TradedPattern
   actual: TradedPattern
   matched_as: 'expected' | 'actual' | 'both'
+  /** Phase 28: first stop, Plan R:R, Realized R, widening, flags (absent on an older server). */
+  risk?: import('../analysis/performance').RiskBlock | null
 }
 
 export interface TradedList {
@@ -50,9 +52,13 @@ export interface TradedList {
 
 export interface SaveTradedResult { chart_id: string; merged: boolean; added: number }
 
+/** The kinds of session a trade was made in; Replay is `sim`. */
+export type TradedSessionType = 'real' | 'paper' | 'stepwise' | 'sim'
+
 export interface TradedApi {
-  summary(range?: { start?: string; end?: string }): Promise<TradedStrategy[]>
-  list(ref: { category: string; strategy: string }, options?: { start?: string; end?: string; limit?: number }): Promise<TradedList>
+  /** `sessionTypes`: only trades of those kinds of session (none or empty = all). */
+  summary(range?: { start?: string; end?: string; sessionTypes?: readonly TradedSessionType[] }): Promise<TradedStrategy[]>
+  list(ref: { category: string; strategy: string }, options?: { start?: string; end?: string; limit?: number; sessionTypes?: readonly TradedSessionType[] }): Promise<TradedList>
   save(trade: Pick<TradedTrade, 'session_id' | 'round_trip_index'>, ref: { category: string; strategy: string }): Promise<SaveTradedResult>
 }
 

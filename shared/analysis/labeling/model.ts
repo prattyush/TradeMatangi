@@ -82,6 +82,23 @@ export function firstEntryTime(trip: Pick<LabeledRoundTrip, 'entry_trades' | 'ex
 }
 
 /**
+ * The round trips to step through: all of them, or only those with these indexes (the Playbook shows the trades of one strategy, not
+ * the whole day). Never empty when there are trips, so an index list that matches nothing shows the day instead of a blank screen.
+ */
+export function pickRoundTrips(trips: LabeledRoundTrip[], only?: readonly number[]): LabeledRoundTrip[] {
+  if (!only?.length) return trips
+  const kept = trips.filter(trip => only.includes(trip.index))
+  return kept.length ? kept : trips
+}
+
+/** The executions of these round trips (what "All markers" may show when only some trades of the day are being viewed). */
+export function tradesOfRoundTrips(trips: LabeledRoundTrip[], trades: AnalysisTrade[]): AnalysisTrade[] {
+  const own = new Set<AnalysisTrade>()
+  for (const trip of trips) for (const trade of tradesForRoundTrip(trip, trades)) own.add(trade)
+  return trades.filter(trade => own.has(trade))
+}
+
+/**
  * Time order for walking through trades: by first entry, so overlapping trades come one after the other in the order they
  * were opened (the round trip number only breaks a tie). Label Trades keeps `orderRoundTrips` (its numbering).
  */

@@ -22,6 +22,7 @@ export function useDesktopPracticeHost(
   client: PatternsClient, settings: PatternSettings,
   launch: (request: PracticeLaunch) => Promise<void>,
   review: { sessionId: string | null; onOpened: () => void },
+  drill: { drill: { category: string; strategy: string } | null; onUsed: () => void } = { drill: null, onUsed: () => undefined },
 ): PracticeHost {
   return useMemo(() => {
     let counter = 0
@@ -39,6 +40,8 @@ export function useDesktopPracticeHost(
       },
       reviewSessionId: review.sessionId,
       onReviewOpened: review.onOpened,
+      drill: drill.drill,
+      onDrillUsed: drill.onUsed,
     } satisfies PracticeHost
-  }, [client, settings.historicalDays, launch, review.sessionId, review.onOpened])
+  }, [client, settings.historicalDays, launch, review.sessionId, review.onOpened, drill.drill, drill.onUsed])
 }

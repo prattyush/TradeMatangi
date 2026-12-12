@@ -1,10 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import DayJourneyChart from '../DayJourneyChart'
 import DayChart from '../notes/DayChart'
 import DayScoreBadge from '../dayScore/DayScoreBadge'
-import { scoreModeName } from '../dayScore/model'
-import DailyChart from './DailyChart'
-import { chartSymbol, clock, longDate, modeName, money, noteParts, percent, tone, tradeName } from './summaryModel'
+import { clock, longDate, modeName, money, noteParts, percent, tone, tradeName } from './summaryModel'
 import type { SummaryDay, SummaryTrade } from './types'
 
 /** The figures of a day: totals line, strategies, label info, best and worst, and the day's note (only when written). */
@@ -48,7 +46,7 @@ function Extreme({ title, trade }: { title: string; trade: SummaryTrade | null }
   </div>
 }
 
-/** The Day P&L Journey of every mode of the day (replay, paper and real keep their own capital). */
+/** The Day P&L Journey of the card (a card is one session type, which has its own capital). */
 export function DayJourneys({ day }: { day: SummaryDay }) {
   if (!day.journeys.length) return <p className="sm-muted">No completed trades to draw.</p>
   return <div className="sm-journeys">{day.journeys.map(journey =>
@@ -56,35 +54,34 @@ export function DayJourneys({ day }: { day: SummaryDay }) {
 }
 
 /**
- * The day's charts: the daily-scale chart of the symbol, then the day chart (a tab per symbol, Underlying and CE / PE, with the
- * markers and the drawings and texts made in the day's Notes), read only. Mounted only when wanted, so a closed card costs nothing.
+ * The card's charts: the day chart (Underlying and CE / PE side by side, with the card's own markers and the drawings and texts made in the
+ * day's Notes), read only. The Underlying chart's interval list ends with Day and Week, so the daily and weekly picture is the same dynamic
+ * chart (pan, scroll back, indicators, the saved drawings), not a separate static one. Mounted only when wanted, so a closed card costs nothing.
  */
-export function DayCharts({ day, symbol, onSymbolChange }: { day: SummaryDay; symbol?: string; onSymbolChange?: (symbol: string) => void }) {
-  const [own, setOwn] = useState('')
-  const chosen = chartSymbol(day, symbol ?? own)
+export function DayCharts({ day }: { day: SummaryDay }) {
   return <div className="sm-charts">
-    <DailyChart symbol={chosen} date={day.date} />
-    <DayChart date={day.date} readOnly symbol={chosen} onSymbolChange={next => { setOwn(next); onSymbolChange?.(next) }} />
+    <DayChart date={day.date} readOnly only={{ symbol: day.symbol, sessionType: day.mode, instrumentType: day.instrument_type ?? 'equity' }} />
   </div>
 }
 
 /** A day as a card of the list: header, journey beside the figures, and the charts when the card is opened. */
-export default function SummaryDayCard({ day, onDeck }: { day: SummaryDay; onDeck?: (date: string) => void }) {
+export default function SummaryDayCard<D extends SummaryDay = SummaryDay>({ day, onDeck, extra }: { day: D; onDeck?: (key: string) => void; /** More under the figures (the Review screen's themes and matching trades). */ extra?: (day: D) => ReactNode }) {
   const [open, setOpen] = useState(false)
-  return <article className="sm-card" aria-label={`Summary of ${day.date}`} data-testid="summary-card" data-date={day.date}>
+  return <article className="sm-card" aria-label={`Summary of ${day.date} ${modeName(day.mode)} ${day.symbol}`} data-testid="summary-card" data-date={day.date} data-key={day.key}>
     <header className="sm-card-head">
       <h3>{longDate(day.date)}</h3>
-      <span className="sm-symbols">{day.symbols.map(symbol => <span key={symbol.symbol} className="sm-chip" title={`${symbol.trades} closed trades · ${symbol.modes.map(modeName).join(', ')}`}>{symbol.symbol}</span>)}</span>
-      {day.scores.map(row => <span key={row.mode} className="sm-score">{day.scores.length > 1 && <span className="sm-muted">{scoreModeName(row.mode)}</span>}<DayScoreBadge score={row} /></span>)}
+      <span className="sm-symbols">{day.symbols.map(symbol => <span key={symbol.symbol} className="sm-chip" title={`${symbol.trades} closed trades · ${modeName(day.mode)}`}>{modeName(day.mode)} · {symbol.symbol}</span>)}</span>
+      {day.scores.map(row => <span key={row.mode} className="sm-score"><DayScoreBadge score={row} /></span>)}
       {!day.scores.length && <span className="sm-muted" title="Open the day's Notes tab to score it">no score yet</span>}
       <span className="sm-spacer" />
-      {onDeck && <button type="button" onClick={() => onDeck(day.date)}>Open in deck</button>}
+      {onDeck && <button type="button" onClick={() => onDeck(day.key)}>Open in deck</button>}
       <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? 'Hide charts' : 'Show charts'}</button>
     </header>
     <div className="sm-card-body">
       <DayFigures day={day} />
       <DayJourneys day={day} />
     </div>
+    {extra?.(day)}
     {open && <DayCharts day={day} />}
   </article>
 }

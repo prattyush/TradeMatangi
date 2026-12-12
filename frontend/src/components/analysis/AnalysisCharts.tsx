@@ -1,6 +1,9 @@
 import { ChartHistoryStatus, type HistoryState } from '../../../../shared/analysis/ChartHistoryStatus'
 import { applyDefaultView } from '../chartViewport'
 import { CandleInterval } from '../../../../shared/analysis/CandleInterval'
+import { DAY, candleBucket, isCoarse } from '../../../../shared/charts/chartInterval'
+import { loadCoarseHistory, makeLoadOlder } from '../../../../shared/browse/underlyingPaging'
+import { useScrollBack } from './useScrollBack'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   createChart,
@@ -12,6 +15,7 @@ import {
 } from 'lightweight-charts'
 import { useAnalysisApi, useAnalysisEnvironment } from '../../../../shared/analysis/environment'
 import type { AnalysisTrade, OHLCCandle } from '../../../../shared/analysis/api'
+import type { ExtraContract } from '../../../../shared/analysis/kline/analysisContracts'
 import { LightweightChartTools, useLightweightTools, type LightweightTools } from './LightweightChartTools'
 import { useLightweightStore } from './useLightweightStore'
 import { toVolumeCandles } from '../../indicators/volumeStudies'
@@ -51,7 +55,10 @@ function computeEMA(closes: number[], period: number): (number | null)[] {
 
 // ── Chart toolbar ─────────────────────────────────────────────────────────────
 
-function ChartToolbar({ title, isMaximized = false, onMaximize, tools }: {
+function ChartToolbar({ title, isMaximized = false, onMaximize, tools, coarse, onCoarse, coarseOnly }: {
+  coarseOnly?: boolean
+  coarse?: number | null
+  onCoarse?: (interval: number | null) => void
   title: string
   isMaximized?: boolean
   onMaximize?: () => void
@@ -65,7 +72,7 @@ function ChartToolbar({ title, isMaximized = false, onMaximize, tools }: {
     }}>
       <span style={{ fontSize: 11, color: '#8b949e', fontWeight: 600 }}>{title}</span>
       {tools && <LightweightChartTools tools={tools} />}
-      <CandleInterval />
+      <CandleInterval {...(onCoarse ? { coarse, onCoarse } : {})} coarseOnly={coarseOnly} />
       {onMaximize && (
         <button
           onClick={onMaximize}
@@ -90,8 +97,12 @@ function ChartToolbar({ title, isMaximized = false, onMaximize, tools }: {
 export function WebsiteAnalysisChart({
   symbol, date, trades, historicalDays = 2, title = 'Underlying',
   isMaximized = false, onMaximize,
-  getMarkerText, fill = false, focusTime, drawingScope, drawingsReadOnly,
+  getMarkerText, fill = false, focusTime, drawingScope, drawingsReadOnly, dayWeek: dayWeekProp = false, historyView = false,
 }: {
+  /** A trading chart's History view: starts on Day, Day and Week only (implies `dayWeek`). */
+  historyView?: boolean
+  /** Offer Day and Week in the interval list (a choice local to this chart; Notes and Summary). */
+  dayWeek?: boolean
   drawingScope?: string
   drawingsReadOnly?: boolean
   symbol: string
@@ -107,7 +118,15 @@ export function WebsiteAnalysisChart({
 }) {
   const fillContainer = isMaximized || fill
   const api = useAnalysisApi()
-  const { intervalMinutes = 3 } = useAnalysisEnvironment()
+  const environment = useAnalysisEnvironment()
+  const dayWeek = dayWeekProp || historyView
+  const [coarse, setCoarse] = useState<number | null>(historyView ? DAY : null)
+  const intervalMinutes = (dayWeek && coarse) || (environment.intervalMinutes ?? 3)
+  const coarseView = isCoarse(intervalMinutes)
+  // Scroll-back like Browse: the candles before the oldest one held, requested once when the left edge is reached (not for a chart set to this day only).
+  const olderLoader = useMemo(() => makeLoadOlder({ request: environment.drawingRequest, symbol, interval: intervalMinutes, date, enabled: coarseView || historicalDays > 0 }), [environment.drawingRequest, symbol, intervalMinutes, date, coarseView, historicalDays])
+  const olderRef = useRef(olderLoader); olderRef.current = olderLoader
+  const rowsRef = useRef<(CandlestickData & { volume?: number | null })[]>([])
   const [historyState,setHistoryState]=useState<HistoryState>('loading')
   const [historyRetry,setHistoryRetry]=useState(0)
   const [loadedInterval,setLoadedInterval]=useState<number|null>(null)
@@ -121,6 +140,26 @@ export function WebsiteAnalysisChart({
   const tools = useLightweightTools(useLightweightStore({ symbol, scope: drawingScope, readOnly: drawingsReadOnly }))
   const [candles, setCandles] = useState<CandlestickData[]>([])
   const [markerFilter, setMarkerFilter] = useState<'all' | 'CE' | 'PE'>('all')
+  const coarseRef = useRef(coarseView); coarseRef.current = coarseView
+  /** Draw these candles (all of them, oldest first) with their EMAs and volume. */
+  const render = (rows: (CandlestickData & { volume?: number | null })[]) => {
+    rowsRef.current = rows
+    seriesRef.current?.setData(rows)
+    tools.setVolumeData(coarseRef.current ? [] : toVolumeCandles(rows)) // VWAP restarts every day: not offered on Day and Week
+    const closes = rows.map(c => c.close)
+    const ema9Vals = computeEMA(closes, 9)
+    const ema21Vals = computeEMA(closes, 21)
+    ema9Ref.current?.setData(rows.map((c, i) => ({ time: c.time, value: ema9Vals[i] })).filter((d): d is LineData => d.value !== null))
+    ema21Ref.current?.setData(rows.map((c, i) => ({ time: c.time, value: ema21Vals[i] })).filter((d): d is LineData => d.value !== null))
+    setCandles(rows)
+  }
+  const scrollBack = useScrollBack({
+    chartRef, loader: olderLoader, oldest: () => rowsRef.current[0]?.time as number | undefined,
+    prepend: older => {
+      render([...older.map(c => ({ time: c.time as Time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })), ...rowsRef.current])
+      if (coarseRef.current) tools.redrawToBars()
+    },
+  })
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -160,6 +199,7 @@ export function WebsiteAnalysisChart({
     ema21Ref.current = ema21
     tradeMarkerPoolRef.current = [markerSeries]
     const detachTools = tools.attach(chart, series)
+    const unwatch = scrollBack.watch(chart)
 
     const ro = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect
@@ -169,6 +209,7 @@ export function WebsiteAnalysisChart({
     ro.observe(containerRef.current)
 
     return () => {
+      unwatch()
       ro.disconnect()
       for (const s of tradeMarkerPoolRef.current) {
         try { chart.removeSeries(s) } catch { /* disposed */ }
@@ -191,6 +232,8 @@ export function WebsiteAnalysisChart({
     if (!seriesRef.current || !symbol || !date) return
     let cancelled = false
     setHistoryState('loading');setLoadedInterval(null)
+    scrollBack.start(false); rowsRef.current = []
+    chartRef.current?.applyOptions({ timeScale: { timeVisible: !coarseView } })
     seriesRef.current.setData([]);ema9Ref.current?.setData([]);ema21Ref.current?.setData([]);tools.setVolumeData([])
     tradeMarkerPoolRef.current.forEach(marker=>{try{chartRef.current?.removeSeries(marker)}catch{}});tradeMarkerPoolRef.current=[]
     ;(async () => {
@@ -200,16 +243,21 @@ export function WebsiteAnalysisChart({
           open: c.open, high: c.high, low: c.low, close: c.close,
           volume: c.volume,
         })
-        const [histResp, tradingDayCandles] = await Promise.all([
-          api.getHistorical(symbol, date, intervalMinutes, historicalDays),
-          api.getPreSession(symbol, date, '15:30:00', intervalMinutes),
-        ])
+        let all: (CandlestickData & { volume?: number | null })[]
+        let more = true
+        if (coarseView) {
+          if (!environment.drawingRequest) throw new Error('Day and Week candles need the history service')
+          const page = await loadCoarseHistory(environment.drawingRequest, symbol, date, intervalMinutes)
+          all = page.candles.map(toCandle); more = page.more
+        } else {
+          const [histResp, tradingDayCandles] = await Promise.all([
+            api.getHistorical(symbol, date, intervalMinutes, historicalDays),
+            api.getPreSession(symbol, date, '15:30:00', intervalMinutes),
+          ])
+          all = [...histResp.candles.map(toCandle), ...tradingDayCandles.map(toCandle)]
+        }
         if (cancelled || !seriesRef.current) return
 
-        const all = [
-          ...histResp.candles.map(toCandle),
-          ...tradingDayCandles.map(toCandle),
-        ]
         const byTime = new Map<number, CandlestickData & { volume?: number | null }>()
         all.forEach(c => byTime.set(c.time as number, c))
         const sorted = Array.from(byTime.values()).sort(
@@ -217,28 +265,16 @@ export function WebsiteAnalysisChart({
         )
         setLoadedInterval(intervalMinutes);setHistoryState(sorted.length?'ready':'empty')
         if (sorted.length > 0) {
-          seriesRef.current.setData(sorted)
-          tools.setVolumeData(toVolumeCandles(sorted))
-
-          const closes = sorted.map(c => c.close)
-          const ema9Vals = computeEMA(closes, 9)
-          const ema21Vals = computeEMA(closes, 21)
-          const ema9Data = sorted
-            .map((c, i) => ({ time: c.time, value: ema9Vals[i] }))
-            .filter((d): d is LineData => d.value !== null)
-          const ema21Data = sorted
-            .map((c, i) => ({ time: c.time, value: ema21Vals[i] }))
-            .filter((d): d is LineData => d.value !== null)
-          ema9Ref.current?.setData(ema9Data)
-          ema21Ref.current?.setData(ema21Data)
-
-          setCandles(sorted)
-          applyDefaultView(chartRef.current, sorted.map(c => c.time as number), date, intervalMinutes)
+          scrollBack.start(more)
+          render(sorted)
+          applyDefaultView(chartRef.current, sorted.map(c => c.time as number), date, intervalMinutes, coarseView ? 'last150' : 'fit')
         }
+        // Drawings made on another interval sit on the bar that holds their time.
+        if (dayWeek) tools.snapToBars(coarseView)
       } catch { if(!cancelled)setHistoryState('error') }
     })()
     return () => { cancelled = true }
-  }, [api, symbol, date, historicalDays, intervalMinutes, historyRetry])
+  }, [api, symbol, date, historicalDays, intervalMinutes, historyRetry, environment.drawingRequest])
 
   const hasOptions = trades.some(t => t.right)
 
@@ -246,7 +282,7 @@ export function WebsiteAnalysisChart({
   useEffect(() => {
     if (focusTime == null || historyState !== 'ready' || loadedInterval !== intervalMinutes) return
     const bar = intervalMinutes * 60
-    const slot = Math.floor(focusTime / bar) * bar
+    const slot = candleBucket(focusTime, intervalMinutes)
     try { chartRef.current?.timeScale().setVisibleRange({ from: (slot - 45 * bar) as Time, to: (slot + 45 * bar) as Time }) } catch { /* range outside the loaded data */ }
   }, [focusTime, historyState, loadedInterval, intervalMinutes])
 
@@ -267,10 +303,8 @@ export function WebsiteAnalysisChart({
       return
     }
 
-    const intervalSecs = intervalMinutes * 60
-
     for (const t of displayTrades) {
-      const slot = Math.floor(t.timestamp / intervalSecs) * intervalSecs
+      const slot = candleBucket(t.timestamp, intervalMinutes)
       const effectiveSide = effectiveSideForChart(t)
       const defaultText = t.right
         ? `${t.right} ${t.side === 'BUY' ? 'B' : 'S'}`
@@ -321,7 +355,7 @@ export function WebsiteAnalysisChart({
       overflow: 'hidden'
     }}>
       <ChartHistoryStatus state={historyState==='ready'&&loadedInterval!==intervalMinutes?'loading':historyState} interval={intervalMinutes} retry={()=>setHistoryRetry(n=>n+1)}/>
-      <ChartToolbar title={title} isMaximized={isMaximized} onMaximize={onMaximize} tools={tools} />
+      <ChartToolbar title={title} isMaximized={isMaximized} onMaximize={onMaximize} tools={tools} {...(dayWeek ? { coarse, onCoarse: setCoarse } : {})} coarseOnly={historyView} />
       {hasOptions && (
         <div style={{ display: 'flex', gap: 4, padding: '4px 8px', background: '#161b22', flexShrink: 0 }}>
           {(['all', 'CE', 'PE'] as const).map(f => (
@@ -575,8 +609,10 @@ interface OptionTab {
 }
 
 export function WebsiteAnalysisChartPanel({
-  symbol, date, allTrades, isOptions, historicalDays = 2, drawingScope, drawingsReadOnly,
+  symbol, date, allTrades, isOptions, historicalDays = 2, drawingScope, drawingsReadOnly, extraContracts, dayWeek,
 }: {
+  dayWeek?: boolean
+  extraContracts?: ExtraContract[]
   drawingScope?: string
   drawingsReadOnly?: boolean
   symbol: string
@@ -596,11 +632,15 @@ export function WebsiteAnalysisChartPanel({
       }
       tabMap.get(key)!.trades.push(t)
     }
+    for (const c of extraContracts ?? []) {
+      const key = `${c.right}-${c.strike}-${c.expiry}`
+      if (!tabMap.has(key)) tabMap.set(key, { key, label: `${c.right} ${c.strike}`, right: c.right, strike: c.strike, expiry: c.expiry, trades: [] })
+    }
     return Array.from(tabMap.values()).sort((a, b) => {
       if (a.right !== b.right) return a.right === 'CE' ? -1 : 1
       return a.strike - b.strike
     })
-  }, [allTrades, isOptions])
+  }, [allTrades, isOptions, extraContracts])
 
   const [activeTab, setActiveTab] = useState<string>('')
   const [maximizedChart, setMaximizedChart] = useState<'underlying' | string | null>(null)
@@ -651,7 +691,7 @@ export function WebsiteAnalysisChartPanel({
           {isUnderlying ? (
             <WebsiteAnalysisChart
               symbol={symbol} date={date} trades={allTrades}
-              historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly}
+              historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly} dayWeek={dayWeek}
               isMaximized onMaximize={() => setMaximizedChart(null)}
             />
           ) : optTab ? (
@@ -673,7 +713,7 @@ export function WebsiteAnalysisChartPanel({
       <div style={{ marginTop: 8 }}>
         <WebsiteAnalysisChart
           symbol={symbol} date={date} trades={allTrades}
-          historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly}
+          historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly} dayWeek={dayWeek}
           onMaximize={() => setMaximizedChart('underlying')}
         />
       </div>
@@ -687,7 +727,7 @@ export function WebsiteAnalysisChartPanel({
       <div style={{ flex: 1, minWidth: 0 }}>
         <WebsiteAnalysisChart
           symbol={symbol} date={date} trades={allTrades}
-          historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly}
+          historicalDays={historicalDays} title="Underlying" drawingScope={drawingScope} drawingsReadOnly={drawingsReadOnly} dayWeek={dayWeek}
           onMaximize={() => setMaximizedChart('underlying')}
         />
       </div>

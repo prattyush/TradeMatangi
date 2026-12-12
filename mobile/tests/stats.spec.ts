@@ -28,12 +28,32 @@ test('each section has its own content', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Outcome distribution' })).toBeAttached()
   await tab(page, 'Entries').click()
   await expect(page.getByRole('heading', { name: /Entry → exit combinations/ })).toBeVisible()
+  // the actual setup beside the expected one, and how often the two agreed
+  await expect(page.getByRole('heading', { name: 'Actual setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guess accuracy' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '3 right' })).toBeVisible()
+  // a setup opens to what it really was, costliest confusion first, and a count lists those trades
+  const setup = page.locator('.pa-setup-toggle', { hasText: 'Breakout Opening Range' })
+  await expect(setup).toHaveAttribute('aria-expanded', 'false')
+  await setup.click()
+  await expect(setup).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Most costly mix-up: actually Reversal Trend Pullback, 2 trades')).toBeVisible()
+  await expect(page.getByText('Was actually')).toBeVisible()
+  await page.getByRole('button', { name: '2 trades' }).click()
+  await expect(page.getByRole('heading', { name: /Trades behind/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await setup.click()
+  await expect(page.getByText('Was actually')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Right guess versus wrong guess' })).toBeVisible()
   await tab(page, 'Exits').click()
-  await expect(page.getByRole('heading', { name: /Half versus Full exit intent/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Full, Half and 3\/4 exit intent/ })).toBeVisible()
   await tab(page, 'Sizing').click()
   await expect(page.getByRole('heading', { name: /Size versus outcome/ })).toBeVisible()
   await tab(page, 'Behavior').click()
   await expect(page.getByRole('heading', { name: /Patterns worth reviewing/ })).toBeVisible()
+  // the strategy labels show the category with the strategy
+  await expect(page.getByText('Breakout Opening Range')).toBeVisible()
+  await expect(page.getByText('Reversal Trend Pullback')).toBeVisible()
   await expect(tab(page, 'Behavior')).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -128,7 +148,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator('.pa-kpi').first()).toBeVisible()
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow).toBeLessThanOrEqual(0)
-      for (const name of ['Overview', 'Entries', 'Exits', 'Sizing', 'Behavior', 'Habits']) {
+      for (const name of ['Overview', 'Entries', 'Exits', 'Sizing', 'Behavior', 'Risk', 'Habits']) {
         const box = (await tab(page, name).boundingBox())!
         expect(box.height).toBeGreaterThanOrEqual(40)
       }

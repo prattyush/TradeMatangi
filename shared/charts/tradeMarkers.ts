@@ -38,6 +38,7 @@ export const buildTradeMarkers = (
   const right = instrument.right as "CE" | "PE" | undefined;
   const strike = Number(instrument.strike);
   return trades.flatMap((trade) => {
+    if (!trade) return [];
     if (!showHistoricalMarkers && trade.is_open !== true) return [];
     if (
       !Number.isFinite(trade.timestamp) ||

@@ -2,8 +2,9 @@ import { applyDefaultView } from '../components/chartViewport'
 import { premiumPresetsFor as thresholdValuesFor, withSavedPremium } from '../../../shared/optionPremiumPresets'
 import { flashError } from '../services/notifications'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createChart, IChartApi, ISeriesApi, Time, LineStyle } from 'lightweight-charts'
-import { attachRectangle, type RectanglePrimitive } from '../indicators/rectanglePrimitive'
+import { createChart, IChartApi, ISeriesApi, Time } from 'lightweight-charts'
+import { LightweightChartTools, useLightweightTools } from '../components/analysis/LightweightChartTools'
+import { useLightweightStore } from '../components/analysis/useLightweightStore'
 import api, { FineDefinition, FlowStep, FineSearchResult, OHLCCandle } from '../services/api'
 import { loadMaxPriceMode, loadMaxPriceThresholdCE, loadMaxPriceThresholdPE, loadHistoricalDays } from '../components/SettingsModal'
 
@@ -37,33 +38,6 @@ function computeEMA(closes: number[], period: number): (number | null)[] {
   }
   return result
 }
-
-type DrawMode = 'none' | 'hline' | 'trendline' | 'fibretracement' | 'rect' | 'rrindicator'
-
-type Drawing =
-  | { type: 'hline'; ref: import('lightweight-charts').IPriceLine }
-  | { type: 'trendline' | 'fibretracement' | 'rrindicator'; refs: ISeriesApi<'Line'>[] }
-  | { type: 'rect'; ref: RectanglePrimitive }
-
-const FIB_LEVELS = [
-  { ratio: 0, color: '#e6edf3' },
-  { ratio: 0.25, color: '#34d399' },
-  { ratio: 0.5, color: '#60a5fa' },
-  { ratio: 0.75, color: '#fbbf24' },
-  { ratio: 1.0, color: '#e6edf3' },
-]
-
-const DRAW_LABEL: Partial<Record<DrawMode, string>> = {
-  hline: 'H-Line', trendline: 'Trend', fibretracement: 'Fib', rect: 'Rectangle', rrindicator: 'R:R',
-}
-
-const DRAW_ITEMS: { mode: DrawMode; label: string }[] = [
-  { mode: 'hline', label: '─ Horizontal Line' },
-  { mode: 'trendline', label: '↗ Trend Line' },
-  { mode: 'fibretracement', label: '◫ Fib Retracement' },
-  { mode: 'rect', label: '▭ Rectangle' },
-  { mode: 'rrindicator', label: '⚡ Risk:Reward' },
-]
 
 const btnStyle = (active = false): React.CSSProperties => ({
   padding: '4px 12px', fontSize: 12, borderRadius: 4,
@@ -231,31 +205,16 @@ function BuilderView({ definitions }: { definitions: FineDefinition[] }) {
   const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const markerSeriesRefs = useRef<ISeriesApi<'Line'>[]>([])
-  const [showEma, setShowEma] = useState(true)
+  // Drawings are saved per account and instrument, shared with the KLine charts and the other Pattern screens.
+  const tools = useLightweightTools(useLightweightStore({ symbol }))
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  const click = useRef({ drawing: false, hitsDrawing: tools.hitsDrawing })
+  click.current = { drawing: tools.state.mode !== 'none', hitsDrawing: tools.hitsDrawing }
+  const showEma = tools.showEma
 
-  const drawModeRef = useRef<DrawMode>('none')
-  const drawPtsRef = useRef<{ time: number; price: number }[]>([])
-  const drawingsRef = useRef<Drawing[]>([])
-  const ignoreNextClickRef = useRef(false)
-  const drawDropdownRef = useRef<HTMLDivElement>(null)
-  const [drawMode, setDrawMode] = useState<DrawMode>('none')
-  const [drawStep, setDrawStep] = useState(0)
-  const [drawingCount, setDrawingCount] = useState(0)
-  const [drawDropdownOpen, setDrawDropdownOpen] = useState(false)
 
-  useEffect(() => { drawModeRef.current = drawMode }, [drawMode])
   useEffect(() => { activeStepIdxRef.current = activeStepIdx }, [activeStepIdx])
-
-  useEffect(() => {
-    if (!drawDropdownOpen) return
-    const handler = (e: MouseEvent) => {
-      if (drawDropdownRef.current && !drawDropdownRef.current.contains(e.target as Node)) {
-        setDrawDropdownOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [drawDropdownOpen])
 
   const loadChart = useCallback(async () => {
     if (!symbol || !date) return
@@ -318,108 +277,22 @@ function BuilderView({ definitions }: { definitions: FineDefinition[] }) {
     seriesRef.current = series
     ema9Ref.current = e9
     ema21Ref.current = e21
+    const detachTools = attachTools.current(chart, series)
+    tools.setVolumeData(candles)
 
-    // Click handler for draw modes and transition bars
     chart.subscribeClick(param => {
       if (!param.point || !seriesRef.current) return
-      if (ignoreNextClickRef.current) { ignoreNextClickRef.current = false; return }
-      const price = seriesRef.current.coordinateToPrice(param.point.y)
-      if (price === null || !param.time) return
+      if (click.current.drawing || click.current.hitsDrawing(param.point)) return
+      if (!param.time || activeStepIdxRef.current === null) return
+      const idx = activeStepIdxRef.current
       const time = param.time as number
-      const mode = drawModeRef.current
-
-      if (mode === 'hline') {
-        const line = seriesRef.current.createPriceLine({
-          price, color: '#e6edf3', lineWidth: 1, lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true, title: price.toFixed(0),
-        })
-        drawingsRef.current.push({ type: 'hline', ref: line })
-        setDrawingCount(c => c + 1)
-        setDrawMode('none')
-      } else if (mode === 'trendline') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const s = chartRef.current!.addLineSeries({ color: '#ffa657', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-          s.setData([
-            { time: Math.min(p1.time, time) as Time, value: p1.time <= time ? p1.price : price },
-            { time: Math.max(p1.time, time) as Time, value: p1.time <= time ? price : p1.price },
-          ])
-          drawingsRef.current.push({ type: 'trendline', refs: [s] })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
+      setSteps(prev => {
+        const next = [...prev]
+        if (idx < next.length) {
+          next[idx] = { ...next[idx], transition_bar_time: time }
         }
-      } else if (mode === 'fibretracement') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const tStart = Math.min(p1.time, time) as Time
-          const tEnd = Math.max(p1.time, time) as Time
-          const pLow = Math.min(p1.price, price)
-          const range = Math.max(p1.price, price) - pLow
-          const fibRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of FIB_LEVELS) {
-            const lvlPrice = pLow + range * lvl.ratio
-            const ls = chartRef.current!.addLineSeries({ color: lvl.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvlPrice }, { time: tEnd, value: lvlPrice }])
-            fibRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'fibretracement', refs: fibRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'rect') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const ref = attachRectangle(seriesRef.current!, pts[0], { time, price })
-          drawingsRef.current.push({ type: 'rect', ref })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'rrindicator') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const riskPrice = pts[0].price
-          const entryPrice = price
-          const isBuy = riskPrice < entryPrice
-          const diff = Math.abs(entryPrice - riskPrice)
-          const tStart = Math.min(pts[0].time, time) as Time
-          const tEnd = Math.max(pts[0].time, time) as Time
-          const levels: { price: number; color: number[] }[] = [
-            { price: riskPrice, color: [248, 81, 73] },
-            { price: entryPrice, color: [230, 237, 243] },
-            { price: isBuy ? entryPrice + diff : entryPrice - diff, color: [63, 185, 80] },
-            { price: isBuy ? entryPrice + diff * 1.5 : entryPrice - diff * 1.5, color: [88, 166, 255] },
-            { price: isBuy ? entryPrice + diff * 2 : entryPrice - diff * 2, color: [188, 140, 255] },
-          ]
-          const rrRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of levels) {
-            const ls = chartRef.current!.addLineSeries({ color: `rgb(${lvl.color.join(',')})`, lineWidth: 3, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvl.price }, { time: tEnd, value: lvl.price }])
-            rrRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'rrindicator', refs: rrRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (activeStepIdxRef.current !== null) {
-        const idx = activeStepIdxRef.current
-        setSteps(prev => {
-          const next = [...prev]
-          if (idx < next.length) {
-            next[idx] = { ...next[idx], transition_bar_time: time }
-          }
-          return next
-        })
-      }
+        return next
+      })
     })
 
     const ro = new ResizeObserver(entries => {
@@ -428,38 +301,11 @@ function BuilderView({ definitions }: { definitions: FineDefinition[] }) {
     })
     ro.observe(chartContainerRef.current)
 
-    return () => { ro.disconnect(); chart.remove(); chartRef.current = null }
+    return () => { detachTools(); ro.disconnect(); chart.remove(); chartRef.current = null }
   }, [candles]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const enterDrawMode = useCallback((mode: DrawMode) => {
-    setDrawDropdownOpen(false)
-    setDrawMode(prev => prev === mode ? 'none' : mode)
-    drawPtsRef.current = []
-    setDrawStep(0)
-    ignoreNextClickRef.current = false
-  }, [])
-
-  const clearLastDrawing = useCallback(() => {
-    // First try to clear a drawing
-    const drawing = drawingsRef.current.pop()
-    if (drawing) {
-      switch (drawing.type) {
-        case 'hline':
-          try { seriesRef.current?.removePriceLine(drawing.ref) } catch { /* disposed */ }
-          break
-        case 'rect':
-          try { seriesRef.current?.detachPrimitive(drawing.ref) } catch { /* disposed */ }
-          break
-        default:
-          for (const s of drawing.refs) try { chartRef.current?.removeSeries(s) } catch { /* disposed */ }
-      }
-      setDrawingCount(c => c - 1)
-      setDrawMode('none')
-      drawPtsRef.current = []
-      setDrawStep(0)
-      return
-    }
-    // If no drawings, clear the last marker (transition_bar_time from the last step that has one)
+  // Removes the last transition marker (drawings have their own Clear in the tools).
+  const clearLastMarker = useCallback(() => {
     setSteps(prev => {
       const next = [...prev]
       for (let i = next.length - 1; i >= 0; i--) {
@@ -586,52 +432,17 @@ function BuilderView({ definitions }: { definitions: FineDefinition[] }) {
         {/* Chart - left 60% */}
         <div style={{ flex: 3, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: '#161b22', borderBottom: '1px solid #21262d', flexShrink: 0, flexWrap: 'wrap' }}>
-            <button onClick={() => setShowEma(v => !v)} style={btnStyle(showEma)}>EMA 9/21</button>
-            <div style={{ position: 'relative' }} ref={drawDropdownRef}>
-              <button
-                onClick={() => setDrawDropdownOpen(v => !v)}
-                style={btnStyle(drawMode !== 'none')}
-              >{DRAW_LABEL[drawMode] ?? 'Draw'} ▾</button>
-              {drawDropdownOpen && (
-                <div style={{
-                  position: 'absolute', top: '100%', left: 0, zIndex: 200,
-                  background: '#161b22', border: '1px solid #30363d',
-                  borderRadius: 4, minWidth: 160, marginTop: 2,
-                }}>
-                  {DRAW_ITEMS.map(({ mode: m, label }) => (
-                    <div
-                      key={m}
-                      onMouseDown={() => { if (m !== drawModeRef.current) ignoreNextClickRef.current = true }}
-                      onClick={() => enterDrawMode(m)}
-                      style={{
-                        padding: '5px 10px', cursor: 'pointer', fontSize: 11,
-                        color: drawMode === m ? '#f0883e' : '#e6edf3',
-                        background: drawMode === m ? '#2a1a0a' : 'transparent',
-                      }}
-                    >{label}</div>
-                  ))}
-                </div>
-              )}
-            </div>
-            {(drawingCount > 0 || steps.some(s => s.transition_bar_time)) && (
-              <button onClick={clearLastDrawing} style={btnStyle(false)}>Clear</button>
+            <LightweightChartTools tools={tools} />
+            {steps.some(s => s.transition_bar_time) && (
+              <button onClick={clearLastMarker} style={btnStyle(false)} title="Remove the last transition marker">Clear marker</button>
             )}
-            {drawMode !== 'none' && (
-              <span style={{ fontSize: 11, color: '#f0883e' }}>
-                {drawMode === 'hline' && 'Click to place'}
-                {drawMode === 'trendline' && (drawStep === 0 ? 'Click pt 1' : 'Click pt 2')}
-                {drawMode === 'fibretracement' && (drawStep === 0 ? 'Click start' : 'Click end')}
-                {drawMode === 'rect' && (drawStep === 0 ? 'Click first corner' : 'Click opposite corner')}
-                {drawMode === 'rrindicator' && (drawStep === 0 ? 'Click risk price' : 'Click entry price')}
-              </span>
-            )}
-            {activeStepIdx !== null && drawMode === 'none' && (
+            {activeStepIdx !== null && tools.state.mode === 'none' && (
               <span style={{ fontSize: 11, color: '#3fb950' }}>
                 ⊕ Click chart to set transition bar for: {steps[activeStepIdx]?.name}
               </span>
             )}
           </div>
-          <div ref={chartContainerRef} style={{ flex: 1, minHeight: 0, cursor: (drawMode !== 'none' || activeStepIdx !== null) ? 'crosshair' : 'default' }} />
+          <div ref={chartContainerRef} style={{ flex: 1, minHeight: 0, cursor: (tools.state.mode !== 'none' || activeStepIdx !== null) ? 'crosshair' : 'default' }} />
         </div>
 
         {/* Steps panel - right 40% */}
@@ -726,6 +537,8 @@ function OptionsBuilderView({ definitions }: { definitions: FineDefinition[] }) 
   const [peCandles, setPeCandles] = useState<OHLCCandle[]>([])
   const [ceStrike, setCeStrike] = useState<number | null>(null)
   const [peStrike, setPeStrike] = useState<number | null>(null)
+  // The contracts' expiry (drawings are saved against the full contract).
+  const [optionsExpiry, setOptionsExpiry] = useState<string | undefined>(undefined)
 
   const [underlyingSteps, setUnderlyingSteps] = useState<(FlowStep & { color: string })[]>([])
   const [ceSteps, setCeSteps] = useState<(FlowStep & { color: string })[]>([])
@@ -796,6 +609,7 @@ function OptionsBuilderView({ definitions }: { definitions: FineDefinition[] }) 
           peS = atm - otmOffset * interval
         }
 
+        try { setOptionsExpiry((await api.getExpiry(symbol, date)).expiry) } catch { setOptionsExpiry(undefined) }
         setCeStrike(ceS)
         setPeStrike(peS)
 
@@ -948,6 +762,10 @@ function OptionsBuilderView({ definitions }: { definitions: FineDefinition[] }) 
             steps={steps}
             activeStepIdx={stepIdx}
             onStepTransitionChange={(idx, time) => handleStepTransitionChange(key, idx, time)}
+            symbol={symbol}
+            right={key === 'underlying' ? undefined : key}
+            strike={key === 'CE' ? ceStrike : key === 'PE' ? peStrike : undefined}
+            expiry={key === 'underlying' ? undefined : optionsExpiry}
           />
         </div>
       </div>
@@ -1165,9 +983,11 @@ function OptionsBuilderView({ definitions }: { definitions: FineDefinition[] }) 
 // ── Options Chart (full-featured for Options Builder) ─────────────────────────
 
 function OptionsChart({
-  candles, steps, activeStepIdx, onStepTransitionChange,
+  candles, steps, activeStepIdx, onStepTransitionChange, symbol, right, strike, expiry,
 }: {
   candles: OHLCCandle[]; steps: FlowStep[]
+  /** The contract the chart shows: drawings are saved against it (not saved until its expiry is known). */
+  symbol: string; right?: 'CE' | 'PE'; strike?: number | null; expiry?: string
   activeStepIdx: number | null
   onStepTransitionChange: (stepIdx: number, time: number) => void
 }) {
@@ -1176,34 +996,21 @@ function OptionsChart({
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
   const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
-  const [showEma, setShowEma] = useState(true)
+  // Drawings are saved per account and instrument, shared with the KLine charts and the other Pattern screens.
+  const store = useLightweightStore({ symbol, right, strike: strike ?? undefined, expiry })
+  // A contract chart keeps its drawings on the chart only until its expiry is known (otherwise they would be saved against the underlying).
+  const tools = useLightweightTools(right && !expiry ? null : store)
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  const click = useRef({ drawing: false, hitsDrawing: tools.hitsDrawing })
+  click.current = { drawing: tools.state.mode !== 'none', hitsDrawing: tools.hitsDrawing }
+  const showEma = tools.showEma
 
-  const drawModeRef = useRef<DrawMode>('none')
-  const drawPtsRef = useRef<{ time: number; price: number }[]>([])
-  const drawingsRef = useRef<Drawing[]>([])
-  const ignoreNextClickRef = useRef(false)
-  const drawDropdownRef = useRef<HTMLDivElement>(null)
   const activeStepIdxRef = useRef<number | null>(null)
   const onStepTransitionChangeRef = useRef(onStepTransitionChange)
-  const [drawMode, setDrawMode] = useState<DrawMode>('none')
-  const [drawStep, setDrawStep] = useState(0)
-  const [drawingCount, setDrawingCount] = useState(0)
-  const [drawDropdownOpen, setDrawDropdownOpen] = useState(false)
 
-  useEffect(() => { drawModeRef.current = drawMode }, [drawMode])
   useEffect(() => { activeStepIdxRef.current = activeStepIdx }, [activeStepIdx])
   useEffect(() => { onStepTransitionChangeRef.current = onStepTransitionChange }, [onStepTransitionChange])
-
-  useEffect(() => {
-    if (!drawDropdownOpen) return
-    const handler = (e: MouseEvent) => {
-      if (drawDropdownRef.current && !drawDropdownRef.current.contains(e.target as Node)) {
-        setDrawDropdownOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [drawDropdownOpen])
 
   useEffect(() => {
     if (!containerRef.current || candles.length === 0) return
@@ -1242,100 +1049,14 @@ function OptionsChart({
     seriesRef.current = series
     ema9Ref.current = e9
     ema21Ref.current = e21
+    const detachTools = attachTools.current(chart, series)
+    tools.setVolumeData(candles)
 
     chart.subscribeClick(param => {
       if (!param.point || !seriesRef.current) return
-      if (ignoreNextClickRef.current) { ignoreNextClickRef.current = false; return }
-      const price = seriesRef.current.coordinateToPrice(param.point.y)
-      if (price === null || !param.time) return
-      const time = param.time as number
-      const mode = drawModeRef.current
-
-      if (mode === 'hline') {
-        const line = seriesRef.current.createPriceLine({
-          price, color: '#e6edf3', lineWidth: 1, lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true, title: price.toFixed(0),
-        })
-        drawingsRef.current.push({ type: 'hline', ref: line })
-        setDrawingCount(c => c + 1)
-        setDrawMode('none')
-      } else if (mode === 'trendline') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const s = chartRef.current!.addLineSeries({ color: '#ffa657', lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-          s.setData([
-            { time: Math.min(p1.time, time) as Time, value: p1.time <= time ? p1.price : price },
-            { time: Math.max(p1.time, time) as Time, value: p1.time <= time ? price : p1.price },
-          ])
-          drawingsRef.current.push({ type: 'trendline', refs: [s] })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'fibretracement') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const p1 = pts[0]
-          const tStart = Math.min(p1.time, time) as Time
-          const tEnd = Math.max(p1.time, time) as Time
-          const pLow = Math.min(p1.price, price)
-          const range = Math.max(p1.price, price) - pLow
-          const fibRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of FIB_LEVELS) {
-            const lvlPrice = pLow + range * lvl.ratio
-            const ls = chartRef.current!.addLineSeries({ color: lvl.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvlPrice }, { time: tEnd, value: lvlPrice }])
-            fibRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'fibretracement', refs: fibRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'rect') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const ref = attachRectangle(seriesRef.current!, pts[0], { time, price })
-          drawingsRef.current.push({ type: 'rect', ref })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (mode === 'rrindicator') {
-        const pts = drawPtsRef.current
-        if (pts.length === 0) {
-          drawPtsRef.current = [{ time, price }]; setDrawStep(1)
-        } else {
-          const riskPrice = pts[0].price
-          const entryPrice = price
-          const isBuy = riskPrice < entryPrice
-          const diff = Math.abs(entryPrice - riskPrice)
-          const tStart = Math.min(pts[0].time, time) as Time
-          const tEnd = Math.max(pts[0].time, time) as Time
-          const levels: { price: number; color: number[] }[] = [
-            { price: riskPrice, color: [248, 81, 73] },
-            { price: entryPrice, color: [230, 237, 243] },
-            { price: isBuy ? entryPrice + diff : entryPrice - diff, color: [63, 185, 80] },
-            { price: isBuy ? entryPrice + diff * 1.5 : entryPrice - diff * 1.5, color: [88, 166, 255] },
-            { price: isBuy ? entryPrice + diff * 2 : entryPrice - diff * 2, color: [188, 140, 255] },
-          ]
-          const rrRefs: ISeriesApi<'Line'>[] = []
-          for (const lvl of levels) {
-            const ls = chartRef.current!.addLineSeries({ color: `rgb(${lvl.color.join(',')})`, lineWidth: 3, priceLineVisible: false, lastValueVisible: false })
-            ls.setData([{ time: tStart, value: lvl.price }, { time: tEnd, value: lvl.price }])
-            rrRefs.push(ls)
-          }
-          drawingsRef.current.push({ type: 'rrindicator', refs: rrRefs })
-          setDrawingCount(c => c + 1)
-          drawPtsRef.current = []; setDrawStep(0); setDrawMode('none')
-        }
-      } else if (activeStepIdxRef.current !== null) {
-        onStepTransitionChangeRef.current(activeStepIdxRef.current, time)
-      }
+      if (click.current.drawing || click.current.hitsDrawing(param.point)) return
+      if (!param.time || activeStepIdxRef.current === null) return
+      onStepTransitionChangeRef.current(activeStepIdxRef.current, param.time as number)
     })
 
     const ro = new ResizeObserver(entries => {
@@ -1344,7 +1065,7 @@ function OptionsChart({
     })
     ro.observe(containerRef.current)
 
-    return () => { ro.disconnect(); chart.remove(); chartRef.current = null }
+    return () => { detachTools(); ro.disconnect(); chart.remove(); chartRef.current = null }
   }, [candles]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // EMA visibility toggle
@@ -1377,94 +1098,44 @@ function OptionsChart({
     }
   }, [steps])
 
-  const enterDrawMode = useCallback((mode: DrawMode) => {
-    setDrawDropdownOpen(false)
-    setDrawMode(prev => prev === mode ? 'none' : mode)
-    drawPtsRef.current = []
-    setDrawStep(0)
-    ignoreNextClickRef.current = false
-  }, [])
-
-  const clearLastDrawing = useCallback(() => {
-    // First try to clear a drawing
-    const drawing = drawingsRef.current.pop()
-    if (drawing) {
-      switch (drawing.type) {
-        case 'hline':
-          try { seriesRef.current?.removePriceLine(drawing.ref) } catch { /* disposed */ }
-          break
-        case 'rect':
-          try { seriesRef.current?.detachPrimitive(drawing.ref) } catch { /* disposed */ }
-          break
-        default:
-          for (const s of drawing.refs) try { chartRef.current?.removeSeries(s) } catch { /* disposed */ }
-      }
-      setDrawingCount(c => c - 1)
-      setDrawMode('none')
-      drawPtsRef.current = []
-      setDrawStep(0)
-      return
-    }
-    // If no drawings, clear the last marker (transition_bar_time from the last step that has one)
+  // Removes the last transition marker (drawings have their own Clear in the tools).
+  const clearLastMarker = useCallback(() => {
     onStepTransitionChangeRef.current(-1, 0) // signal to clear last marker
   }, [])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 6px', background: '#161b22', borderBottom: '1px solid #21262d', flexShrink: 0, flexWrap: 'wrap' }}>
-        <button onClick={() => setShowEma(v => !v)} style={{ ...btnStyle(showEma), fontSize: 10, padding: '2px 6px' }}>EMA</button>
-        <div style={{ position: 'relative' }} ref={drawDropdownRef}>
-          <button
-            onClick={() => setDrawDropdownOpen(v => !v)}
-            style={{ ...btnStyle(drawMode !== 'none'), fontSize: 10, padding: '2px 6px' }}
-          >{DRAW_LABEL[drawMode] ?? 'Draw'} ▾</button>
-          {drawDropdownOpen && (
-            <div style={{
-              position: 'absolute', top: '100%', left: 0, zIndex: 200,
-              background: '#161b22', border: '1px solid #30363d',
-              borderRadius: 4, minWidth: 140, marginTop: 2,
-            }}>
-              {DRAW_ITEMS.map(({ mode: m, label }) => (
-                <div
-                  key={m}
-                  onMouseDown={() => { if (m !== drawModeRef.current) ignoreNextClickRef.current = true }}
-                  onClick={() => enterDrawMode(m)}
-                  style={{
-                    padding: '4px 8px', cursor: 'pointer', fontSize: 10,
-                    color: drawMode === m ? '#f0883e' : '#e6edf3',
-                    background: drawMode === m ? '#2a1a0a' : 'transparent',
-                  }}
-                >{label}</div>
-              ))}
-            </div>
-          )}
-        </div>
-        {(drawingCount > 0 || steps.some(s => s.transition_bar_time)) && (
-          <button onClick={clearLastDrawing} style={{ ...btnStyle(false), fontSize: 10, padding: '2px 6px' }}>Clear</button>
+        <LightweightChartTools tools={tools} />
+        {steps.some(s => s.transition_bar_time) && (
+          <button onClick={clearLastMarker} style={{ ...btnStyle(false), fontSize: 10, padding: '2px 6px' }} title="Remove the last transition marker">Clear marker</button>
         )}
-        {drawMode !== 'none' && (
-          <span style={{ fontSize: 9, color: '#f0883e' }}>
-            {drawMode === 'hline' && 'Click to place'}
-            {drawMode === 'trendline' && (drawStep === 0 ? 'Pt 1' : 'Pt 2')}
-            {drawMode === 'fibretracement' && (drawStep === 0 ? 'Start' : 'End')}
-            {drawMode === 'rect' && (drawStep === 0 ? 'First corner' : 'Opposite corner')}
-            {drawMode === 'rrindicator' && (drawStep === 0 ? 'Risk' : 'Entry')}
-          </span>
-        )}
-        {activeStepIdx !== null && drawMode === 'none' && (
+        {activeStepIdx !== null && tools.state.mode === 'none' && (
           <span style={{ fontSize: 9, color: '#3fb950' }}>⊕ Click to set transition</span>
         )}
       </div>
-      <div ref={containerRef} style={{ flex: 1, minHeight: 0, cursor: (drawMode !== 'none' || activeStepIdx !== null) ? 'crosshair' : 'default' }} />
+      <div ref={containerRef} style={{ flex: 1, minHeight: 0, cursor: (tools.state.mode !== 'none' || activeStepIdx !== null) ? 'crosshair' : 'default' }} />
     </div>
   )
 }
 
 // ── Search Result Chart ──────────────────────────────────────────────────────
 
-function ResultChart({ candles, steps }: { candles: OHLCCandle[]; steps: FlowStep[] }) {
+function ResultChart({ candles, steps, symbol, right, strike, expiry }: {
+  candles: OHLCCandle[]; steps: FlowStep[]
+  /** The instrument shown: drawings are saved against it (an options result keeps them on screen only until its contract is known). */
+  symbol: string; right?: 'CE' | 'PE'; strike?: number; expiry?: string
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
+  const store = useLightweightStore({ symbol, right, strike, expiry })
+  const tools = useLightweightTools(right && !(strike && expiry) ? null : store)
+  const attachTools = useRef(tools.attach)
+  attachTools.current = tools.attach
+  const toolsRef = useRef(tools)
+  toolsRef.current = tools
+  const ema9Ref = useRef<ISeriesApi<'Line'> | null>(null)
+  const ema21Ref = useRef<ISeriesApi<'Line'> | null>(null)
 
   useEffect(() => {
     if (!containerRef.current || candles.length === 0) return
@@ -1518,6 +1189,12 @@ function ResultChart({ candles, steps }: { candles: OHLCCandle[]; steps: FlowSte
 
     applyDefaultView(chart, candles.map(c => c.time), '', 3)
     chartRef.current = chart
+    ema9Ref.current = e9
+    ema21Ref.current = e21
+    e9.applyOptions({ visible: toolsRef.current.showEma })
+    e21.applyOptions({ visible: toolsRef.current.showEma })
+    const detachTools = attachTools.current(chart, series)
+    tools.setVolumeData(candles)
 
     const ro = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect
@@ -1525,10 +1202,22 @@ function ResultChart({ candles, steps }: { candles: OHLCCandle[]; steps: FlowSte
     })
     ro.observe(containerRef.current)
 
-    return () => { ro.disconnect(); chart.remove(); chartRef.current = null }
-  }, [candles, steps])
+    return () => { detachTools(); ro.disconnect(); chart.remove(); chartRef.current = null; ema9Ref.current = null; ema21Ref.current = null }
+  }, [candles, steps]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={containerRef} style={{ height: '100%', minHeight: 0 }} />
+  useEffect(() => {
+    ema9Ref.current?.applyOptions({ visible: tools.showEma })
+    ema21Ref.current?.applyOptions({ visible: tools.showEma })
+  }, [tools.showEma])
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 6px', background: '#161b22', borderBottom: '1px solid #21262d', flexShrink: 0, flexWrap: 'wrap' }}>
+        <LightweightChartTools tools={tools} />
+      </div>
+      <div ref={containerRef} style={{ flex: 1, minHeight: 0, cursor: tools.state.mode !== 'none' ? 'crosshair' : 'default' }} />
+    </div>
+  )
 }
 
 // ── Search Sub-tab ───────────────────────────────────────────────────────────
@@ -1541,6 +1230,8 @@ function SearchView({ definitions }: {
   const [searching, setSearching] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
   const [resultCandles, setResultCandles] = useState<OHLCCandle[]>([])
+  // The ATM contract an options result is drawn on (its drawings are saved against it).
+  const [resultContract, setResultContract] = useState<{ strike: number; expiry: string } | null>(null)
   const [loadingChart, setLoadingChart] = useState(false)
 
   const [addDefId, setAddDefId] = useState('')
@@ -1580,6 +1271,7 @@ function SearchView({ definitions }: {
     setSearching(true)
     setSelectedIdx(null)
     setResultCandles([])
+    setResultContract(null)
     try {
       const res = await api.fineStructureSearch({
         query_steps: querySteps,
@@ -1610,15 +1302,21 @@ function SearchView({ definitions }: {
           const atm = Math.round(firstPrice / strikeInterval) * strikeInterval
           // Use ATM strike for the options chart
           const optRes = await api.fineStructureGetOptionsOHLC(r.flow.symbol, r.flow.date, atm, undefined, r.flow.right, interval, loadHistoricalDays())
+          let expiry: string | null = null
+          try { expiry = (await api.getExpiry(r.flow.symbol, r.flow.date)).expiry } catch { /* the chart then keeps its drawings on screen only */ }
+          setResultContract(expiry ? { strike: atm, expiry } : null)
           setResultCandles(optRes.candles)
         } else {
+          setResultContract(null)
           setResultCandles([])
         }
       } else {
         const res = await api.fineStructureGetOHLC(r.flow.symbol, r.flow.date, interval, loadHistoricalDays())
+        setResultContract(null)
         setResultCandles(res.candles)
       }
     } catch {
+      setResultContract(null)
       setResultCandles([])
     } finally {
       setLoadingChart(false)
@@ -1761,7 +1459,7 @@ function SearchView({ definitions }: {
                   <span style={{ fontSize: 12, color: '#484f58' }}>Loading chart...</span>
                 </div>
               ) : (
-                <ResultChart candles={resultCandles} steps={selected.flow.steps} />
+                <ResultChart candles={resultCandles} steps={selected.flow.steps} symbol={selected.flow.symbol} right={selected.flow.instrument_type === 'options' && selected.flow.right ? (selected.flow.right as 'CE' | 'PE') : undefined} strike={resultContract?.strike} expiry={resultContract?.expiry} />
               )}
             </div>
 

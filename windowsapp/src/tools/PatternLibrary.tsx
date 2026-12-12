@@ -13,6 +13,8 @@ import type { PracticeLaunch } from './practice/launch'
 import type { TradedHost } from '../../../shared/traded/ui/host'
 import type { DiveChartProps } from '../../../shared/deepdive/ui/host'
 import { IntervalBridge } from './IntervalBridge'
+import { ChartLayoutSwitch } from '../../../shared/deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../../shared/deepdive/ui/useChartLayout'
 import type { PatternAnnotation, PatternChartMeta } from '../../../shared/analysis/api'
 import { cleanTopPatterns } from '../../../shared/analysis/patternMarkers'
 import '../../../shared/analysis/kline/desktopAnalysis.css'
@@ -26,6 +28,8 @@ interface Props {
   /** A practice run whose review should open now (the workspace's Review button after Stop). */
   practiceReviewId?: string | null
   onPracticeReviewOpened?: () => void
+  practiceDrill?: { category: string; strategy: string } | null
+  onPracticeDrillUsed?: () => void
 }
 interface Loaded { symbol: string; date: string; instrumentType: 'equity' | 'options'; strikes: { ce: number; pe: number } | null; expiry: string | null }
 
@@ -36,14 +40,14 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * note an R:R per pattern, add or remove strike panes, draw on the charts, save per day and browse the saved charts.
  * Built on the Analysis KLine chart (it already draws the saved markers and can pick a point).
  */
-export default function PatternLibrary({ baseUrl, token, onUnauthorized, active, onStartPractice, practiceReviewId = null, onPracticeReviewOpened }: Props) {
+export default function PatternLibrary({ baseUrl, token, onUnauthorized, active, onStartPractice, practiceReviewId = null, onPracticeReviewOpened, practiceDrill = null, onPracticeDrillUsed }: Props) {
   const { client, environment, settings } = usePatternsRuntime(baseUrl, token, onUnauthorized, active)
   // The Deep Dive puts its own header controls in this row (a portal into the slot below), so the charts get the height.
   const [deepDiveSlot, setDeepDiveSlot] = useState<HTMLElement | null>(null)
   const deepDiveHost = useDesktopDeepDiveHost(client, settings, deepDiveSlot)
 
-  const [view, setView] = useState<'create' | 'view' | 'deepdive' | 'compare' | 'traded' | 'practice'>(practiceReviewId ? 'practice' : 'create')
-  useEffect(() => { if (practiceReviewId) setView('practice') }, [practiceReviewId])
+  const [view, setView] = useState<'create' | 'view' | 'deepdive' | 'compare' | 'traded' | 'practice'>(practiceReviewId || practiceDrill ? 'practice' : 'create')
+  useEffect(() => { if (practiceReviewId || practiceDrill) setView('practice') }, [practiceReviewId, practiceDrill])
   const [symbol, setSymbol] = useState('NIFTY')
   const [date, setDate] = useState(() => defaultPatternDate())
   const [instrumentType, setInstrumentType] = useState<'equity' | 'options'>('equity')
@@ -71,6 +75,7 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
   const [addRight, setAddRight] = useState<'CE' | 'PE'>('CE')
   const [addStrike, setAddStrike] = useState('')
   const [maximizedPane, setMaximizedPane] = useState<number | null>(null)
+  const [layout, setLayout] = usePatternChartLayout('side')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirmBulk, setConfirmBulk] = useState(false)
 
@@ -139,7 +144,7 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
   }), [client, settings.historicalDays, openSaved])
 
   const noPractice = useCallback(async () => { throw new Error('Practice can only start from the desktop workspace.') }, [])
-  const practiceHost = useDesktopPracticeHost(client, settings, onStartPractice ?? noPractice, { sessionId: practiceReviewId, onOpened: onPracticeReviewOpened ?? (() => undefined) })
+  const practiceHost = useDesktopPracticeHost(client, settings, onStartPractice ?? noPractice, { sessionId: practiceReviewId, onOpened: onPracticeReviewOpened ?? (() => undefined) }, { drill: practiceDrill, onUsed: onPracticeDrillUsed ?? (() => undefined) })
 
   // No marker is selected to begin with; clicking the selected one again puts it down. With none, a chart click marks nothing.
   const tool = TOOL_OPTIONS.find(t => t.key === toolKey)
@@ -265,9 +270,10 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
             <button onClick={() => setAnnotations(a => a.slice(0, -1))} disabled={!annotations.length}>Undo</button>
             <button onClick={() => setAnnotations([])} disabled={!annotations.length}>Clear marks</button>
             <span className="pl-muted">{tool ? '' : 'no marker selected · '}{annotations.length} marks · candle {interval}m (set on a chart)</span>
+            {panes.length > 1 && <ChartLayoutSwitch layout={layout} onChange={setLayout} />}
             <button className="pl-save" onClick={() => void save()}>{chartId ? 'Update' : 'Save'}</button>
           </div>
-          <div className="pl-charts" style={{ gridTemplateColumns: maximizedPane == null ? `repeat(${panes.length}, minmax(0, 1fr))` : '1fr' }}>
+          <div className="pl-charts" data-layout={layout} style={{ gridTemplateColumns: maximizedPane == null && layout === 'side' ? `repeat(${panes.length}, minmax(0, 1fr))` : '1fr' }}>
             {panes.map(pane => <div className="pl-pane" key={`${loaded.symbol}-${loaded.date}-${pane.key}-${pane.strike ?? ''}`} hidden={maximizedPane != null && maximizedPane !== pane.id}>
               {pane.id != null && <div className="pl-pane-tools">
                 <button onClick={() => setMaximizedPane(prev => prev === pane.id ? null : pane.id)} title="Maximize or restore">{maximizedPane === pane.id ? '⤡' : '⤢'}</button>
@@ -276,7 +282,7 @@ export default function PatternLibrary({ baseUrl, token, onUnauthorized, active,
               <DesktopAnalysisChart
                 symbol={loaded.symbol} date={loaded.date} title={`${pane.title} · ${marks(pane.instrument)} marks`}
                 strike={pane.strike} right={pane.right} expiry={pane.right ? loaded.expiry ?? undefined : undefined}
-                historicalDays={settings.historicalDays}
+                historicalDays={settings.historicalDays} dayWeek
                 annotations={annotations.filter(a => a.instrument === pane.instrument)} activeStrategy={effectiveStrategy || null} activeCategory={effectiveCategory || null}
                 topPatterns={topPatterns} riskRewardRatios={riskReward}
                 pickMode={tool?.instrument === pane.instrument} onPick={pick} pickHint={`${tool?.label ?? ''} — click a candle (click the same candle again to remove)`}

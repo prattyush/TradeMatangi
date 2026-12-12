@@ -1,7 +1,7 @@
 """
 Session cleanup service — cascade delete all data for a session.
 
-Deletes records from: Trades, Orders, Strategies, TradeLabels, BehaviorMarks, VideoLinks, WhatIfScenarios, EventSnapshots,
+Deletes records from: Trades, Orders, Strategies, TradeLabels, BehaviorMarks, VideoLinks, WhatIfScenarios, StopLossLog, TradeReviewLinks (trade themes), EventSnapshots,
 AICommands, AIDecisionLog, and the Sessions record itself.
 Also resets the wallet entry for the given user+date.
 """
@@ -106,6 +106,25 @@ def delete_session_cascade(session_id: str, user_id: str, date: str, reset_walle
     # what-ifs go; they never changed the session's trades.
     try:
         _batch_delete_composite_key("WhatIfScenarios", "session_id", "scenario_id", session_id)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ResourceNotFoundException":
+            raise
+
+    # StopLossLog (Phase 28 S39: PK session_id, SK event_id), lazily created by sl_log_service. It is the history of this session's
+    # stoploss changes, so it goes with the session; queued events are drained first so a late write cannot re-create rows.
+    try:
+        from app.services import sl_log_service
+        sl_log_service.flush(2.0)
+        _batch_delete_composite_key("StopLossLog", "session_id", "event_id", session_id)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ResourceNotFoundException":
+            raise
+
+    # TradeReviewLinks (Phase 28): the themes put on this session's trades. A day-level theme belongs to the day card, not to the session, and stays
+    # (like a day's Notes). The table is created lazily, so a missing table means there is nothing to delete.
+    try:
+        from app.services.review_theme_service import delete_session_links
+        delete_session_links(user_id, session_id, date)
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ResourceNotFoundException":
             raise

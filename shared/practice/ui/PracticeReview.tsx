@@ -7,6 +7,8 @@ import { captureSentence, deltaText, negativeVerdict, pctText, pointsText, tripM
 import type { PracticeReview as Review, ReviewSetup, ReviewTrade } from '../types'
 import { usePracticeHost } from './host'
 import '../../traded/ui/traded.css'
+import { ChartLayoutSwitch } from '../../deepdive/ui/ChartLayoutSwitch'
+import { usePatternChartLayout } from '../../deepdive/ui/useChartLayout'
 
 const clockOf = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16)
 
@@ -36,9 +38,9 @@ export default function PracticeReview({ sessionId, onBack }: { sessionId: strin
     {review?.negative && <NegativeReview review={review} />}
     {review && !review.negative && <>
       {review.setups.length > 1 && <div className="pl-bar" role="tablist" aria-label="Recorded setups of this day">
-        {review.setups.map((s, i) => <button key={s.side} role="tab" aria-selected={i === side} className={i === side ? 'pl-primary' : ''} onClick={() => setSide(i)}>{sideLabel(s.side)} setup</button>)}
+        {review.setups.map((s, i) => <button key={`${s.side}-${s.setup_no ?? 1}`} role="tab" aria-selected={i === side} className={i === side ? 'pl-primary' : ''} onClick={() => setSide(i)}>{sideLabel(s.side)} setup{(s.setup_no ?? 1) > 1 ? ` ${s.setup_no}` : ''}</button>)}
       </div>}
-      {setup && <SetupReview key={setup.side} review={review} setup={setup} />}
+      {setup && <SetupReview key={`${setup.side}-${setup.setup_no ?? 1}`} review={review} setup={setup} />}
       {review.other_trades.length > 0 && <>
         <h4>Trades that matched no recorded setup</h4>
         <p className="pl-muted">These went the other way from what you recorded for the day, so there is nothing to compare them with.</p>
@@ -58,9 +60,10 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
   const strike = (right === 'CE' ? setup.strike_ce : setup.strike_pe) ?? setup.trades.find(t => t.right === right)?.strike ?? null
   const expiry = setup.theoretical.find(t => t.instrument === right)?.expiry ?? setup.trades.find(t => t.right === right)?.expiry ?? undefined
   const { maximized, toggle } = useMaximizedChart<'underlying' | 'option'>('practice-review', strike ? ['underlying', 'option'] : ['underlying'])
+  const [layout, setLayout] = usePatternChartLayout('side')
 
   const marks = useMemo(() => {
-    const mine = setup.trades.flatMap((trade, i) => tripMarks(trade, ref, setup.interval_minutes, `${setup.side}${i}`))
+    const mine = setup.trades.flatMap((trade, i) => tripMarks(trade, ref, setup.interval_minutes, `${setup.side}${setup.setup_no ?? 1}-${i}`))
     const on = (instrument: string) => [...setup.annotations.filter(a => a.instrument === instrument), ...mine.filter(m => m.instrument === instrument)]
     return { underlying: on('underlying'), option: on(right) }
   }, [setup, right]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,7 +73,7 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
 
   return <div className="pr-setup">
     <div className="pr-recorded">
-      <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)} setup</span>
+      <span className={`dd-side-tag ${setup.side}`}>{sideLabel(setup.side)} setup{(setup.setup_no ?? 1) > 1 ? ` ${setup.setup_no}` : ''}</span>
       {graded && <span className={setup.outcome === 'failed' ? 'dd-bad' : 'dd-ok'}>{graded}</span>}
       <span>You recorded: entry <strong>{setup.recorded.entry?.clock ?? '—'}</strong> · exit <strong>{setup.recorded.exit?.clock ?? '—'}</strong></span>
       <span className="pl-muted">candle {setup.interval_minutes} min, IST</span>
@@ -89,7 +92,8 @@ function SetupReview({ review, setup }: { review: Review; setup: ReviewSetup }) 
     <h4>Your trades</h4>
     {setup.trades.length === 0 ? <p className="pl-muted">You placed no {sideLabel(setup.side)}-side trade on this day.</p> : <TradeTable trades={setup.trades} />}
     <p className="pl-muted td-legend" title="Gold ⚑ marks are the orders you placed. The other marks are the ones you recorded in the Deep Dive.">⚑ gold = your orders · other marks = what you recorded</p>
-    <div className="td-charts" ref={area}>
+    {strike && <div className="td-layout-row"><ChartLayoutSwitch layout={layout} onChange={setLayout} /></div>}
+    <div className="td-charts" ref={area} data-layout={layout}>
       <ChartFrame className="td-chartbox" label={review.symbol} isMaximized={maximized === 'underlying'} isHidden={maximized === 'option'} onToggle={() => toggle('underlying')}>
         <Chart {...chartProps} title={`${review.symbol} · ${formatDay(review.date)}`} annotations={marks.underlying} />
       </ChartFrame>

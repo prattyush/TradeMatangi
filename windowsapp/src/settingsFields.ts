@@ -9,6 +9,8 @@ export interface SettingsField {
   options?: readonly string[]
   /** A longer explanation, shown as a tooltip on the setting (not as text under it). */
   help?: string
+  /** The card this setting sits in on its Settings tab (set from `FIELD_GROUPS`). */
+  group?: string
 }
 const number = (
   key: string,
@@ -29,12 +31,16 @@ const toggle = (key: string, label: string, help?: string): SettingsField => ({
   type: 'boolean',
   ...(help ? { help } : {})
 })
-export const sharedSettingsSections: Record<string, SettingsField[]> = {
+const rawSections: Record<string, SettingsField[]> = {
   General: [
     select('desktop_pnl_display_mode', 'P&L display', ['currency', 'percent', 'milestones']),
     number('pnl_max_win_pct', 'Milestones: max win (% of capital)', 1, 100, 0.5),
     toggle('show_bar_pnl_label', 'Show position P&L above the bar'),
     number('historical_days', 'Historical days', 1, 5),
+    {
+      ...select('history_tools_on_trading_charts', 'History tools on trading charts', ['off', 'sim', 'all']),
+      help: 'A Day / Week history view and scroll-back on the trading charts. off: trading charts stay as they are (the fail-safe for real trading). sim: Replay, Stepwise and Paper sessions only. all: every session including Real. Analysis, Patterns and Browse are not affected.'
+    },
     select('trading_roc_ratio_mode', 'Indicator ratio display', [
       'normalized',
       'raw'
@@ -121,6 +127,7 @@ export const sharedSettingsSections: Record<string, SettingsField[]> = {
   ],
   Analytics: [
     toggle('auto_start_event_snapshots', 'Automatically start event snapshots'),
+    toggle('auto_start_recording', 'Start screen recording when a session starts', 'The screen-share picker opens when you press Start so you can choose what to record; recording stops by itself shortly after the session ends. The picker is answered each time.'),
     select('analysis_price_source', 'Trade analysis price source', [
       'options',
       'underlying'
@@ -163,6 +170,44 @@ export const sharedSettingsSections: Record<string, SettingsField[]> = {
     }
   ]
 }
+/** Card title per setting key; a tab's cards appear in the order their first field appears. */
+const FIELD_GROUPS: Record<string, string> = {
+  desktop_pnl_display_mode: 'P&L and indicators', pnl_max_win_pct: 'P&L and indicators', show_bar_pnl_label: 'P&L and indicators',
+  trading_roc_ratio_mode: 'P&L and indicators',
+  historical_days: 'Sessions', history_tools_on_trading_charts: 'Sessions', override_session_enabled: 'Sessions',
+  max_price_mode: 'Option selection', max_price_threshold_ce: 'Option selection', max_price_threshold_pe: 'Option selection',
+  kotak_automated_protection_enabled: 'Broker protection',
+  desktop_order_size_mode: 'Order sizing',
+  default_sl_pct: 'Stoploss and targets', target_deviation_pct: 'Stoploss and targets', stoploss_limit_gap_pct: 'Stoploss and targets',
+  entry_auto_sl_delay_sec: 'Stoploss and targets', context_menu_sl_mode: 'Stoploss and targets', merge_exit_orders_on_consolidate: 'Stoploss and targets',
+  brokerage_per_order: 'Costs',
+  next_expiry_on_expiry_day: 'Expiry',
+  candle_alert_enabled: 'Candle-close alert', candle_alert_interval_min: 'Candle-close alert', candle_alert_seconds_before: 'Candle-close alert',
+  auto_start_event_snapshots: 'Snapshots and recording', auto_start_recording: 'Snapshots and recording',
+  analysis_price_source: 'Analysis', analysis_label_view: 'Analysis', experimental_patterns_enabled: 'Analysis',
+  strategy_interval_secs: 'AutoStop and strategies', autostop_trigger_type: 'AutoStop and strategies', autostop_deviation_pct: 'AutoStop and strategies',
+  breakeven_mode: 'AutoStop and strategies', target_profit_buffer_ticks: 'AutoStop and strategies', aggr_sl_only_in_profit: 'AutoStop and strategies',
+  desktop_hide_chart_labels: 'Chart', desktop_confirm_flatten: 'Chart',
+  pattern_share_emails: 'Share with accounts', fine_structure_share_emails: 'Share with accounts'
+}
+const groupOf = (key: string) => FIELD_GROUPS[key] ?? (/^(quantity|funds_ratio|risk_ratio)_[lmh]/.test(key) ? 'Order sizing' : undefined)
+
+export const sharedSettingsSections: Record<string, SettingsField[]> = Object.fromEntries(
+  Object.entries(rawSections).map(([section, fields]) => [section, fields.map(field => ({ ...field, group: groupOf(field.key) }))])
+)
+
+/** Fields of a tab grouped into cards, in order of first appearance. */
+export function settingsGroups(fields: SettingsField[]): { title: string; fields: SettingsField[] }[] {
+  const groups: { title: string; fields: SettingsField[] }[] = []
+  for (const field of fields) {
+    const title = field.group ?? 'Other'
+    const existing = groups.find(group => group.title === title)
+    if (existing) existing.fields.push(field)
+    else groups.push({ title, fields: [field] })
+  }
+  return groups
+}
+
 export function sectionSettings(
   section: string,
   draft: Record<string, unknown>

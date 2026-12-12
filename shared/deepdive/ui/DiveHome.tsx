@@ -9,10 +9,12 @@ interface Props {
   loading: boolean
   error: string | null
   onOpen: (ref: DiveRef, symbol: string | undefined, ownerId?: string) => void
+  /** Open a deep dive in the read-only View (Previous / Next through its marked setups). */
+  onView?: (ref: DiveRef, ownerId?: string) => void
 }
 
 /** The list of deep dives and the form that starts one: a category and a strategy, then the symbol. */
-export default function DiveHome({ loading, error, onOpen }: Props) {
+export default function DiveHome({ loading, error, onOpen, onView }: Props) {
   const { api, names } = useDeepDiveHost()
   const [dives, setDives] = useState<DiveSummary[] | null>(null)
   const [categories, setCategories] = useState<string[]>([])
@@ -66,7 +68,11 @@ export default function DiveHome({ loading, error, onOpen }: Props) {
           <td>{dive.tags}</td>
           <td>{dive.incomplete_days > 0 ? <span className="dd-warn">{dive.incomplete_days} {dive.incomplete_days === 1 ? 'day' : 'days'}</span> : <span className="pl-muted">—</span>}</td>
           <td>{dive.can_edit ? 'You' : 'Shared with you'}</td>
-          <td><button disabled={loading} onClick={() => onOpen({ category: dive.category, strategy: dive.strategy }, undefined, dive.can_edit ? undefined : dive.owner_id)}>Open</button></td>
+          <td className="pl-actions">
+            <button disabled={loading} onClick={() => onOpen({ category: dive.category, strategy: dive.strategy }, undefined, dive.can_edit ? undefined : dive.owner_id)}>Open</button>
+            {onView && <button disabled={loading || dive.days === 0} onClick={() => onView({ category: dive.category, strategy: dive.strategy }, dive.can_edit ? undefined : dive.owner_id)}
+              title={dive.days === 0 ? 'Nothing is marked in this deep dive yet' : 'Look through the marked setups one by one, read only'}>View</button>}
+          </td>
         </tr>)}</tbody>
       </table>}
     </section>

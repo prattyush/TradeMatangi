@@ -4,6 +4,9 @@ import type { BehaviorQuestion, TradeLabel } from '../api'
 import BehaviorChecklist from '../behavior/BehaviorChecklist'
 import StatsPanel from '../../deepdive/ui/StatsPanel'
 import type { StatsAllEntry } from '../../deepdive/types'
+import ThemePicker from '../review/ThemePicker'
+import type { Theme } from '../review/types'
+import '../review/review.css'
 
 interface Props {
   idPrefix: string
@@ -20,6 +23,8 @@ interface Props {
   behavior?: { questions: BehaviorQuestion[]; marked: ReadonlySet<string>; disabled: boolean; onToggle: (questionId: string, showed: boolean) => void }
   /** The user's Deep Dive percentages and the position being labelled; the panel shows under the Expected Pattern once its strategy has a deep dive. */
   deepDive?: { entries: readonly StatsAllEntry[]; trade: { right?: string | null; action?: string | null } }
+  /** Review themes (Phase 28) of this trade, saved at once; absent when the host has no Review source. */
+  themes?: { themes: readonly Theme[]; selected: readonly string[]; disabled: boolean; error: string; onAdd: (text: string) => void | Promise<void>; onRemove: (id: string) => void | Promise<void> }
 }
 
 const selectStyle: CSSProperties = {
@@ -28,7 +33,7 @@ const selectStyle: CSSProperties = {
 }
 
 /** Category / strategy / tag fields of one round trip; shared by the one-at-a-time panel and the all-together list. */
-export default function RoundTripLabelForm({ idPrefix, label, disabled, categories, strategies, entryTags, exitTags, onChange, onCreateName, behavior, deepDive }: Props) {
+export default function RoundTripLabelForm({ idPrefix, label, disabled, categories, strategies, entryTags, exitTags, onChange, onCreateName, behavior, deepDive, themes }: Props) {
   const patternRow = (kind: 'expected' | 'actual') => (
     <div className="tl-field-row">
       <PatternNameSelect noun="category" placeholder="— Category —" disabled={disabled} value={label[`${kind}_category`]}
@@ -57,6 +62,13 @@ export default function RoundTripLabelForm({ idPrefix, label, disabled, categori
         <datalist id={`xt-${idPrefix}`}>{exitTags.map(tag => <option key={tag} value={tag} />)}</datalist>
         {behavior && <BehaviorChecklist kind="exit" {...behavior} />}
       </div>
+      {themes && (
+        <div className="tl-field rv-label-field" data-testid="label-themes">
+          <span className="tl-label">Themes</span>
+          <ThemePicker label="Themes of this trade" themes={themes.themes} selected={themes.selected} disabled={themes.disabled || disabled} onAdd={themes.onAdd} onRemove={themes.onRemove} />
+          {themes.error && <span className="rv-error" role="alert">{themes.error}</span>}
+        </div>
+      )}
     </div>
   )
 }

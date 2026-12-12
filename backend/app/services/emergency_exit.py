@@ -5,6 +5,7 @@ import logging
 import math
 
 from fastapi import HTTPException
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.models.schemas import Order, OrderStatus, OrderType, TradeSide
 from app.services import order_service, simulation, trading
 from app.services.execution_price_service import limit_price
@@ -71,7 +72,7 @@ async def create_exit(session, target, side, quantity, price):
         limit_price=limit_price(side, price, EMERGENCY_GAP, (getattr(session, "future_contract", None) or {}).get("tick_size", 0.05)), is_stoploss=True,
         market_order=False, quote_price=price, source='emergency_exit',
         wallet_ledger_id=session.wallet_ledger_id,
-        wallet_ledger_kind='real' if session.session_type == 'real' else 'paper' if session.session_type == 'paper' else 'sim',
+        wallet_ledger_kind='real' if session.session_type == 'real' else 'paper' if session.session_type == 'paper' else _ledger_kind_of(session.wallet_ledger_id),
         analytics={**snapshot(session, quantity=quantity, price=price, side=side.value,
                               exit_method='LIMIT', size='Full'), 'emergency_exit': True,
                    'emergency_offset_pct': EMERGENCY_GAP, **future_analytics}, **target,

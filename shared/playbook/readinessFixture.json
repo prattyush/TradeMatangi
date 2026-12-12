@@ -1,0 +1,11 @@
+[
+  {"with_outcome": 0, "failed": 0, "ready": false, "needed_failed": 2, "more_examples": 20, "more_failed": 2},
+  {"with_outcome": 19, "failed": 5, "ready": false, "needed_failed": 2, "more_examples": 1, "more_failed": 0},
+  {"with_outcome": 20, "failed": 1, "ready": false, "needed_failed": 2, "more_examples": 0, "more_failed": 1},
+  {"with_outcome": 20, "failed": 2, "ready": true, "needed_failed": 2, "more_examples": 0, "more_failed": 0},
+  {"with_outcome": 21, "failed": 2, "ready": false, "needed_failed": 3, "more_examples": 0, "more_failed": 1},
+  {"with_outcome": 30, "failed": 3, "ready": true, "needed_failed": 3, "more_examples": 0, "more_failed": 0},
+  {"with_outcome": 31, "failed": 3, "ready": false, "needed_failed": 4, "more_examples": 0, "more_failed": 1},
+  {"with_outcome": 100, "failed": 10, "ready": true, "needed_failed": 10, "more_examples": 0, "more_failed": 0},
+  {"with_outcome": 100, "failed": 9, "ready": false, "needed_failed": 10, "more_examples": 0, "more_failed": 1}
+]

@@ -101,6 +101,31 @@ def test_summary_can_be_limited_to_a_date_range(database):
     assert [r["strategy"] for r in svc.summary(USER, start_date="2026-10-01")] == ["New"]
 
 
+def test_summary_and_list_can_be_limited_to_session_types(database, trips):
+    for sid, kind in (("sp", "paper"), ("sr", "real"), ("ss", "stepwise"), ("sm", "sim")):
+        add_session(database, sid, session_type=kind)
+        add_label(database, sid, 0, session_type=kind)
+        trips.data[sid] = [trip(0, [fill("BUY", 1, 10, 1000)], [fill("SELL", 1, 11, 1100)])]
+    add_label(database, "sp", 1, session_type="paper", expected=("Reversal", "Double top"))
+    add_session(database, "sp2", session_type="paper")
+    only = lambda kinds: {(r["strategy"]): r["trades"] for r in svc.summary(USER, session_types=kinds)}
+    assert only(None) == {"ORB": 4, "Double top": 1}
+    assert only(["paper"]) == {"ORB": 1, "Double top": 1}
+    assert only(["real", "paper"]) == {"ORB": 2, "Double top": 1}
+    assert only("real,stepwise") == {"ORB": 2}
+    assert only(["sim"]) == {"ORB": 1}, "Replay is sim and stepwise is kept apart from it"
+    assert only(["nonsense"]) == {"ORB": 4, "Double top": 1}, "unknown names are dropped; nothing valid left means every type"
+    assert only([]) == {"ORB": 4, "Double top": 1}
+    listed = svc.list_traded(USER, "Breakout", "ORB", session_types=["real", "paper"])
+    assert sorted(t["session_type"] for t in listed["trades"]) == ["paper", "real"] and listed["total"] == 2
+    assert svc.list_traded(USER, "Reversal", "Double top", session_types=["real"])["total"] == 0
+
+
+def test_clean_session_types():
+    assert svc.clean_session_types("paper, real,paper,x") == ["paper", "real"]
+    assert svc.clean_session_types(None) is None and svc.clean_session_types("") is None and svc.clean_session_types(["x"]) is None
+
+
 # ── Trades of one strategy ───────────────────────────────────────────────────
 
 def test_list_traded_finds_expected_and_actual_matches_with_entry_and_exit(database, trips):
@@ -247,6 +272,9 @@ def test_the_three_routes_work_and_map_errors(client, database, trips, library):
     assert summary.status_code == 200 and summary.json()["strategies"][0]["strategy"] == "ORB"
     listed = client.get("/api/pattern/traded", params={"category": "Breakout", "strategy": "ORB"})
     assert listed.status_code == 200 and listed.json()["trades"][0]["side"] == "buy"
+    assert client.get("/api/pattern/traded/summary", params={"session_types": "paper"}).json()["strategies"][0]["trades"] == 1
+    assert client.get("/api/pattern/traded/summary", params={"session_types": "real"}).json()["strategies"] == []
+    assert client.get("/api/pattern/traded", params={"category": "Breakout", "strategy": "ORB", "session_types": "real,stepwise"}).json()["total"] == 0
     assert client.get("/api/pattern/traded", params={"category": "Breakout"}).status_code == 422
     assert client.get("/api/pattern/traded", params={"category": "Breakout", "strategy": "ORB", "limit": 500}).status_code == 422
     body = {"session_id": "s1", "round_trip_index": 0, "category": "Breakout", "strategy": "ORB"}

@@ -4,6 +4,16 @@ import numpy as np
 
 
 @pytest.fixture(autouse=True)
+def isolated_sl_log(monkeypatch):
+    """Phase 28 S39: the stoploss log is queued and written by a background thread; no test may reach a real database through it."""
+    from app.services import sl_log_service
+    monkeypatch.setattr(sl_log_service, "_write_batch", lambda items: None)
+    monkeypatch.setattr(sl_log_service, "events_for_session", lambda session_id: [])
+    yield
+    sl_log_service.flush(1.0)
+
+
+@pytest.fixture(autouse=True)
 def isolated_kotak_report_pacing(monkeypatch):
     """Broker mocks do not need production sleeps; pacing tests override this."""
     from app.services import kotak_reports, kotak_protection

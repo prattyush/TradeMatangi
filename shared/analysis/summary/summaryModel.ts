@@ -49,8 +49,8 @@ export function stripTone(day: SummaryDay): 'good' | 'fair' | 'poor' | 'pos' | '
   return tone(day.totals.net_pnl)
 }
 
-/** The days oldest first: the order a deck is gone through. The server sends them newest first. */
-export const chronological = (days: readonly SummaryDay[]): SummaryDay[] => [...days].sort((a, b) => a.date.localeCompare(b.date))
+/** The cards oldest date first: the order a deck is gone through. The server sends them newest first, and within a date Real, Paper, Stepwise, Replay: that order is kept. */
+export const chronological = <D extends SummaryDay>(days: readonly D[]): D[] => [...days].map((day, order) => ({ day, order })).sort((a, b) => a.day.date.localeCompare(b.day.date) || a.order - b.order).map(({ day }) => day)
 
 /** The index a key press moves a deck to (`null` when the key means something else); never leaves the deck. */
 export function deckStep(key: string, index: number, length: number): number | null {
@@ -70,34 +70,11 @@ export function chartSymbol(day: SummaryDay, wanted?: string): string {
 
 /** What the headline over a list of days says. */
 export function totalsOf(days: readonly SummaryDay[]) {
-  return { days: days.length, trades: days.reduce((sum, day) => sum + day.totals.trades, 0), net_pnl: days.reduce((sum, day) => sum + day.totals.net_pnl, 0),
-    winning_days: days.filter(day => day.totals.net_pnl > 0.005).length, losing_days: days.filter(day => day.totals.net_pnl < -0.005).length }
+  // A date can have several cards (a session type and symbol each): a day counts once, by what all its cards made.
+  const byDate = new Map<string, number>()
+  for (const day of days) byDate.set(day.date, (byDate.get(day.date) ?? 0) + day.totals.net_pnl)
+  const nets = [...byDate.values()]
+  return { days: byDate.size, cards: days.length, trades: days.reduce((sum, day) => sum + day.totals.trades, 0), net_pnl: days.reduce((sum, day) => sum + day.totals.net_pnl, 0),
+    winning_days: nets.filter(net => net > 0.005).length, losing_days: nets.filter(net => net < -0.005).length }
 }
 
-// ── The small daily chart ────────────────────────────────────────────────────
-
-export interface DailyCandle { timestamp: number; open: number; high: number; low: number; close: number }
-export interface DailyBar { x: number; wickTop: number; wickBottom: number; bodyTop: number; bodyBottom: number; up: boolean; highlighted: boolean; date: string }
-
-/** The raw candles of `browse/history` as daily candles, oldest first, ending at the day itself (nothing after it). */
-export function dailyCandles(raw: ReadonlyArray<{ time?: number; timestamp?: number; open: number; high: number; low: number; close: number }>, date: string, count = 90): DailyCandle[] {
-  const candles = raw.map(c => ({ timestamp: c.timestamp ?? c.time ?? 0, open: c.open, high: c.high, low: c.low, close: c.close }))
-    .filter(c => c.timestamp > 0 && [c.open, c.high, c.low, c.close].every(Number.isFinite))
-    .sort((a, b) => a.timestamp - b.timestamp)
-  const until = candles.filter(c => new Date(c.timestamp * 1000).toISOString().slice(0, 10) <= date)
-  return until.slice(-count)
-}
-
-/** Bars of a daily chart in a `width` by `height` box (the price axis fitted to the candles, a little padding). */
-export function dailyGeometry(candles: readonly DailyCandle[], date: string, width: number, height: number, pad = 4): { bars: DailyBar[]; low: number; high: number; step: number } {
-  if (!candles.length) return { bars: [], low: 0, high: 0, step: 0 }
-  const low = Math.min(...candles.map(c => c.low)), high = Math.max(...candles.map(c => c.high))
-  const range = high - low || 1
-  const y = (price: number) => pad + (1 - (price - low) / range) * (height - 2 * pad)
-  const step = (width - 2 * pad) / candles.length
-  const bars = candles.map((c, index) => ({
-    x: pad + step * (index + 0.5), wickTop: y(c.high), wickBottom: y(c.low), bodyTop: y(Math.max(c.open, c.close)), bodyBottom: y(Math.min(c.open, c.close)),
-    up: c.close >= c.open, highlighted: new Date(c.timestamp * 1000).toISOString().slice(0, 10) === date, date: new Date(c.timestamp * 1000).toISOString().slice(0, 10),
-  }))
-  return { bars, low, high, step }
-}

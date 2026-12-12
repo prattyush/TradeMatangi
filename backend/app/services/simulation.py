@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from app.models.schemas import SimulationState
 from app.services.data_loader import iter_ticks
+from app.services.practice_wallets import ledger_kind_of as _ledger_kind_of
 from app.config import FIXED_USER_ID
 
 logger = logging.getLogger(__name__)
@@ -317,6 +318,21 @@ class SimulationSession:
     guardrail_maxentry_value: float = 0.0
     guardrail_mingap_enabled: bool = False     # minimum minutes between entries
     guardrail_mingap_minutes: int = 5
+    guardrail_timing_enabled: bool = False     # manual orders only N s before to N s after a bar close (N = 10 to 30)
+    guardrail_timing_interval_min: int = 3
+    guardrail_timing_window_secs: int = 10     # seconds either side of the bar close
+    guardrail_averaging_enabled: bool = False   # the setting at create: BAN Averaging started on for every CE / PE chart (Phase 28 S38)
+    guardrail_averaging_mode: str = "block"
+    guardrail_timing_exit_edits_enabled: bool = False  # outside the window, pending exit orders may still be edited (never a new position)
+    guardrail_overrides: dict = field(default_factory=dict)  # in-session toggles {name: bool}; the saved settings are never changed
+    # Block Rectangle (Phase 28 S3): {right, strike, expiry, price_min, price_max, interval_secs, drawn_at, active}, or None
+    block_rect: dict | None = None
+    _blockrect_tracker: dict = field(default_factory=dict, init=False, repr=False)
+    # Per-chart guardrails (Phase 28 S24+): BAN Averaging {"CE"|"PE"|"UL": {"mode": "block"|"cap"}}; saved on the Sessions row
+    chart_averaging: dict = field(default_factory=dict)
+    # Bar lock (Phase 28 S25): {"CE"|"PE"|"UL": {"want": "bull"|"bear", "interval_secs", "armed_at"}}; the bars are followed in _barlock_tracker
+    chart_bar_locks: dict = field(default_factory=dict)
+    _barlock_tracker: dict = field(default_factory=dict, init=False, repr=False)
     # Auto-close at end of day (15:09)
     _auto_closed: bool = field(default=False, init=False, repr=False)
 
@@ -350,7 +366,10 @@ def limit_snapshot_from_record(record: dict) -> dict | None:
     saved = record.get("guardrail_limit_snapshot")
     try:
         if isinstance(saved, dict) and saved.get("ban_capital_pct") is not None:
-            return {"ban_capital_pct": float(saved["ban_capital_pct"]), "ban_enabled": bool(saved.get("ban_enabled"))}
+            snapshot = {"ban_capital_pct": float(saved["ban_capital_pct"]), "ban_enabled": bool(saved.get("ban_enabled"))}
+            if saved.get("max_win_pct") is not None:  # added in Phase 28; an older row has only the loss limit
+                snapshot["max_win_pct"] = float(saved["max_win_pct"])
+            return snapshot
     except (TypeError, ValueError):
         pass
     return None
@@ -440,6 +459,14 @@ def _upsert_session_to_db(session: SimulationSession, *, strict: bool = False) -
             item["desktop_origin"] = desktop_origin
         if getattr(session, "guardrail_limit_snapshot", None):
             item["guardrail_limit_snapshot"] = dict(session.guardrail_limit_snapshot)
+        if getattr(session, "guardrail_overrides", None):
+            item["guardrail_overrides"] = {str(k): bool(v) for k, v in session.guardrail_overrides.items()}
+        rect = getattr(session, "block_rect", None)
+        if isinstance(rect, dict):
+            item["block_rect"] = {k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in rect.items() if v is not None}
+        if getattr(session, "chart_averaging", None) or getattr(session, "chart_bar_locks", None):
+            from app.services.guardrail_service import chart_guardrails_record
+            item["chart_guardrails"] = chart_guardrails_record(session)
         if session.session_type == "real" and getattr(session, "real_day_allocation_pct", None) is not None:
             item["real_day_allocation_pct"] = Decimal(str(session.real_day_allocation_pct))
         if desktop_origin == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -529,8 +556,8 @@ def create_session(
 ) -> SimulationSession:
     from app.services import wallet_service
     session_id = session_id or str(uuid.uuid4())
-    ledger_id = wallet_ledger_id or f"sim:{date}"
-    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else "sim")
+    ledger_id = wallet_ledger_id or f"{'stepwise' if session_type == 'stepwise' else 'sim'}:{date}"
+    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else _ledger_kind_of(ledger_id))
     session_capital = (starting_capital if starting_capital is not None else
                        wallet_service.get_ledger_balance(user_id, date, ledger_id, ledger_kind))
     session = SimulationSession(
@@ -579,6 +606,9 @@ def create_session(
     _upsert_session_to_db(session, strict=session_type == "real")
     from app.services.guardrail_service import initialize_guardrails
     initialize_guardrails(session, user_id)
+    if getattr(session, "chart_averaging", None):
+        # The BAN Averaging setting started charts on after the first save above: save again so a resume before any other write keeps them.
+        _upsert_session_to_db(session, strict=session_type == "real")
     return session
 
 
@@ -718,7 +748,7 @@ def rebuild_session_from_db(
     effective_pe = strike_pe if strike_pe is not None else (strike_number(db_pe_raw) if db_pe_raw is not None else strike)
 
     ledger_id = db_record.get("wallet_ledger_id") or (f"real:{date}" if session_type == "real" else f"sim:{date}")
-    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else "sim")
+    ledger_kind = "paper" if session_type == "paper" else ("real" if session_type == "real" else _ledger_kind_of(ledger_id))
     restored_capital = starting_capital
     if session_type in ("paper", "real"):
         # Cash changes with positions/P&L; the saved session baseline does not.
@@ -828,6 +858,12 @@ def rebuild_session_from_db(
     if not read_only:
         from app.services.guardrail_service import initialize_guardrails
         initialize_guardrails(session, user_id)
+        from app.services.guardrail_service import apply_overrides
+        apply_overrides(session, db_record.get("guardrail_overrides"))
+        from app.services.guardrail_service import restore_block_rect
+        restore_block_rect(session, db_record.get("block_rect"))
+        from app.services.guardrail_service import restore_chart_guardrails
+        restore_chart_guardrails(session, db_record.get("chart_guardrails"))
     # Restore restrictions before any resume write. Otherwise the initial
     # session upsert would replace a saved BAN/cooldown with default values.
     if db_record.get("desktop_origin") == "desktop_paper" or (session.session_type == "real" and session.trading_style != "swing"):
@@ -972,7 +1008,7 @@ def _auto_close_positions_if_eod(
                 expiry=expiry,
                 user_id=session.user_id,
                 wallet_ledger_id=session.wallet_ledger_id or None,
-                wallet_ledger_kind="paper" if session.session_type == "paper" else "sim",
+                wallet_ledger_kind="paper" if session.session_type == "paper" else _ledger_kind_of(session.wallet_ledger_id),
             )
             logger.info(
                 "Auto-close: placed %s order for %s %s qty=%d at %.2f (session=%s)",
@@ -1355,6 +1391,11 @@ def _emit_tick_and_check_orders(
     except Exception as exc:
         logger.warning("strategy eval error for session %s: %s", session.session_id, exc)
 
+    # Block Rectangle: watch the drawn chart's bar closes (a no-op unless a box is active)
+    from app.services.guardrail_service import on_bar_lock_tick, on_block_rect_tick
+    on_block_rect_tick(session, tick, tick_right)
+    on_bar_lock_tick(session, tick, tick_right)
+
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:
         try:
@@ -1453,6 +1494,9 @@ async def _run_session(session: SimulationSession) -> None:
                         bar_o_ds = bar_h_ds = bar_l_ds = bar_c_ds = None
                         bar_o_ce = bar_h_ce = bar_l_ce = bar_c_ce = None
                         bar_o_pe = bar_h_pe = bar_l_pe = bar_c_pe = None
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1563,6 +1607,9 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_so = bar_h_so = bar_l_so = bar_c_so = None
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -1622,6 +1669,9 @@ async def _run_session(session: SimulationSession) -> None:
                             pass
                         _persist_group_clock(session)
                         bar_o_eq = bar_h_eq = bar_l_eq = bar_c_eq = None
+                        from app.services.guardrail_service import on_bar_lock_bar_paused, on_block_rect_bar_paused
+                        on_block_rect_bar_paused(session)
+                        on_bar_lock_bar_paused(session)
                         session.bar_paused_event.set()
                         session.step_event.clear()
                         await session.step_event.wait()
@@ -2691,6 +2741,10 @@ async def _emit_tick_and_check_orders_real(
                 fill_events.append({"type": "strategy_completed", "strategy_id": sid, "right": strat.right})
     except Exception as exc:
         logger.warning("strategy eval error for real session %s: %s", session.session_id, exc)
+
+    from app.services.guardrail_service import on_bar_lock_tick, on_block_rect_tick
+    on_block_rect_tick(session, tick, tick_right)
+    on_bar_lock_tick(session, tick, tick_right)
 
     # AI bar-close hook (Phase XI)
     if session.ai_commands_active:

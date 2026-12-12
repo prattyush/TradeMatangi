@@ -152,7 +152,7 @@ test('Max price finds the strike for each side from a premium cap, and looks it 
   await expect(page.getByRole('button', { name: /^Strike:/ })).toBeVisible()
   await openMax(page)
   const sheet = page.getByRole('dialog', { name: 'CE max price' })
-  await expect(sheet.getByRole('group', { name: 'Premium cap presets' }).getByRole('button')).toHaveCount(6) // the NIFTY presets
+  await expect(sheet.getByRole('group', { name: 'Premium cap presets' }).getByRole('button')).toHaveCount(7) // the NIFTY presets (25 was added in Phase 28 Sprint 20)
   await expect(sheet.getByRole('button', { name: 'Use' })).toBeDisabled()
   await sheet.getByRole('button', { name: '₹50' }).click()
   await expect(sheet.getByLabel('Premium cap (₹)')).toHaveValue('50')

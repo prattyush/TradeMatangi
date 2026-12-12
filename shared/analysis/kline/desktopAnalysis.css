@@ -49,7 +49,7 @@
 .analysis-option-pane > nav { display: flex; gap: 4px; max-height: 70px; overflow: auto; flex-shrink: 0; }
 .analysis-option-pane > .desktop-analysis-chart { flex: 1; min-height: 0; }
 .analysis-pane-navigation { display: none; }
-.analysis-panels.chart-maximized { position: fixed; inset: 42px 0 0; height: auto; background: #10131a; z-index: 2200; grid-template-columns: minmax(0,1fr); }
+.analysis-panels.chart-maximized, .desktop-analysis .analysis-panels.chart-maximized { position: fixed; inset: 42px 0 0; height: auto; width: auto; margin: 0; max-height: none; background: #10131a; z-index: 2200; grid-template-columns: minmax(0,1fr); }
 .chart-maximized .analysis-chart-separator { display: none; }
 .desktop-label-workflow.labels-maximized { flex: 1; min-height: 0; background: #10131a; overflow: auto; }
 .analysis-snapshot-viewer { top: 42px !important; }
@@ -101,7 +101,7 @@
 /* Walkthrough and What If on the desktop: the window already scrolls, so the right panel grows with the page instead of getting a scroll bar of its own
    (maximized, the panel is inside a fixed full-window view and keeps its own scroll). */
 .desktop-label-workflow:not(.labels-maximized) .tl-side-col.tl-side-flow { max-height: none; overflow: visible; }
-.desktop-label-workflow .tl-chart-col .analysis-panels { height: max(450px, calc(100vh - 300px)); }
+.desktop-label-workflow .tl-chart-col .analysis-panels:not(.chart-maximized) { height: max(450px, calc(100vh - 300px)); }
 .desktop-label-workflow.labels-maximized { display: flex; flex-direction: column; }
 .desktop-label-workflow.labels-maximized .tl-chart-col .analysis-panels:not(.chart-maximized) { flex: 1; height: auto; min-height: 0; }
 .desktop-label-workflow.labels-maximized .tl-layout.maximized .tl-side-col { overflow-y: auto; min-height: 0; }
@@ -114,6 +114,8 @@
 }
 .analysis-navigation-message { position: absolute; top: 42px; right: 12px; margin: 0; padding: 8px; background: #24334c; z-index: 3100; font-size: 12px; }
 .desktop-analysis-chart header { display: flex; align-items: center; gap: 6px; }
+/* The Windows app's global `header { overflow-x: auto }` also makes the header scroll vertically, which clipped the Indicators (ƒx) popover that hangs below it and showed a tiny scroll bar instead. The title already shrinks with an ellipsis, so the header never needs to scroll. */
+.desktop-analysis-chart header { overflow: visible; }
 .desktop-analysis-chart header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desktop-analysis-chart header button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .desktop-analysis-chart > small { position: absolute; bottom: 2px; left: 6px; background: #10131a; pointer-events: none; }
@@ -129,10 +131,13 @@
 .analysis-trades-top-desktop > .day-journey { box-sizing: border-box; }
 .analysis-trades-top-desktop > .day-journey svg { height: clamp(130px, 19vh, 200px); max-height: none; }
 .analysis-trades-top-desktop > .day-journey .day-journey-empty { min-height: 80px; }
+/* Two classes on purpose (Phase 28 Sprint 21): `dayJourney.css` loads after this file in the built app and sets `.analysis-trades-top { align-items: start }`
+   with the same single-class weight, which beat `stretch` here. A size-contained list that is not stretched is 0 px tall, so the trades table vanished on
+   the desktop. The floor keeps the table visible even when the journey beside it is short. */
 @media (min-width: 1001px) {
-  .analysis-trades-top-desktop { align-items: stretch; flex-shrink: 0; }
-  .analysis-trades-top-desktop > .analysis-trades-list { contain: size; max-height: none; min-height: 0; }
-  .analysis-trades-top-desktop > .day-journey { position: static; overflow: visible; }
+  .analysis-trades-top.analysis-trades-top-desktop { align-items: stretch; flex-shrink: 0; }
+  .analysis-trades-top.analysis-trades-top-desktop > .analysis-trades-list { contain: size; max-height: none; min-height: 220px; }
+  .analysis-trades-top.analysis-trades-top-desktop > .day-journey { position: static; overflow: visible; }
 }
 
 /* What If: picking a price on the chart. */
@@ -145,3 +150,7 @@
 /* The Underlying chart's marker filter (All / CE / PE), the same choice the Lightweight chart offers: the chosen one is lit. */
 .desktop-analysis-chart header > button.marker-filter { padding: 0 8px; }
 .desktop-analysis-chart header > button.marker-filter[aria-pressed="true"] { color: #79c0ff; border-color: #388bfd; background: #1f3a6e; font-weight: 600; }
+
+/* The dates panel toggle in the Analysis nav (like the Tools list's ☰), and the open day beside it while the panel is hidden. */
+.analysis-navigation .analysis-list-toggle { padding: 4px 10px; font-size: 16px; line-height: 1; }
+.analysis-navigation .analysis-selected-day { margin-left: 6px; font-size: 12px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

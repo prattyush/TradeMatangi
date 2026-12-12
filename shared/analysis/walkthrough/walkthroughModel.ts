@@ -1,4 +1,4 @@
-import type { PerformanceCycle } from '../performance'
+import type { PerformanceCycle, RiskBlock } from '../performance'
 import { sessionJourney, type JourneyCurve } from '../dayJourney'
 import { contractName, tripKey, type LabeledRoundTrip } from '../labeling/model'
 import { entryMethodInfo, exitMethodInfo, type MethodInfo } from './exitMethods'
@@ -45,6 +45,8 @@ export interface WalkthroughTrip {
   sameSecond: boolean
   /** False when the server sent no cycle for this round trip (older server): only times, sizes and prices are known. */
   detailed: boolean
+  /** Phase 28: the first stop and what the exits earned against it; null on an older server. */
+  risk: RiskBlock | null
 }
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
@@ -149,6 +151,7 @@ export function buildWalkthrough(trips: LabeledRoundTrip[], cycles: PerformanceC
       after: known?.after ?? null,
       sameSecond: known?.sameSecond ?? false,
       detailed: Boolean(cycle),
+      risk: cycle?.risk ?? trip.risk ?? null,
     })
   }
   return result
